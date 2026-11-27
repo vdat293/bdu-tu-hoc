@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,3 +61,39 @@ assert.ok(migrationFiles.includes('077_course_practice_bank.sql'), 'missing 077_
 assert.equal(fs.existsSync(path.join(ROOT, 'database', 'init', '.gitkeep')), true, 'database/init/.gitkeep must exist');
 assert.equal(fs.existsSync(path.join(ROOT, 'database', 'README.md')), true, 'database/README.md must exist');
 console.log('✅ Task 2 database tier checks passed.');
+
+// Task 3: Backend pure API & cwd independence
+const logoPath = path.join(ROOT, 'backend', 'assets', 'wordfmt', 'logo-hao-quang-transparent.png');
+assert.equal(fs.existsSync(logoPath), true, 'backend/assets/wordfmt/logo-hao-quang-transparent.png must exist');
+assert.equal(fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', 'killer-sudoku.service.js')), false);
+assert.equal(fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', 'killer-sudoku-realtime.service.js')), false);
+assert.equal(fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', 'asset-history.service.js')), false);
+
+if (!process.env.ENGLISH_ANSWERS_PATH) {
+  process.env.ENGLISH_ANSWERS_PATH = path.join(os.tmpdir(), 'bdu-three-tier-test-english-answers.json');
+}
+const { createApp } = await import('../backend/src/app.js');
+const { IdentityPresentationService } = await import('../backend/src/services/identity-presentation.service.js');
+const { default: http } = await import('node:http');
+const origCwd = process.cwd();
+try {
+  process.chdir(os.tmpdir());
+  const frames = await IdentityPresentationService.listFrameCatalog();
+  assert.ok(Array.isArray(frames) && frames.length > 0, 'listFrameCatalog must resolve identity-items.json regardless of cwd');
+} finally {
+  process.chdir(origCwd);
+}
+const app = createApp();
+const srv = http.createServer(app);
+await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+const { port } = srv.address();
+try {
+  for (const reqPath of ['/gpa', '/api/does-not-exist', '/api/games/killer-sudoku/progress', '/media/missing.png']) {
+    const res = await fetch(`http://127.0.0.1:${port}${reqPath}`);
+    assert.equal(res.status, 404, `${reqPath} on pure backend must return 404 (got ${res.status})`);
+    assert.match(res.headers.get('content-type') || '', /application\/json/, `${reqPath} must return JSON 404`);
+  }
+} finally {
+  await new Promise((resolve) => srv.close(resolve));
+}
+console.log('✅ Task 3 backend pure API & path checks passed.');
