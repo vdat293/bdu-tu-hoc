@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearRunId, readHiddenRunId, readRunId, runStorageKey, saveHiddenRunId, saveRunId } from '../../client/src/features/enrollment/run-storage.js';
+import { clearRunId, readHiddenRunId, readRunId, runStorageKey, saveHiddenRunId, saveRunId } from '../../frontend/src/features/enrollment/run-storage.js';
 
 function memoryStorage() {
   const values = new Map();

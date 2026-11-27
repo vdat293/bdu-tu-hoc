@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { EventEmitter, once } from 'node:events';
 import WebSocket from 'ws';
-import { CommunityRealtime } from '../src/services/community-realtime.service.js';
-import { ServiceLockService } from '../src/services/service-lock.service.js';
+import { CommunityRealtime } from '../backend/src/services/community-realtime.service.js';
+import { ServiceLockService } from '../backend/src/services/service-lock.service.js';
 
 // Test cho phần WebSocket của công tắc khóa bảo trì:
 //   1. disconnectAllForMaintenance() đóng mọi client đang mở, chịu được client

@@ -7,7 +7,7 @@ import NotFoundPage, {
   flowAnchors,
   flowBandWeights,
   paintFlowField
-} from '../../client/src/features/NotFoundPage.jsx';
+} from '../../frontend/src/features/NotFoundPage.jsx';
 
 function renderPage() {
   return render(<MemoryRouter><NotFoundPage /></MemoryRouter>);

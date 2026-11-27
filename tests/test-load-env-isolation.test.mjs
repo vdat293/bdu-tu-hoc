@@ -7,8 +7,8 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const loadEnvModule = pathToFileURL(path.join(root, 'src/config/load-env.js')).href;
-const databaseModule = pathToFileURL(path.join(root, 'src/db/database.js')).href;
+const loadEnvModule = pathToFileURL(path.join(root, 'backend/src/config/load-env.js')).href;
+const databaseModule = pathToFileURL(path.join(root, 'backend/src/db/database.js')).href;
 
 function runModuleImport(cwd, moduleUrl, extraEnv = {}) {
   const env = { ...process.env };

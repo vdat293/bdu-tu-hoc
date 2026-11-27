@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { bootstrapCommand, adaptLesson, labKeySource } from '../../client/src/features/learning/guides/inf1003/local-setup.js';
-import { GUIDE_LOCAL_META } from '../../client/src/features/learning/guides/inf1003/local-meta.generated.js';
-import { GUIDE_SCRIPTS } from '../../client/src/features/learning/guides/inf1003/scripts.generated.js';
-import { BAI_1_LESSON } from '../../client/src/features/learning/guides/inf1003/bai-1.js';
-import { BAI_1_MACOS_LESSON } from '../../client/src/features/learning/guides/inf1003/bai-1-macos.js';
-import { parseLabResult } from '../../src/modules/learning/lab-result.js';
+import { bootstrapCommand, adaptLesson, labKeySource } from '../../frontend/src/features/learning/guides/inf1003/local-setup.js';
+import { GUIDE_LOCAL_META } from '../../frontend/src/features/learning/guides/inf1003/local-meta.generated.js';
+import { GUIDE_SCRIPTS } from '../../frontend/src/features/learning/guides/inf1003/scripts.generated.js';
+import { BAI_1_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-1.js';
+import { BAI_1_MACOS_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-1-macos.js';
+import { parseLabResult } from '../../backend/src/modules/learning/lab-result.js';
 
 const options = { baseUrl: 'https://example.com/guides/inf1003/', directory: "C:\\Năm 3\\O'Brien\\lab1", platform: 'windows', scriptHash: 'a'.repeat(64), bootstrapHash: 'b'.repeat(64) };
 const fields = { STATUS: 'READY', REGION: 'ap-southeast-1', FE_IP: '203.0.113.10', BE_IP: '10.0.2.5', DB_ENDPOINT: 'bdu-db.example.ap-southeast-1.rds.amazonaws.com', FE_KEY_PATH: "/c/Năm 3/O'Brien/lab1/bdu-key-fe.pem", BE_KEY_PATH: "/c/Năm 3/O'Brien/lab1/bdu-key-be.pem", KEY_SOURCE: 'LOCAL' };
@@ -65,7 +65,7 @@ describe('local AWS setup', () => {
 
   it('matches downloadable scripts with generated checksums and CloudShell copies', () => {
     for (const [name, hash] of Object.entries(GUIDE_LOCAL_META)) {
-      const file = readFileSync(resolve(process.cwd(), 'public/guides/inf1003/scripts', name));
+      const file = readFileSync(resolve(process.cwd(), 'frontend/public/guides/inf1003/scripts', name));
       expect(createHash('sha256').update(file).digest('hex')).toBe(hash);
       if (name.startsWith('01-')) expect(GUIDE_SCRIPTS.start).toBe(file.toString('utf8'));
       if (name.startsWith('03-')) expect(GUIDE_SCRIPTS.clean).toBe(file.toString('utf8'));

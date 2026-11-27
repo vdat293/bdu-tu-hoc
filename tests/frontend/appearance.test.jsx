@@ -6,9 +6,9 @@ import {
   STORAGE_KEYS,
   useAppearance,
   useAppearanceOverride
-} from '../../client/src/app/appearance.jsx';
-import NotFoundPage from '../../client/src/features/NotFoundPage.jsx';
-import { ImpactButton } from '../../client/src/lib/bdu-vfx/index.js';
+} from '../../frontend/src/app/appearance.jsx';
+import NotFoundPage from '../../frontend/src/features/NotFoundPage.jsx';
+import { ImpactButton } from '../../frontend/src/lib/bdu-vfx/index.js';
 
 function AppearanceProbe() {
   const { theme, uiStyle, vfxEnabled, setTheme, setUiStyle, setVfxEnabled } = useAppearance();

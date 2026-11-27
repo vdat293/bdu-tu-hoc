@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseTkb, groupsConflict, findConflictingPairs } from '../src/modules/enrollment/enrollment-tkb.js';
+import { parseTkb, groupsConflict, findConflictingPairs } from '../backend/src/modules/enrollment/enrollment-tkb.js';
 
 const section = (name, fn) => {
   try { fn(); console.log('  ok -', name); } catch (error) { console.error('  FAIL -', name); throw error; }

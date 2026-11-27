@@ -19,22 +19,22 @@ const mocks = vi.hoisted(() => ({
   searchTtcdsStudents: vi.fn()
 }));
 
-vi.mock('../../client/src/api/ttcds.js', async (importOriginal) => {
+vi.mock('../../frontend/src/api/ttcds.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, ...mocks };
 });
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Thầy TTCDS', mssv: '22050006' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-import TtcdsPage from '../../client/src/features/ttcds/TtcdsPage.jsx';
-import TtcdsGroupPage from '../../client/src/features/ttcds/TtcdsGroupPage.jsx';
-import TtcdsHubPage from '../../client/src/features/ttcds/TtcdsHubPage.jsx';
-import TtcdsLookupPage from '../../client/src/features/ttcds/TtcdsLookupPage.jsx';
-import TtcdsStudentPage, { resolveStudentBackTarget } from '../../client/src/features/ttcds/TtcdsStudentPage.jsx';
-import { summarizeTtcdsStudent, searchMinLength } from '../../client/src/features/ttcds/TtcdsGroupPage.jsx';
-import { navigation, filterNavigation, findRouteMeta } from '../../client/src/app/navigation.js';
+import TtcdsPage from '../../frontend/src/features/ttcds/TtcdsPage.jsx';
+import TtcdsGroupPage from '../../frontend/src/features/ttcds/TtcdsGroupPage.jsx';
+import TtcdsHubPage from '../../frontend/src/features/ttcds/TtcdsHubPage.jsx';
+import TtcdsLookupPage from '../../frontend/src/features/ttcds/TtcdsLookupPage.jsx';
+import TtcdsStudentPage, { resolveStudentBackTarget } from '../../frontend/src/features/ttcds/TtcdsStudentPage.jsx';
+import { summarizeTtcdsStudent, searchMinLength } from '../../frontend/src/features/ttcds/TtcdsGroupPage.jsx';
+import { navigation, filterNavigation, findRouteMeta } from '../../frontend/src/app/navigation.js';
 
 function renderAt(path, route, element) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -670,7 +670,7 @@ describe('TTCDS frontend', () => {
 
   it('preserves .club-member__actions flex layout rules for #16 group member table', () => {
     const dir = path.dirname(fileURLToPath(import.meta.url));
-    const css = fs.readFileSync(path.resolve(dir, '../../client/src/features/ttcds/ttcds-groups.css'), 'utf8');
+    const css = fs.readFileSync(path.resolve(dir, '../../frontend/src/features/ttcds/ttcds-groups.css'), 'utf8');
     expect(css).toMatch(/\.club-member__actions\s*\{[^}]*display:\s*flex/);
   });
 

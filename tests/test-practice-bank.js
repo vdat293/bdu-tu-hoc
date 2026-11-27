@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parsePracticeBankPayload } from '../src/modules/learning/practice-bank.parser.js';
-import { PracticeBankInternals, PracticeBankService } from '../src/modules/learning/practice-bank.service.js';
-import { PracticeBankController } from '../src/modules/learning/practice-bank.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
+import { parsePracticeBankPayload } from '../backend/src/modules/learning/practice-bank.parser.js';
+import { PracticeBankInternals, PracticeBankService } from '../backend/src/modules/learning/practice-bank.service.js';
+import { PracticeBankController } from '../backend/src/modules/learning/practice-bank.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -111,7 +111,7 @@ assert.equal(graded.chapter_breakdown.length, 1);
 assert.equal(graded.chapter_breakdown[0].accuracy_percent, 50);
 
 // 4. Verify migration 077 & learning routes isolation.
-const migrationSql = fs.readFileSync(path.join(ROOT, 'migrations', '077_course_practice_bank.sql'), 'utf8');
+const migrationSql = fs.readFileSync(path.join(ROOT, 'database', 'migrations', '077_course_practice_bank.sql'), 'utf8');
 assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS course_practice_banks/);
 assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS course_practice_questions/);
 assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS course_practice_progress/);
@@ -122,7 +122,7 @@ const migrationStatements = migrationSql
   .join('\n');
 assert.equal(/course_quiz_sets|course_quiz_progress/i.test(migrationStatements), false, 'Migration 077 không được chạm bảng quiz cũ');
 
-const routesSrc = fs.readFileSync(path.join(ROOT, 'src', 'routes', 'learning.routes.js'), 'utf8');
+const routesSrc = fs.readFileSync(path.join(ROOT, 'backend', 'src', 'routes', 'learning.routes.js'), 'utf8');
 assert.match(routesSrc, /\/learning\/courses\/:courseCode\/practice-bank/);
 assert.match(routesSrc, /\/learning\/courses\/:courseCode\/practice-bank\/questions\/:questionId\/answer/);
 assert.match(routesSrc, /\/learning\/courses\/:courseCode\/practice-bank\/exam\/submit/);

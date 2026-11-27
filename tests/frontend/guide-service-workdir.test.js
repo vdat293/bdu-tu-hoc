@@ -2,17 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({ query: vi.fn() }));
 
-vi.mock('../../src/db/database.js', () => ({
+vi.mock('../../backend/src/db/database.js', () => ({
   isDatabaseConfigured: () => true,
   query: db.query,
   transaction: (callback) => callback({ query: db.query })
 }));
-vi.mock('../../src/services/learning.service.js', () => ({
+vi.mock('../../backend/src/services/learning.service.js', () => ({
   findAccessibleCourse: async () => ({ normalized_code: 'INF1003' }),
   normalizeCourseCode: (code) => code
 }));
 
-import { GuideService } from '../../src/modules/learning/guide.service.js';
+import { GuideService } from '../../backend/src/modules/learning/guide.service.js';
 
 beforeEach(() => {
   db.query.mockReset();

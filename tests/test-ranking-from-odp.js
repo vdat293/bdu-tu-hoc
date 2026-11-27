@@ -13,8 +13,8 @@
  */
 import assert from 'node:assert/strict';
 import https from 'node:https';
-import { closeDatabase, query } from '../src/db/database.js';
-import { AcademicRankingInternals, AcademicRankingService } from '../src/services/academic-ranking.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { AcademicRankingInternals, AcademicRankingService } from '../backend/src/services/academic-ranking.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test: DATABASE_URL not configured.');

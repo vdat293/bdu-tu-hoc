@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { TrafficService, TrafficServiceInternals } from '../src/services/traffic.service.js';
-import { AdminDashboardController } from '../src/modules/admin/admin-dashboard.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { attachRequestContext } from '../src/utils/request-context.js';
-import { isDatabaseConfigured, query } from '../src/db/database.js';
+import { TrafficService, TrafficServiceInternals } from '../backend/src/services/traffic.service.js';
+import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { attachRequestContext } from '../backend/src/utils/request-context.js';
+import { isDatabaseConfigured, query } from '../backend/src/db/database.js';
 
 console.log('--- Testing Traffic & Dashboard Service ---');
 
@@ -385,8 +385,8 @@ console.log('✓ login with ADMIN_DASHBOARD_KEY passed');
 
 // Test 6: The static admin login page must not leak the owner MSSV
 console.log('6. Testing admin login page leaks...');
-const adminHtml = await fs.readFile(new URL('../client/admin.html', import.meta.url), 'utf8');
-const authModalJsx = await fs.readFile(new URL('../client/src/admin/components/AuthGateModal.jsx', import.meta.url), 'utf8');
+const adminHtml = await fs.readFile(new URL('../frontend/admin.html', import.meta.url), 'utf8');
+const authModalJsx = await fs.readFile(new URL('../frontend/src/admin/components/AuthGateModal.jsx', import.meta.url), 'utf8');
 assert(!authModalJsx.includes('24050126'), 'auth modal must not hardcode the owner MSSV');
 assert(!authModalJsx.includes('SYSTEM_OWNER_MSSV'), 'auth modal must not reveal the owner env var');
 assert(!adminHtml.includes('24050126'), 'admin login page must not hardcode the owner MSSV');

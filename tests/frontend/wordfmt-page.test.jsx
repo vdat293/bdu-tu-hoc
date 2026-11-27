@@ -20,17 +20,17 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock('../../client/src/api/tools.js', () => ({
+vi.mock('../../frontend/src/api/tools.js', () => ({
   formatDocx: mocks.formatDocx,
   previewDocxStructure: mocks.previewDocxStructure,
   getFormattedDocxPreview: mocks.getFormattedDocxPreview,
   downloadWordFmt: vi.fn().mockResolvedValue(new Blob(['docx']))
 }));
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên Test', mssv: 'TEST0001' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
-vi.mock('../../client/src/services/tool-runs.js', () => ({
+vi.mock('../../frontend/src/services/tool-runs.js', () => ({
   getToolRun: () => mocks.toolRun,
   startToolRun: (_name, task) => task(),
   subscribeToolRun: (_name, listener) => {
@@ -39,7 +39,7 @@ vi.mock('../../client/src/services/tool-runs.js', () => ({
   }
 }));
 
-import WordFmtPage, { buildCompletionCards } from '../../client/src/features/wordfmt/WordFmtPage.jsx';
+import WordFmtPage, { buildCompletionCards } from '../../frontend/src/features/wordfmt/WordFmtPage.jsx';
 
 afterEach(() => {
   cleanup();

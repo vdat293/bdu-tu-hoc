@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { TtcdsStudentService } from '../src/services/ttcds-student.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { TtcdsStudentService } from '../backend/src/services/ttcds-student.service.js';
 
 // Integration test: chỉ chạy khi có DATABASE_URL (test DB dùng lại bảng odp_*).
 if (!process.env.DATABASE_URL) {

@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
-import { analyzeDocxStructure, formatStructuredDocx } from '../src/utils/docx-structure.js';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
+import { analyzeDocxStructure, formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-structure-test-'));
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -23,7 +23,7 @@ function fixture(name, body, numbering='') {
   zip.addFile('customXml/item1.xml',Buffer.from('<metadata>preserve me</metadata>'));
   const file=path.join(temp,name+'.docx');zip.writeZip(file);return file;
 }
-const profile=JSON.parse(fs.readFileSync(new URL('../profiles/tieu_luan.json',import.meta.url),'utf8'));
+const profile=JSON.parse(fs.readFileSync(new URL('../backend/profiles/tieu_luan.json',import.meta.url),'utf8'));
 const options={profile,instructor:'GVHD',student:'Sinh viên',frontMatter:''};
 try {
   const numbering=`<w:numbering xmlns:w="${W}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="CHƯƠNG %1."/></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride></w:num></w:numbering>`;

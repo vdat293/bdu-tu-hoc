@@ -7,9 +7,9 @@ const mocks = vi.hoisted(() => ({
   getMyIdentityPresentation: vi.fn()
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({ getProfile: mocks.getProfile }));
-vi.mock('../../client/src/api/identity.js', () => ({ getMyIdentityPresentation: mocks.getMyIdentityPresentation }));
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({ getProfile: mocks.getProfile }));
+vi.mock('../../frontend/src/api/identity.js', () => ({ getMyIdentityPresentation: mocks.getMyIdentityPresentation }));
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({
     token: 'test-token',
     user: { name: 'Nguyễn Vũ Đạt', mssv: '24050126', idsv: '-6629997019005451336' }
@@ -17,7 +17,7 @@ vi.mock('../../client/src/app/providers.jsx', () => ({
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-import InfoPage from '../../client/src/features/info/InfoPage.jsx';
+import InfoPage from '../../frontend/src/features/info/InfoPage.jsx';
 
 afterEach(() => {
   cleanup();

@@ -1,14 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import EnglishPage from '../../client/src/features/english/EnglishPage.jsx';
-import { loginEnglish, getEnglishActivities } from '../../client/src/api/tools.js';
+import EnglishPage from '../../frontend/src/features/english/EnglishPage.jsx';
+import { loginEnglish, getEnglishActivities } from '../../frontend/src/api/tools.js';
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Vũ Đạt', mssv: '24050126', idsv: '1' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/tools.js', () => ({
+vi.mock('../../frontend/src/api/tools.js', () => ({
   getEnglishActivities: vi.fn(() => Promise.resolve([])),
   getEnglishCourses: vi.fn(() => Promise.resolve([])),
   loginEnglish: vi.fn(),

@@ -7,7 +7,7 @@ import {
   resetTelemetryForTests,
   trackAction,
   trackPageView
-} from '../../client/src/services/telemetry.js';
+} from '../../frontend/src/services/telemetry.js';
 
 describe('client telemetry SDK', () => {
   beforeEach(() => {

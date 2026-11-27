@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import sharp from 'sharp';
-import { IdentityPresentationInternals, IdentityPresentationService } from '../src/services/identity-presentation.service.js';
-import { IdentityRewardService } from '../src/services/identity-reward.service.js';
-import { GamesApi } from '../public/games/js/api.js';
-import { frameInfo, loadFrameCatalog, titleBadgesHtml } from '../public/games/js/identity.js';
+import { IdentityPresentationInternals, IdentityPresentationService } from '../backend/src/services/identity-presentation.service.js';
+import { IdentityRewardService } from '../backend/src/services/identity-reward.service.js';
+import { GamesApi } from '../frontend/public/games/js/api.js';
+import { frameInfo, loadFrameCatalog, titleBadgesHtml } from '../frontend/public/games/js/identity.js';
 
-const items = JSON.parse(fs.readFileSync('src/config/identity-items.json', 'utf8'));
-const sourceMigration = fs.readFileSync('migrations/048_identity_reward_sources.sql', 'utf8');
-const legacyMigration = fs.readFileSync('migrations/016_community_identity_entitlements.sql', 'utf8');
-const titleMigration = fs.readFileSync('migrations/050_merge_nametags_into_titles.sql', 'utf8');
+const items = JSON.parse(fs.readFileSync('backend/src/config/identity-items.json', 'utf8'));
+const sourceMigration = fs.readFileSync('database/migrations/048_identity_reward_sources.sql', 'utf8');
+const legacyMigration = fs.readFileSync('database/migrations/016_community_identity_entitlements.sql', 'utf8');
+const titleMigration = fs.readFileSync('database/migrations/050_merge_nametags_into_titles.sql', 'utf8');
 assert.match(sourceMigration, /source_ref/);
 assert.match(sourceMigration, /source\s+IN\s*\([^)]*'quest'/s);
 assert.match(sourceMigration, /UNIQUE INDEX[^;]*\(mssv, item_id, source, source_ref\)/s);
@@ -32,7 +32,7 @@ assert.ok(gemTitles.every((item) => item.item_type === 'title' && item.metadata.
 for (const item of frames) {
   assert.equal(item.metadata.manual_grantable, true);
   assert.deepEqual(item.metadata.reward_sources, ['manual', 'quest']);
-  const asset = `public${item.metadata.asset_url}`;
+  const asset = `frontend/public${item.metadata.asset_url}`;
   assert.ok(fs.existsSync(asset), `${asset} must exist`);
   const { data, info } = await sharp(asset).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   assert.equal(info.channels, 4);
@@ -41,7 +41,7 @@ for (const item of frames) {
 }
 
 for (const color of ['green', 'blue', 'orange', 'gold', 'pink', 'purple']) {
-  const asset = `public/assets/title-tags/${color}.webp`;
+  const asset = `frontend/public/assets/title-tags/${color}.webp`;
   assert.ok(fs.existsSync(asset));
   const { data } = await sharp(asset).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   assert.equal(data[3], 0, `${asset} must have transparent corners`);

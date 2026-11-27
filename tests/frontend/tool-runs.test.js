@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getToolRun, startToolRun, subscribeToolRun } from '../../client/src/services/tool-runs.js';
+import { getToolRun, startToolRun, subscribeToolRun } from '../../frontend/src/services/tool-runs.js';
 
 async function flushTask() {
   await Promise.resolve();

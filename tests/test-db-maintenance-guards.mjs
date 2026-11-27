@@ -5,8 +5,8 @@ import {
   getPostgresConnectionArgs,
   getPostgresEnv,
   getSafeDatabaseTarget
-} from '../scripts/postgres-utils.js';
-import { assertSafeMigrationConnectionString } from '../src/db/database.js';
+} from '../backend/scripts/postgres-utils.js';
+import { assertSafeMigrationConnectionString } from '../backend/src/db/database.js';
 
 const localTestTarget = {
   host: '127.0.0.1',

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { QuizSetController } from '../src/modules/learning/quiz-set.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { QuizSetService } from '../src/modules/learning/quiz-set.service.js';
+import { QuizSetController } from '../backend/src/modules/learning/quiz-set.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { QuizSetService } from '../backend/src/modules/learning/quiz-set.service.js';
 
 // Khóa rate limit là quiz-set-create:<mssv>; dùng MSSV duy nhất mỗi lần chạy
 // để bucket in-memory không ảnh hưởng lẫn nhau giữa các lần test.

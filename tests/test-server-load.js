@@ -4,14 +4,14 @@
  */
 
 import http from 'http';
-import { AsyncQueue } from '../src/utils/async-queue.js';
+import { AsyncQueue } from '../backend/src/utils/async-queue.js';
 
 const PORT = 3099; // Isolated test port
 process.env.PORT = PORT;
 process.env.WORDFMT_CONCURRENCY = '3';
 
 // Dynamically start a test instance of the server
-const serverApp = (await import('../server.js')).default;
+const serverApp = (await import('../backend/server.js')).default;
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));

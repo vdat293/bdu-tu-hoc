@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   canAccess: true
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   getQuizSets: mocks.getQuizSets,
   createQuizSet: mocks.createQuizSet,
   deleteQuizSet: mocks.deleteQuizSet,
@@ -39,30 +39,30 @@ vi.mock('../../client/src/api/community.js', () => ({
   getLearningResources: mocks.getLearningResources
 }));
 
-vi.mock('../../client/src/api/practice-bank.js', () => ({
+vi.mock('../../frontend/src/api/practice-bank.js', () => ({
   getPracticeBankSummary: async () => ({ enabled: false })
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '24050001', name: 'Sinh viên kiểm thử' } }),
   useRealtimeRoom: () => {},
   useToasts: () => ({ notify: mocks.notify })
 }));
 
-vi.mock('../../client/src/features/ttcds/useTtcdsCapabilities.jsx', () => ({
+vi.mock('../../frontend/src/features/ttcds/useTtcdsCapabilities.jsx', () => ({
   useTtcdsCapabilities: () => ({ data: { can_access: mocks.canAccess } })
 }));
 
-vi.mock('../../client/src/components/feedback/ConfirmDialog.jsx', () => ({
+vi.mock('../../frontend/src/components/feedback/ConfirmDialog.jsx', () => ({
   useConfirm: () => [null, async () => true]
 }));
 
-import QuizSetCard from '../../client/src/features/learning/QuizSetCard.jsx';
-import QuizSetSection from '../../client/src/features/learning/QuizSetSection.jsx';
-import CourseLearningPage from '../../client/src/features/learning/CourseLearningPage.jsx';
-import QuizSetComposerModal from '../../client/src/features/learning/QuizSetComposerModal.jsx';
-import QuizSetPage from '../../client/src/features/learning/QuizSetPage.jsx';
-import QuizSetPartPage from '../../client/src/features/learning/QuizSetPartPage.jsx';
+import QuizSetCard from '../../frontend/src/features/learning/QuizSetCard.jsx';
+import QuizSetSection from '../../frontend/src/features/learning/QuizSetSection.jsx';
+import CourseLearningPage from '../../frontend/src/features/learning/CourseLearningPage.jsx';
+import QuizSetComposerModal from '../../frontend/src/features/learning/QuizSetComposerModal.jsx';
+import QuizSetPage from '../../frontend/src/features/learning/QuizSetPage.jsx';
+import QuizSetPartPage from '../../frontend/src/features/learning/QuizSetPartPage.jsx';
 
 function makeSet(overrides = {}) {
   return {

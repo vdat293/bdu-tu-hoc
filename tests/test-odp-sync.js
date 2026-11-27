@@ -14,7 +14,7 @@
  */
 import assert from 'node:assert/strict';
 import https from 'node:https';
-import { closeDatabase, getPool, query } from '../src/db/database.js';
+import { closeDatabase, getPool, query } from '../backend/src/db/database.js';
 import {
   ODP_SYNC_LOCK_ID,
   ODP_TABLES,
@@ -22,7 +22,7 @@ import {
   hocKyLabel,
   normalizeOdpRows,
   validDiemDanh
-} from '../src/services/odp-sync.service.js';
+} from '../backend/src/services/odp-sync.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test: DATABASE_URL not configured.');

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
-import { analyzeDocxStructure, formatStructuredDocx } from '../src/utils/docx-structure.js';
+import { analyzeDocxStructure, formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-adv-options-'));
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -31,7 +31,7 @@ function fixture(name, body) {
   return file;
 }
 
-const profile = JSON.parse(fs.readFileSync(new URL('../profiles/tieu_luan.json', import.meta.url), 'utf8'));
+const profile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/tieu_luan.json', import.meta.url), 'utf8'));
 const baseOptions = { profile, instructor: 'GVHD ThS. A', student: 'Sinh viên B', frontMatter: '' };
 
 // -------------------------------------------------------------
@@ -145,7 +145,7 @@ console.log('--- Testing Option 2: skipProposal ---');
   assert.ok(resNoProp.report.outputNormalization.warnings.some(w => w.includes('Bỏ qua định dạng đề cương')), 'Phải cảnh báo khi bật skipProposal mà không có đề cương');
 
   // Case 2C: graduation document with skipProposal = true
-  const gradProfile = JSON.parse(fs.readFileSync(new URL('../profiles/do_an_tot_nghiep.json', import.meta.url), 'utf8'));
+  const gradProfile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/do_an_tot_nghiep.json', import.meta.url), 'utf8'));
   const customMasthead = `<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:p><w:r><w:t>BẢNG QUỐC HIỆU TỰ THIẾT KẾ CỦA SINH VIÊN</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>CỘNG HÒA RIÊNG</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`;
   const gradDoc = p('TRƯỜNG ĐẠI HỌC BÌNH DƯƠNG') + p('KHOA CNTT') + p('ĐỒ ÁN TỐT NGHIỆP') + p('Tên đề tài') + p('ĐỀ TÀI') + p('Sinh viên thực hiện: Sinh viên') +
     customMasthead +
@@ -179,24 +179,11 @@ console.log('--- Testing Option 2: skipProposal ---');
 // -------------------------------------------------------------
 console.log('--- Testing Option 3: UI and Form Submission ---');
 {
-  const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const $ui = load(indexHtml);
-
-  // Kiểm tra 2 checkbox
-  const chkExisting = $ui('#wf-only-existing-captions');
-  assert.equal(chkExisting.length, 1, 'Checkbox #wf-only-existing-captions phải tồn tại');
-  assert.equal(chkExisting.attr('checked'), undefined, 'Checkbox #wf-only-existing-captions phải unchecked mặc định');
-
-  const chkProposal = $ui('#wf-skip-proposal');
-  assert.equal(chkProposal.length, 1, 'Checkbox #wf-skip-proposal phải tồn tại');
-  assert.equal(chkProposal.attr('checked'), undefined, 'Checkbox #wf-skip-proposal phải unchecked mặc định');
-
-  // Kiểm tra app.js
-  const appJs = fs.readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
-  assert.ok(appJs.includes("document.getElementById('wf-only-existing-captions')?.checked"), 'app.js phải đọc #wf-only-existing-captions');
-  assert.ok(appJs.includes("document.getElementById('wf-skip-proposal')?.checked"), 'app.js phải đọc #wf-skip-proposal');
-  assert.ok(appJs.includes("formData.append('onlyExistingCaptions', onlyExistingCaptions)"), 'app.js phải append onlyExistingCaptions vào FormData');
-  assert.ok(appJs.includes("formData.append('skipProposal', skipProposal)"), 'app.js phải append skipProposal vào FormData');
+  const wordFmtPage = fs.readFileSync(new URL('../frontend/src/features/wordfmt/WordFmtPage.jsx', import.meta.url), 'utf8');
+  assert.ok(wordFmtPage.includes('const [onlyExistingCaptions, setOnlyExistingCaptions] = useState(true)'), 'WordFmtPage phải quản lý state onlyExistingCaptions');
+  assert.ok(wordFmtPage.includes('const [skipProposal, setSkipProposal] = useState(false)'), 'WordFmtPage phải quản lý state skipProposal');
+  assert.ok(wordFmtPage.includes("body.append('onlyExistingCaptions', onlyExistingCaptions)"), 'WordFmtPage phải append onlyExistingCaptions vào FormData');
+  assert.ok(wordFmtPage.includes("body.append('skipProposal', skipProposal)"), 'WordFmtPage phải append skipProposal vào FormData');
 
   console.log('✅ Option 3 (UI and form submission) passed all checks!');
 }

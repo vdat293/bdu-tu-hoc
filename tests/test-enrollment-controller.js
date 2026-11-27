@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { EnrollmentController } from '../src/modules/enrollment/enrollment.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { priorityStore } from '../src/modules/enrollment/priority-store.js';
-import { EnrollmentRunService } from '../src/modules/enrollment/enrollment-run.service.js';
-import { enrollmentService } from '../src/modules/enrollment/enrollment.service.js';
+import { EnrollmentController } from '../backend/src/modules/enrollment/enrollment.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { priorityStore } from '../backend/src/modules/enrollment/priority-store.js';
+import { EnrollmentRunService } from '../backend/src/modules/enrollment/enrollment-run.service.js';
+import { enrollmentService } from '../backend/src/modules/enrollment/enrollment.service.js';
 
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
 const originalStore = { ...priorityStore };
@@ -282,7 +282,7 @@ try {
 
   await section('submitOtp and its route are gone', async () => {
     assert.equal(EnrollmentController.submitOtp, undefined);
-    const routes = readFileSync(new URL('../src/routes/enrollment.routes.js', import.meta.url), 'utf8');
+    const routes = readFileSync(new URL('../backend/src/routes/enrollment.routes.js', import.meta.url), 'utf8');
     assert.doesNotMatch(routes, /\/otp/);
   });
 

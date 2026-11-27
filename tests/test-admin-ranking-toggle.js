@@ -9,13 +9,13 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { transaction, closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { SystemSettingsService } from '../src/services/system-settings.service.js';
-import { RankingSchedulerService } from '../src/services/ranking-scheduler.service.js';
-import { AcademicRankingService, AcademicRankingInternals } from '../src/services/academic-ranking.service.js';
-import { AdminDashboardController } from '../src/modules/admin/admin-dashboard.controller.js';
-import { ApiController } from '../src/controllers/api.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
+import { transaction, closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { SystemSettingsService } from '../backend/src/services/system-settings.service.js';
+import { RankingSchedulerService } from '../backend/src/services/ranking-scheduler.service.js';
+import { AcademicRankingService, AcademicRankingInternals } from '../backend/src/services/academic-ranking.service.js';
+import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
+import { ApiController } from '../backend/src/controllers/api.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
 
 const SETTING_KEY = 'ranking_sync';
 
@@ -61,11 +61,11 @@ console.log('--- Testing Admin ranking sync toggle ---');
 
 // 0. Route đã đăng ký + UI /admin có đủ phần tử
 console.log('0. Kiểm tra route và giao diện /admin...');
-const routesSource = fs.readFileSync(new URL('../src/routes/api.routes.js', import.meta.url), 'utf8');
+const routesSource = fs.readFileSync(new URL('../backend/src/routes/api.routes.js', import.meta.url), 'utf8');
 assert.match(routesSource, /router\.get\('\/admin\/dashboard\/ranking-sync'/);
 assert.match(routesSource, /router\.put\('\/admin\/dashboard\/ranking-sync'/);
-const adminHtml = fs.readFileSync(new URL('../public/admin/index.html', import.meta.url), 'utf8');
-const adminJs = fs.readFileSync(new URL('../public/admin/admin.js', import.meta.url), 'utf8');
+const adminHtml = fs.readFileSync(new URL('../frontend/public/admin/index.html', import.meta.url), 'utf8');
+const adminJs = fs.readFileSync(new URL('../frontend/public/admin/admin.js', import.meta.url), 'utf8');
 for (const id of [
   'ranking-sync-toggle',
   'ranking-sync-state',

@@ -3,7 +3,7 @@
 // hòa (stalemate, thiếu quân, lặp thế 3 lần, luật 50 nước), phong cấp,
 // nhập thành, bắt tốt qua đường và legalMoves khai cuộc.
 import assert from 'node:assert/strict';
-import { initialState, applyMove, legalMoves, stateForViewer, meta } from '../src/services/games/chess.js';
+import { initialState, applyMove, legalMoves, stateForViewer, meta } from '../backend/src/services/games/chess.js';
 
 // Toạ độ theo hàng/cột: hàng 0 = hạng 8 (phía đen), cột 0 = cột a.
 const E2 = { row: 6, column: 4 };

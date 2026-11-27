@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
-import { formatStructuredDocx } from '../src/utils/docx-structure.js';
+import { formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-cover-customs-'));
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';

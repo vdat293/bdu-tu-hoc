@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ApiController } from '../src/controllers/api.controller.js';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
+import { ApiController } from '../backend/src/controllers/api.controller.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
 
 const originalCanDownload = WordFmtService.canDownload;
 const originalResolve = BduIdentityService.resolveVerifiedMssv;

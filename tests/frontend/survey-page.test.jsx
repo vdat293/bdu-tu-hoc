@@ -1,26 +1,26 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import SurveyPage from '../../client/src/features/survey/SurveyPage.jsx';
+import SurveyPage from '../../frontend/src/features/survey/SurveyPage.jsx';
 
 const mockCourses = [
   { surveyKey: 'course-1', courseName: 'An ninh mạng', courseCode: 'INF0912', lecturer: 'Nguyễn Văn Thành', completed: false },
   { surveyKey: 'course-2', courseName: 'Công nghệ IoT', courseCode: 'INF0992', lecturer: 'Kiều Trường Sơn', completed: false }
 ];
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Vũ Đạt', mssv: '24050126', idsv: '1' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getProfile: vi.fn(() => Promise.resolve({}))
 }));
 
-vi.mock('../../client/src/api/tools.js', () => ({
+vi.mock('../../frontend/src/api/tools.js', () => ({
   getSurveyForms: vi.fn(() => Promise.resolve(mockCourses))
 }));
 
-vi.mock('../../client/src/features/survey/runner.js', () => ({
+vi.mock('../../frontend/src/features/survey/runner.js', () => ({
   clearSurveyLogs: vi.fn(),
   getSurveyRun: vi.fn(() => ({ status: 'idle', logs: [] })),
   restoreSurveyRun: vi.fn(() => Promise.resolve(null)),
@@ -89,7 +89,7 @@ describe('SurveyPage Modals', () => {
 
   it('updates completed course state live when runner emits completedKeys', async () => {
     let subscriber = null;
-    const { subscribeSurvey } = await import('../../client/src/features/survey/runner.js');
+    const { subscribeSurvey } = await import('../../frontend/src/features/survey/runner.js');
     subscribeSurvey.mockImplementation((listener) => {
       subscriber = listener;
       return () => {};

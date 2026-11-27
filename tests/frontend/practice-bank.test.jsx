@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn()
 }));
 
-vi.mock('../../client/src/api/practice-bank.js', () => ({
+vi.mock('../../frontend/src/api/practice-bank.js', () => ({
   getPracticeBankSummary: mocks.getPracticeBankSummary,
   getPracticeBankQuestions: mocks.getPracticeBankQuestions,
   answerPracticeQuestion: mocks.answerPracticeQuestion,
@@ -24,17 +24,17 @@ vi.mock('../../client/src/api/practice-bank.js', () => ({
   resetPracticeProgress: mocks.resetPracticeProgress
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '24050001', name: 'Sinh viên kiểm thử' } }),
   useToasts: () => ({ notify: mocks.notify })
 }));
 
-vi.mock('../../client/src/components/feedback/ConfirmDialog.jsx', () => ({
+vi.mock('../../frontend/src/components/feedback/ConfirmDialog.jsx', () => ({
   useConfirm: () => [null, async () => true]
 }));
 
-import PracticeBankEntryCard from '../../client/src/features/learning/practice-bank/PracticeBankEntryCard.jsx';
-import PracticeBankPage from '../../client/src/features/learning/practice-bank/PracticeBankPage.jsx';
+import PracticeBankEntryCard from '../../frontend/src/features/learning/practice-bank/PracticeBankEntryCard.jsx';
+import PracticeBankPage from '../../frontend/src/features/learning/practice-bank/PracticeBankPage.jsx';
 
 function makeSummary(overrides = {}) {
   return {

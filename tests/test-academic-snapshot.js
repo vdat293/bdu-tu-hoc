@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { AcademicSnapshotService, extractAcademicSnapshot } from '../src/services/academic-snapshot.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { AcademicSnapshotService, extractAcademicSnapshot } from '../backend/src/services/academic-snapshot.service.js';
 
 const TEST_MSSV = 'TEST_ACADEMIC_SNAPSHOT';
 

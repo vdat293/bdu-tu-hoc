@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import chess from '../../../public/games/js/games/chess.js';
+import chess from '../../../frontend/public/games/js/games/chess.js';
 
 function initialBoard() {
   return [

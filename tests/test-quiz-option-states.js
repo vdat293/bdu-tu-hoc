@@ -13,7 +13,7 @@ import fs from 'node:fs';
  * The same global rule paints a thick `box-shadow !important` focus ring that
  * masked the quiz's own selected/correct/wrong ring.
  */
-const quizCssRaw = fs.readFileSync('client/src/features/learning/quiz.css', 'utf8');
+const quizCssRaw = fs.readFileSync('frontend/src/features/learning/quiz.css', 'utf8');
 // Bỏ comment để selector của rule không bị dính text comment phía trước.
 const quizCss = quizCssRaw.replace(/\/\*[\s\S]*?\*\//g, '');
 

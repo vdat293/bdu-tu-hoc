@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { ApiController } from '../src/controllers/api.controller.js';
-import { BduService } from '../src/services/bdu.service.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { IdentityPresentationService } from '../src/services/identity-presentation.service.js';
+import { ApiController } from '../backend/src/controllers/api.controller.js';
+import { BduService } from '../backend/src/services/bdu.service.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { IdentityPresentationService } from '../backend/src/services/identity-presentation.service.js';
 
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
 const originalGetProfile = BduService.getProfile;

@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import MaintenanceGate from '../../client/src/app/MaintenanceGate.jsx';
+import MaintenanceGate from '../../frontend/src/app/MaintenanceGate.jsx';
 
 // Đường dẫn tuyệt đối tới mã nguồn client, suy ra từ vị trí file test.
-const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../client/src');
+const CLIENT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/src');
 
 function readClientFile(relativePath) {
   return readFileSync(path.join(CLIENT_DIR, relativePath), 'utf8');

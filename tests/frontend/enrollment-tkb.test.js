@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTkb, sessionOf, tkbMatchesDay, tkbMatchesSession, tkbBadges } from '../../client/src/features/enrollment/tkb.js';
+import { parseTkb, sessionOf, tkbMatchesDay, tkbMatchesSession, tkbBadges } from '../../frontend/src/features/enrollment/tkb.js';
 
 const TKB = 'Thứ 3,tiết 1->3,Ph AI.2,GV QT050,29/12/26 đến 26/01/27<hr>Thứ 5,tiết 6->10,Ph B.1,GV QT001,01/03/27';
 

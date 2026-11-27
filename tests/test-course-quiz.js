@@ -13,7 +13,7 @@ import {
   gradeQuizResponses,
   remainingSeconds,
   quizTemplateJson
-} from '../src/utils/quiz-data.js';
+} from '@bdu/shared/quiz-data';
 
 console.log('🧪 Kiểm tra quiz-data...');
 

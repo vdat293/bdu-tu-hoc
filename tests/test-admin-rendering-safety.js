@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const adminFiles = [
-  path.join(ROOT, 'client', 'admin.html')
+  path.join(ROOT, 'frontend', 'admin.html')
 ];
 
 function collectJsx(dir) {
@@ -15,7 +15,7 @@ function collectJsx(dir) {
     else if (/\.(js|jsx)$/.test(entry.name)) adminFiles.push(full);
   }
 }
-collectJsx(path.join(ROOT, 'client', 'src', 'admin'));
+collectJsx(path.join(ROOT, 'frontend', 'src', 'admin'));
 
 for (const file of adminFiles) {
   const src = fs.readFileSync(file, 'utf8');

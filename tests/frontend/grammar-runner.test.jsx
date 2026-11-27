@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import GrammarRunner from '../../client/src/features/grammar/GrammarRunner.jsx';
+import GrammarRunner from '../../frontend/src/features/grammar/GrammarRunner.jsx';
 
 const CHOICE_ITEM = {
   key: 'm1', kind: 'exercise', id: 'm1', type: 'multiple_choice',

@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
-import CredentialsModal from '../../client/src/features/enrollment/CredentialsModal.jsx';
-import { startRun } from '../../client/src/api/enrollment.js';
+import CredentialsModal from '../../frontend/src/features/enrollment/CredentialsModal.jsx';
+import { startRun } from '../../frontend/src/api/enrollment.js';
 
 afterEach(() => {
   cleanup();
@@ -73,7 +73,7 @@ describe('CredentialsModal', () => {
   });
 
   it('styles the modal through its portaled dialog class (outside #tab-enrollment)', () => {
-    const css = readFileSync(path.resolve(process.cwd(), 'client/src/styles/app.css'), 'utf8');
+    const css = readFileSync(path.resolve(process.cwd(), 'frontend/src/styles/app.css'), 'utf8');
     expect(css).toContain('.modal-dialog.enroll-modal .enroll-credential-field');
     expect(css).toContain('.modal-dialog.enroll-modal .enroll-primary');
     expect(css).toContain('.modal-dialog.enroll-modal .enroll-danger-btn');

@@ -3,9 +3,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getEquippedFrame } from '../../client/src/components/identity/Identity.jsx';
-import { useFrameCinematic } from '../../client/src/components/identity/useFrameCinematic.js';
-import ConfessionPage from '../../client/src/features/confession/ConfessionPage.jsx';
+import { getEquippedFrame } from '../../frontend/src/components/identity/Identity.jsx';
+import { useFrameCinematic } from '../../frontend/src/components/identity/useFrameCinematic.js';
+import ConfessionPage from '../../frontend/src/features/confession/ConfessionPage.jsx';
 
 const presentation = {
   name: 'Sinh viên kiểm thử',
@@ -21,14 +21,14 @@ const presentation = {
   frame_access: { all: false, keys: ['anime-gojo'] }
 };
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên kiểm thử', mssv: 'TEST0001', idsv: '1' } }),
   useRealtimeRoom: () => {},
   useRealtimeStatus: () => 'ready',
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   addCommunityPostComment: vi.fn(),
   createCommunityPost: vi.fn(),
   deleteCommunityPost: vi.fn(),
@@ -37,14 +37,14 @@ vi.mock('../../client/src/api/community.js', () => ({
   toggleCommunityPostLike: vi.fn()
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getIdentityFrames: vi.fn(() => Promise.resolve({ frames: [{ key: 'violet-1', label: 'Tử Tinh Sơ Khai', rarity: 'common', collection: 'violet', asset_url: '/assets/frames/violet-1.webp', unlock_hint: 'Điều kiện nhiệm vụ sẽ cập nhật sau' }] })),
   getMyIdentityPresentation: vi.fn(() => Promise.resolve(presentation)),
   updateMyEquippedFrame: vi.fn(),
   updateMyIdentityPresentation: vi.fn()
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getMyAcademicRanking: vi.fn(() => Promise.resolve({})),
   getProfile: vi.fn(() => Promise.resolve({}))
 }));

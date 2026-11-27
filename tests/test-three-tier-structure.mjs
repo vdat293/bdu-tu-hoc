@@ -94,6 +94,7 @@ try {
     assert.match(res.headers.get('content-type') || '', /application\/json/, `${reqPath} must return JSON 404`);
   }
 } finally {
+  srv.closeAllConnections?.();
   await new Promise((resolve) => srv.close(resolve));
 }
 console.log('✅ Task 3 backend pure API & path checks passed.');
@@ -127,3 +128,78 @@ const distBuild = readJson('frontend/dist/build.json');
 assert.equal(distBuild.result, true);
 assert.ok(typeof distBuild.build_id === 'string' && distBuild.build_id.length > 0, 'build.json must contain non-empty build_id');
 console.log('✅ Task 4 frontend tier & build checks passed.');
+
+// Task 5 & 6: Dockerfiles, 3-tier Compose isolation, Nginx template, asset history, and zero killer-sudoku
+const compose = fs.readFileSync(path.join(ROOT, 'docker-compose.yml'), 'utf8');
+assert.match(compose, /frontend-net:\s*\n\s*driver:\s*bridge/);
+assert.match(compose, /backend-net:\s*\n\s*driver:\s*bridge\s*\n\s*internal:\s*true/);
+assert.match(compose, /bdu-postgres-data:/);
+assert.match(compose, /127\.0\.0\.1:\$\{FRONTEND_PORT:-3000\}:80/);
+assert.match(compose, /replicas:\s*1/);
+assert.match(compose, /profiles:\s*\["bot"\]/);
+assert.match(compose, /profiles:\s*\["backup"\]/);
+
+// Verify frontend service has ONLY frontend-net (never backend-net) and postgres/backend expose NO host ports
+const frontendBlock = compose.match(/\n  frontend:\r?\n([\s\S]*?)\n  bdu-notifier-bot:/)?.[1] || '';
+assert.match(frontendBlock, /frontend-net/);
+assert.doesNotMatch(frontendBlock, /backend-net/);
+const postgresBlock = compose.match(/\n  postgres:\r?\n([\s\S]*?)\n  backend:/)?.[1] || '';
+assert.doesNotMatch(postgresBlock, /^\s+ports:/m);
+const backendBlock = compose.match(/\n  backend:\r?\n([\s\S]*?)\n  frontend:/)?.[1] || '';
+assert.doesNotMatch(backendBlock, /^\s+ports:/m);
+
+const feDockerfile = fs.readFileSync(path.join(ROOT, 'frontend/Dockerfile'), 'utf8');
+assert.match(feDockerfile, /ENV BACKEND_UPSTREAM=http:\/\/backend:3000/);
+assert.match(feDockerfile, /ENV NGINX_ENVSUBST_FILTER=\^BACKEND_UPSTREAM\$/);
+assert.match(feDockerfile, /40-sync-asset-history\.sh/);
+
+const beDockerfile = fs.readFileSync(path.join(ROOT, 'backend/Dockerfile'), 'utf8');
+assert.doesNotMatch(beDockerfile, /COPY frontend(?:\s|\/src)|vite build|build:client/);
+assert.match(beDockerfile, /CMD \["node", "backend\/server\.js"\]/);
+assert.equal(fs.existsSync(path.join(ROOT, 'Dockerfile')), false, 'root Dockerfile must be removed');
+
+const nginxTemplate = fs.readFileSync(path.join(ROOT, 'frontend/nginx.conf.template'), 'utf8');
+for (const expected of [
+  'absolute_redirect off;',
+  'location = /healthz',
+  'location = /api/version',
+  'try_files /build.json =404;',
+  'location /api/',
+  'proxy_pass ${BACKEND_UPSTREAM};',
+  'location = /deploy',
+  'location /ws/',
+  'add_header Cache-Control "no-transform" always;',
+  'add_header X-Accel-Buffering "no" always;',
+  'location /media/',
+  'location /app-assets/',
+  'location @asset_history',
+  'location ^~ /games',
+  'location ^~ /admin',
+  'try_files $uri /index.html;'
+]) {
+  assert.ok(nginxTemplate.includes(expected), `nginx.conf.template missing: ${expected}`);
+}
+
+const assetHistorySh = fs.readFileSync(path.join(ROOT, 'frontend/docker-entrypoint.d/40-sync-asset-history.sh'), 'utf8');
+assert.match(assetHistorySh, /CLIENT_ASSET_HISTORY_ENABLED/);
+assert.match(assetHistorySh, /CLIENT_ASSET_HISTORY_DAYS/);
+assert.match(assetHistorySh, /\/var\/cache\/bdu-client-assets\/app-assets/);
+
+function walkCodeFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkCodeFiles(full, out);
+    else if (/\.(js|jsx|mjs|html|css)$/.test(entry.name)) out.push(full);
+  }
+  return out;
+}
+for (const dir of ['shared/src', 'frontend/src', 'frontend/public', 'backend/src']) {
+  for (const file of walkCodeFiles(path.join(ROOT, dir))) {
+    const content = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(content, /killer[-_]?sudoku/i, `stale killer-sudoku reference in ${path.relative(ROOT, file)}`);
+  }
+}
+
+console.log('✅ Task 5 & 6 three-tier Docker, Nginx, and cleanup checks passed.');

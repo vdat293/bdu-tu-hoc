@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { IdentityAdminService } from '../src/services/identity-admin.service.js';
-import { closeDatabase, query } from '../src/db/database.js';
+import { IdentityAdminService } from '../backend/src/services/identity-admin.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
 
-const routes = fs.readFileSync('src/routes/api.routes.js', 'utf8');
-const adminHtml = fs.readFileSync('public/admin-tool.html', 'utf8');
-const adminJs = fs.readFileSync('public/js/admin-tool.js', 'utf8');
-const apiJs = fs.readFileSync('public/js/api.js', 'utf8');
-const configJson = JSON.parse(fs.readFileSync('src/config/identity-items.json', 'utf8'));
+const routes = fs.readFileSync('backend/src/routes/api.routes.js', 'utf8');
+const adminHtml = fs.readFileSync('frontend/public/admin-tool.html', 'utf8');
+const adminJs = fs.readFileSync('frontend/public/js/admin-tool.js', 'utf8');
+const configJson = JSON.parse(fs.readFileSync('backend/src/config/identity-items.json', 'utf8'));
 
 // 1. Kiểm tra cấu trúc code & routing
 assert.match(routes, /post\('\/admin\/identity\/items'/);
@@ -20,10 +19,6 @@ assert.match(adminHtml, /item-editor-form/);
 assert.match(adminJs, /createAdminIdentityItem/);
 assert.match(adminJs, /updateAdminIdentityItem/);
 assert.match(adminJs, /deleteAdminIdentityItem/);
-
-assert.match(apiJs, /createAdminIdentityItem/);
-assert.match(apiJs, /updateAdminIdentityItem/);
-assert.match(apiJs, /deleteAdminIdentityItem/);
 
 assert.ok(Array.isArray(configJson) && configJson.length > 0, 'Config JSON phải chứa danh sách item');
 

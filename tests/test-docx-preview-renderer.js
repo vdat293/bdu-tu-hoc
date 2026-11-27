@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
-import { WordFmtController } from '../src/modules/wordfmt/wordfmt.controller.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
+import { WordFmtController } from '../backend/src/modules/wordfmt/wordfmt.controller.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

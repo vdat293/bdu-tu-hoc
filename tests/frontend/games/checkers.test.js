@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import checkers from '../../../public/games/js/games/checkers.js';
+import checkers from '../../../frontend/public/games/js/games/checkers.js';
 
 function emptyBoard() {
   return Array.from({ length: 8 }, () => Array(8).fill(null));

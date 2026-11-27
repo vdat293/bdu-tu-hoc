@@ -3,7 +3,7 @@
 // Bao phủ: luật 5 quân auto win (kể cả bị chặn hai đầu), 6 quân, thắng chéo,
 // chặn ô đã đánh / sai lượt / sau khi kết thúc, legalMoves và hòa bàn đầy.
 import assert from 'node:assert/strict';
-import { applyMove, initialState, legalMoves, meta, stateForViewer } from '../src/services/games/caro.js';
+import { applyMove, initialState, legalMoves, meta, stateForViewer } from '../backend/src/services/games/caro.js';
 
 const key = ([row, column]) => `${row},${column}`;
 const play = (moves, start = initialState()) => {

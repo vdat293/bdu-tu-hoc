@@ -11,7 +11,7 @@ import {
   parseDay,
   shortGroupLabel,
   weekRangeLabel
-} from '../../client/src/features/ttcds/ttcdsCharts.js';
+} from '../../frontend/src/features/ttcds/ttcdsCharts.js';
 
 describe('ttcdsCharts helpers', () => {
   it('parses days and finds monday keys', () => {

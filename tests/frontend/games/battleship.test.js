@@ -1,8 +1,8 @@
 // Test UI Battleship (Vitest + jsdom): hợp đồng module, mount/update, pha đặt tàu,
 // pha bắn với state đã được server che theo ghế, click khi interactive bật/tắt.
 import { describe, expect, it, vi } from 'vitest';
-import battleship from '../../../public/games/js/games/battleship.js';
-import { canInteractWithGameBoard } from '../../../public/games/js/views/room.js';
+import battleship from '../../../frontend/public/games/js/games/battleship.js';
+import { canInteractWithGameBoard } from '../../../frontend/public/games/js/views/room.js';
 
 const SIZE = 10;
 const SHIP_LENGTHS = [5, 4, 3, 3, 2];

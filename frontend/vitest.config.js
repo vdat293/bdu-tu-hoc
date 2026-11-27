@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    include: [path.resolve(currentDir, '../tests/frontend/**/*.test.{js,jsx}')],
-    setupFiles: [path.resolve(currentDir, '../tests/frontend/setup.js')]
+    include: ['../tests/frontend/**/*.test.{js,jsx}'],
+    setupFiles: ['../tests/frontend/setup.js']
   }
 });

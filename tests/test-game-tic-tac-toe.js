@@ -1,7 +1,7 @@
 // Test engine Tic Tac Toe: thuần, server-authoritative, không cần DB.
 // Chạy: node tests/test-game-tic-tac-toe.js
 import assert from 'node:assert/strict';
-import { meta, initialState, applyMove, legalMoves, stateForViewer } from '../src/services/games/tic-tac-toe.js';
+import { meta, initialState, applyMove, legalMoves, stateForViewer } from '../backend/src/services/games/tic-tac-toe.js';
 
 function expectCode(fn, code, message) {
   assert.throws(fn, (err) => err && err.code === code, message || `phải ném lỗi mã ${code}`);

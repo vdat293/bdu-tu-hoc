@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import AppErrorBoundary from '../../client/src/app/AppErrorBoundary.jsx';
+import AppErrorBoundary from '../../frontend/src/app/AppErrorBoundary.jsx';
 import {
   canAutoReloadForStaleChunk,
   installPreloadErrorRecovery,
   isChunkLoadError,
   reloadForStaleChunk
-} from '../../client/src/app/chunk-recovery.js';
-import { fetchServerBuildId } from '../../client/src/app/useBuildUpdate.js';
+} from '../../frontend/src/app/chunk-recovery.js';
+import { fetchServerBuildId } from '../../frontend/src/app/useBuildUpdate.js';
 
 afterEach(() => {
   vi.restoreAllMocks();

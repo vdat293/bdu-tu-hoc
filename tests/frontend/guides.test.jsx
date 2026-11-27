@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   canAccess: false
 }));
 
-vi.mock('../../client/src/api/guides.js', () => ({
+vi.mock('../../frontend/src/api/guides.js', () => ({
   getCourseGuide: mocks.getCourseGuide,
   getGuideProgress: mocks.getGuideProgress,
   saveGuideProgress: mocks.saveGuideProgress,
@@ -35,11 +35,11 @@ vi.mock('../../client/src/api/guides.js', () => ({
   issueInf1003DeployKey: mocks.issueInf1003DeployKey
 }));
 
-vi.mock('../../client/src/api/practice-bank.js', () => ({
+vi.mock('../../frontend/src/api/practice-bank.js', () => ({
   getPracticeBankSummary: async () => ({ enabled: false })
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   getQuizSets: mocks.getQuizSets,
   createQuizSet: vi.fn(),
   deleteQuizSet: vi.fn(),
@@ -56,7 +56,7 @@ vi.mock('../../client/src/api/community.js', () => ({
   getLearningResources: mocks.getLearningResources
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '24050001', name: 'Sinh viên kiểm thử' } }),
   useRealtimeRoom: () => {},
   useToasts: () => ({ notify: mocks.notify })
@@ -66,7 +66,7 @@ vi.mock('../../client/src/app/providers.jsx', () => ({
 // a set array replaces it (lets one test stage a second lesson / new version).
 const guideMocks = vi.hoisted(() => ({ localGuides: null }));
 
-vi.mock('../../client/src/features/learning/guides/GuideLayout.jsx', async (importOriginal) => {
+vi.mock('../../frontend/src/features/learning/guides/GuideLayout.jsx', async (importOriginal) => {
   const mod = await importOriginal();
   return {
     ...mod,
@@ -74,29 +74,29 @@ vi.mock('../../client/src/features/learning/guides/GuideLayout.jsx', async (impo
   };
 });
 
-vi.mock('../../client/src/features/ttcds/useTtcdsCapabilities.jsx', () => ({
+vi.mock('../../frontend/src/features/ttcds/useTtcdsCapabilities.jsx', () => ({
   useTtcdsCapabilities: () => ({ data: { can_access: mocks.canAccess } })
 }));
 
 const confirmMocks = vi.hoisted(() => ({ impl: (..._args) => Promise.resolve(true) }));
 
-vi.mock('../../client/src/components/feedback/ConfirmDialog.jsx', () => ({
+vi.mock('../../frontend/src/components/feedback/ConfirmDialog.jsx', () => ({
   useConfirm: () => [null, (...args) => confirmMocks.impl(...args)]
 }));
 
-import GuideSidebar from '../../client/src/features/learning/guides/GuideSidebar.jsx';
-import GuideLessonPage, { stepClean } from '../../client/src/features/learning/guides/GuideLessonPage.jsx';
-import GuideIndexPage from '../../client/src/features/learning/guides/GuideIndexPage.jsx';
-import DeployLessonPage from '../../client/src/features/learning/guides/inf1003/DeployLessonPage.jsx';
-import BlockRenderer from '../../client/src/features/learning/guides/BlockRenderer.jsx';
-import BlockConnection from '../../client/src/features/learning/guides/BlockConnection.jsx';
-import BlockKeyDownloads from '../../client/src/features/learning/guides/BlockKeyDownloads.jsx';
-import BlockNote from '../../client/src/features/learning/guides/BlockNote.jsx';
-import BlockScript, { toBashOneLiner } from '../../client/src/features/learning/guides/BlockScript.jsx';
-import { GUIDE_SCRIPTS } from '../../client/src/features/learning/guides/inf1003/scripts.generated.js';
-import { applyScriptRegion, normalizeRegion, regionLabel } from '../../client/src/features/learning/guides/inf1003/regions.js';
-import { BAI_1_MACOS_LESSON } from '../../client/src/features/learning/guides/inf1003/bai-1-macos.js';
-import CourseLearningPage from '../../client/src/features/learning/CourseLearningPage.jsx';
+import GuideSidebar from '../../frontend/src/features/learning/guides/GuideSidebar.jsx';
+import GuideLessonPage, { stepClean } from '../../frontend/src/features/learning/guides/GuideLessonPage.jsx';
+import GuideIndexPage from '../../frontend/src/features/learning/guides/GuideIndexPage.jsx';
+import DeployLessonPage from '../../frontend/src/features/learning/guides/inf1003/DeployLessonPage.jsx';
+import BlockRenderer from '../../frontend/src/features/learning/guides/BlockRenderer.jsx';
+import BlockConnection from '../../frontend/src/features/learning/guides/BlockConnection.jsx';
+import BlockKeyDownloads from '../../frontend/src/features/learning/guides/BlockKeyDownloads.jsx';
+import BlockNote from '../../frontend/src/features/learning/guides/BlockNote.jsx';
+import BlockScript, { toBashOneLiner } from '../../frontend/src/features/learning/guides/BlockScript.jsx';
+import { GUIDE_SCRIPTS } from '../../frontend/src/features/learning/guides/inf1003/scripts.generated.js';
+import { applyScriptRegion, normalizeRegion, regionLabel } from '../../frontend/src/features/learning/guides/inf1003/regions.js';
+import { BAI_1_MACOS_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-1-macos.js';
+import CourseLearningPage from '../../frontend/src/features/learning/CourseLearningPage.jsx';
 
 function makeSteps() {
   return [

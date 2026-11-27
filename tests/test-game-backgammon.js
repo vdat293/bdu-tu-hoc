@@ -4,7 +4,7 @@
 // điểm bị chặn, ăn blot, doubles 4 lượt, hết nước tự chuyển lượt, tự bỏ lượt,
 // bear-off đúng/sai điều kiện, thắng khi off đủ 15, legalMoves, không mutate state gốc.
 import assert from 'node:assert/strict';
-import { initialState, applyMove, legalMoves, stateForViewer, meta } from '../src/services/games/backgammon.js';
+import { initialState, applyMove, legalMoves, stateForViewer, meta } from '../backend/src/services/games/backgammon.js';
 
 function customPoints(entries) {
   const points = Array(24).fill(0);

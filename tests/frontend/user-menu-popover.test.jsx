@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppProviders } from '../../client/src/app/providers.jsx';
-import UserMenuPopover from '../../client/src/components/layout/UserMenuPopover.jsx';
+import { AppProviders } from '../../frontend/src/app/providers.jsx';
+import UserMenuPopover from '../../frontend/src/components/layout/UserMenuPopover.jsx';
 
 function setAuthSession() {
   localStorage.setItem('bdu_token', 'test-token');

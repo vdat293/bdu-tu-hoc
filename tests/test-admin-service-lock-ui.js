@@ -7,9 +7,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const opsJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/OperationsPage.jsx'), 'utf8');
-const adminApiJs = fs.readFileSync(path.join(ROOT, 'client/src/admin/api/adminApi.js'), 'utf8');
-const adminRoutes = fs.readFileSync(path.join(ROOT, 'src/routes/admin.routes.js'), 'utf8');
+const opsJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/OperationsPage.jsx'), 'utf8');
+const adminApiJs = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/api/adminApi.js'), 'utf8');
+const adminRoutes = fs.readFileSync(path.join(ROOT, 'backend/src/routes/admin.routes.js'), 'utf8');
 
 let failed = 0;
 function check(name, fn) {

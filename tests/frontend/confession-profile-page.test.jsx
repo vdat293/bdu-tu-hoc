@@ -7,17 +7,17 @@ const mocks = vi.hoisted(() => ({
   getStudentProfile: vi.fn()
 }));
 
-vi.mock('../../client/src/api/students.js', () => ({
+vi.mock('../../frontend/src/api/students.js', () => ({
   getStudentProfile: mocks.getStudentProfile,
   searchActiveStudents: vi.fn(() => Promise.resolve([]))
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Nguyễn Vũ Đạt', mssv: '24050126' } })
 }));
 
-import ConfessionProfilePage from '../../client/src/features/confession/ConfessionProfilePage.jsx';
-import { renderContentWithMentions } from '../../client/src/features/confession/renderMentions.jsx';
+import ConfessionProfilePage from '../../frontend/src/features/confession/ConfessionProfilePage.jsx';
+import { renderContentWithMentions } from '../../frontend/src/features/confession/renderMentions.jsx';
 
 const profilePayload = {
   mssv: '24050126',

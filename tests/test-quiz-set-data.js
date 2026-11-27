@@ -8,7 +8,7 @@ import {
   splitQuestionCounts,
   buildQuizSet,
   publicQuizSetQuestions
-} from '../src/utils/quiz-data.js';
+} from '@bdu/shared/quiz-data';
 
 console.log('🧪 Kiểm tra quiz set data...');
 
@@ -325,7 +325,7 @@ assert.equal(gradeQuizResponse({ options: ['A', 'B'], correct: 'B' }, 'A'), fals
 
 let migrationSql;
 try {
-  migrationSql = readFileSync(new URL('../migrations/065_course_quiz_sets.sql', import.meta.url), 'utf8');
+  migrationSql = readFileSync(new URL('../database/migrations/065_course_quiz_sets.sql', import.meta.url), 'utf8');
   console.log('🧪 Kiểm tra migration 065...');
 } catch {
   assert.fail('Missing migrations/065_course_quiz_sets.sql — tạo migration trước khi chạy test.');

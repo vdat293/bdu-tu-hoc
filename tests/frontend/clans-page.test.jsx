@@ -14,14 +14,14 @@ const mocks = vi.hoisted(() => ({
   createClan: vi.fn()
 }));
 
-vi.mock('../../client/src/api/community.js', () => mocks);
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/api/community.js', () => mocks);
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên hiện tại', mssv: '24050001' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-import ClubDirectoryPage from '../../client/src/features/clubs/pages/ClubDirectoryPage.jsx';
-import ClanJoinQuizModal from '../../client/src/features/clubs/components/ClanJoinQuizModal.jsx';
+import ClubDirectoryPage from '../../frontend/src/features/clubs/pages/ClubDirectoryPage.jsx';
+import ClanJoinQuizModal from '../../frontend/src/features/clubs/components/ClanJoinQuizModal.jsx';
 
 function renderDirectory(initialPath = '/clans') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -211,7 +211,7 @@ describe('ClubDirectoryPage', () => {
 
   it('overrides ViewportModal legacy .modal-dialog.glass-panel styles with higher specificity', () => {
     const dir = path.dirname(fileURLToPath(import.meta.url));
-    const css = fs.readFileSync(path.resolve(dir, '../../client/src/features/clubs/styles/clubs.css'), 'utf8');
+    const css = fs.readFileSync(path.resolve(dir, '../../frontend/src/features/clubs/styles/clubs.css'), 'utf8');
     expect(css).toContain('html .clb-modal.modal-dialog.glass-panel');
     expect(css).toContain('body.theme-dark .clb-modal.modal-dialog.glass-panel');
   });

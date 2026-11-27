@@ -16,8 +16,8 @@
  */
 import assert from 'node:assert/strict';
 
-import { featureForRoute } from '../client/src/app/serviceGroups.js';
-import { FEATURE_GROUPS } from '../src/config/feature-groups.js';
+import { featureForRoute } from '../frontend/src/app/serviceGroups.js';
+import { FEATURE_GROUPS } from '@bdu/shared/feature-groups';
 
 let failed = 0;
 

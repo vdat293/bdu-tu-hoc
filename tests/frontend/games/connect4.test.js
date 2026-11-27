@@ -1,7 +1,7 @@
 // Test UI Connect 4 (Vitest + jsdom): hợp đồng module, mount/update, click khi
 // interactive bật/tắt, cột đầy, winning_cells, lastMove, hover ghost.
 import { describe, expect, it, vi } from 'vitest';
-import connect4 from '../../../public/games/js/games/connect4.js';
+import connect4 from '../../../frontend/public/games/js/games/connect4.js';
 
 const ROWS = 6;
 const COLUMNS = 7;

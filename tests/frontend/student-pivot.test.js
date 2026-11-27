@@ -4,7 +4,7 @@ import {
   findBone,
   normalizeBoneName,
   wrapBoneWithPivot
-} from '../../client/src/features/auth/studentScene/studentAsset.js';
+} from '../../frontend/src/features/auth/studentScene/studentAsset.js';
 
 // GLTFLoader đặt lại tên nút theo PropertyBinding.sanitizeNodeName nên "upperarm.r"
 // lúc chạy thành "upperarmr". Lỗi cũ: tìm xương bằng regex có dấu chấm nên các xương

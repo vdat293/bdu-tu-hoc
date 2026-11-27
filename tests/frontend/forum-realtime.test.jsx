@@ -7,19 +7,19 @@ import ConfessionPage, {
   invalidateForumFallbackQueries,
   isForumCommentsQuery,
   shouldUseForumFallback
-} from '../../client/src/features/confession/ConfessionPage.jsx';
-import { getCommunityPosts } from '../../client/src/api/community.js';
+} from '../../frontend/src/features/confession/ConfessionPage.jsx';
+import { getCommunityPosts } from '../../frontend/src/api/community.js';
 
 const realtime = vi.hoisted(() => ({ status: 'ready' }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên kiểm thử', mssv: 'TEST0001', idsv: '1' } }),
   useRealtimeRoom: () => {},
   useRealtimeStatus: () => realtime.status,
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   addCommunityPostComment: vi.fn(),
   createCommunityPost: vi.fn(),
   deleteCommunityPost: vi.fn(),
@@ -28,14 +28,14 @@ vi.mock('../../client/src/api/community.js', () => ({
   toggleCommunityPostLike: vi.fn()
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getIdentityFrames: vi.fn(() => Promise.resolve({ frames: [] })),
   getMyIdentityPresentation: vi.fn(() => Promise.resolve({ selected_titles: [], available_titles: [], frame_access: {} })),
   updateMyEquippedFrame: vi.fn(),
   updateMyIdentityPresentation: vi.fn()
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getMyAcademicRanking: vi.fn(() => Promise.resolve({})),
   getProfile: vi.fn(() => Promise.resolve({}))
 }));

@@ -7,15 +7,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const overviewJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/OverviewPage.jsx'), 'utf8');
-const liveJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/LiveInteractionsPage.jsx'), 'utf8');
-const toolsJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/AutomationToolsPage.jsx'), 'utf8');
-const vpsJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/VpsMonitorPage.jsx'), 'utf8');
-const flowsJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/FlowsInsightsPage.jsx'), 'utf8');
-const logsJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/pages/LogsQualityPage.jsx'), 'utf8');
-const drawerJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/components/StudentJourneyDrawer.jsx'), 'utf8');
-const adminApiJs = fs.readFileSync(path.join(ROOT, 'client/src/admin/api/adminApi.js'), 'utf8');
-const adminCss = fs.readFileSync(path.join(ROOT, 'client/src/admin/styles/admin.css'), 'utf8');
+const overviewJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/OverviewPage.jsx'), 'utf8');
+const liveJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/LiveInteractionsPage.jsx'), 'utf8');
+const toolsJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/AutomationToolsPage.jsx'), 'utf8');
+const vpsJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/VpsMonitorPage.jsx'), 'utf8');
+const flowsJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/FlowsInsightsPage.jsx'), 'utf8');
+const logsJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/pages/LogsQualityPage.jsx'), 'utf8');
+const drawerJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/components/StudentJourneyDrawer.jsx'), 'utf8');
+const adminApiJs = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/api/adminApi.js'), 'utf8');
+const adminCss = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/styles/admin.css'), 'utf8');
 
 let failed = 0;
 function check(name, fn) {

@@ -121,7 +121,7 @@ if (runFrontend) {
     const result = await runCommand(
       'frontend Vitest',
       process.execPath,
-      [vitestEntry, 'run', '--config', 'vitest.config.js'],
+      [vitestEntry, 'run', '--config', 'frontend/vitest.config.js'],
       { cwd: root, env, timeoutMs: 180_000 }
     );
     if (result.failed) failures.push(result);

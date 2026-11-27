@@ -1,10 +1,10 @@
 import { createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ImpactButton, ImpactProgress, BduVfxBridge } from '../../client/src/lib/bdu-vfx/index.js';
-import { ButtonSpinner, InlineSpinner, PageSpinner } from '../../client/src/components/feedback/Loading.jsx';
-import { useConfirm } from '../../client/src/components/feedback/ConfirmDialog.jsx';
-import { resetStageForTests } from '../../client/src/lib/bdu-vfx/stage.js';
+import { ImpactButton, ImpactProgress, BduVfxBridge } from '../../frontend/src/lib/bdu-vfx/index.js';
+import { ButtonSpinner, InlineSpinner, PageSpinner } from '../../frontend/src/components/feedback/Loading.jsx';
+import { useConfirm } from '../../frontend/src/components/feedback/ConfirmDialog.jsx';
+import { resetStageForTests } from '../../frontend/src/lib/bdu-vfx/stage.js';
 
 describe('ImpactButton & ImpactProgress', () => {
   afterEach(() => {

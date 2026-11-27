@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const css = fs.readFileSync('public/css/showcase.css', 'utf8');
+const css = fs.readFileSync('frontend/public/css/showcase.css', 'utf8');
 const stickyHeaderRule = css.match(/\.grade-table\s+thead\s*\{([^}]+)\}/);
 
 assert.ok(stickyHeaderRule, 'Grade table sticky header rule must exist');

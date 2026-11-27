@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { StudentService } from '../src/services/student.service.js';
-import { CommunityService } from '../src/services/community.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { StudentService } from '../backend/src/services/student.service.js';
+import { CommunityService } from '../backend/src/services/community.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test-clan-feed-and-documents: DATABASE_URL not configured.');

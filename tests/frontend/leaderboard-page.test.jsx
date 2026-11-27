@@ -7,11 +7,11 @@ const mocks = vi.hoisted(() => ({
   getAcademicLeaderboard: vi.fn()
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getAcademicLeaderboard: mocks.getAcademicLeaderboard
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên hiện tại', mssv: '24050001' } })
 }));
 
@@ -20,7 +20,7 @@ import LeaderboardPage, {
   leaderboardQueryOptions,
   leaderboardRowKey,
   normalizeLeaderboard
-} from '../../client/src/features/leaderboard/LeaderboardPage.jsx';
+} from '../../frontend/src/features/leaderboard/LeaderboardPage.jsx';
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { query, closeDatabase } from '../src/db/database.js';
-import { CommunityService } from '../src/services/community.service.js';
-import { StudentService } from '../src/services/student.service.js';
+import { query, closeDatabase } from '../backend/src/db/database.js';
+import { CommunityService } from '../backend/src/services/community.service.js';
+import { StudentService } from '../backend/src/services/student.service.js';
 
 console.log('🧪 Bắt đầu kiểm thử Bản Tin CLB & Tính Năng Bình Chọn (Clan Polls)...');
 

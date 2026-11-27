@@ -16,7 +16,7 @@ import {
   storyMessageText,
   storyPostedAt,
   splitTitleAndBody
-} from '../src/services/facebook-import.service.js';
+} from '../backend/src/services/facebook-import.service.js';
 
 /* ------------------------------------------------------------------ */
 /* Payload GraphQL giả lập theo cấu trúc comet feed của Facebook       */
@@ -266,18 +266,18 @@ assert.equal(parseGraphqlStream('').length, 0);
 assert.equal(parseGraphqlStream('không phải json').length, 0);
 
 /* 11. Nối dây hệ thống: migration, route, scheduler, static media, RBAC */
-const migration = fs.readFileSync(new URL('../migrations/029_facebook_import.sql', import.meta.url), 'utf8');
+const migration = fs.readFileSync(new URL('../database/migrations/029_facebook_import.sql', import.meta.url), 'utf8');
 // Route định nghĩa trong file domain identity (api.routes.js chỉ còn là assembler).
-const routes = fs.readFileSync(new URL('../src/routes/identity.routes.js', import.meta.url), 'utf8');
+const routes = fs.readFileSync(new URL('../backend/src/routes/identity.routes.js', import.meta.url), 'utf8');
 // Static mount nằm ở tầng express; scheduler start ở tầng jobs; stop() được
 // shutdown() của bootstrap server gọi nên vẫn ở server.js.
-const appJs = fs.readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
-const jobsJs = fs.readFileSync(new URL('../src/jobs/index.js', import.meta.url), 'utf8');
-const serverJs = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-const communityService = fs.readFileSync(new URL('../src/services/community.service.js', import.meta.url), 'utf8');
+const appJs = fs.readFileSync(new URL('../backend/src/app.js', import.meta.url), 'utf8');
+const jobsJs = fs.readFileSync(new URL('../backend/src/jobs/index.js', import.meta.url), 'utf8');
+const serverJs = fs.readFileSync(new URL('../backend/server.js', import.meta.url), 'utf8');
+const communityService = fs.readFileSync(new URL('../backend/src/services/community.service.js', import.meta.url), 'utf8');
 // `requireCommunityModerator` đã tách sang module identity.
-const controller = fs.readFileSync(new URL('../src/modules/identity/identity.controller.js', import.meta.url), 'utf8');
-const service = fs.readFileSync(new URL('../src/services/facebook-import.service.js', import.meta.url), 'utf8');
+const controller = fs.readFileSync(new URL('../backend/src/modules/identity/identity.controller.js', import.meta.url), 'utf8');
+const service = fs.readFileSync(new URL('../backend/src/services/facebook-import.service.js', import.meta.url), 'utf8');
 
 assert.match(migration, /CREATE TABLE IF NOT EXISTS facebook_import_posts/);
 assert.match(migration, /facebook_import_posts_fb_post_id_unique/);

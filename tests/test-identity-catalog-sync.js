@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import '../src/config/load-env.js';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { IdentityAdminService } from '../src/services/identity-admin.service.js';
+import '../backend/src/config/load-env.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { IdentityAdminService } from '../backend/src/services/identity-admin.service.js';
 
 // 1. Kiểm tra tầng mã nguồn: sync phải gom cả catalog vào MỘT câu INSERT ...
 //    SELECT (jsonb_to_recordset) thay vì một INSERT cho mỗi item.
-const source = fs.readFileSync('src/services/identity-admin.service.js', 'utf8');
+const source = fs.readFileSync('backend/src/services/identity-admin.service.js', 'utf8');
 const syncStart = source.indexOf('async syncCatalogFromJson');
 assert.ok(syncStart > 0, 'Không tìm thấy syncCatalogFromJson');
 const syncBody = source.slice(syncStart, source.indexOf('\n  async ', syncStart));

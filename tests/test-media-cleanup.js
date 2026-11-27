@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import sharp from 'sharp';
-import '../src/config/load-env.js';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { CommunityService } from '../src/services/community.service.js';
-import { MediaCleanupService } from '../src/services/media-cleanup.service.js';
-import { MediaStorageService } from '../src/services/media-storage.service.js';
-import { MediaUploadService } from '../src/services/media-upload.service.js';
+import '../backend/src/config/load-env.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { CommunityService } from '../backend/src/services/community.service.js';
+import { MediaCleanupService } from '../backend/src/services/media-cleanup.service.js';
+import { MediaStorageService } from '../backend/src/services/media-storage.service.js';
+import { MediaUploadService } from '../backend/src/services/media-upload.service.js';
 
 // 1. Unit thuần: thời hạn giữ ảnh + lọc key ảnh bài viết.
 const originalRetention = process.env.MEDIA_POST_DELETE_RETENTION_DAYS;
@@ -29,9 +29,9 @@ assert.deepEqual(
 );
 
 // 2. Source wiring.
-const migration = fs.readFileSync('migrations/052_media_cleanup_queue.sql', 'utf8');
-const communityService = fs.readFileSync('src/services/community.service.js', 'utf8');
-const serverJs = fs.readFileSync('src/jobs/index.js', 'utf8');
+const migration = fs.readFileSync('database/migrations/052_media_cleanup_queue.sql', 'utf8');
+const communityService = fs.readFileSync('backend/src/services/community.service.js', 'utf8');
+const serverJs = fs.readFileSync('backend/src/jobs/index.js', 'utf8');
 assert.match(migration, /media_cleanup_queue/, 'Phải có bảng hàng đợi dọn ảnh');
 assert.match(communityService, /enqueuePostMedia/, 'deletePost phải xếp ảnh vào hàng đợi');
 assert.match(serverJs, /MediaCleanupService\.start\(\)/, 'Server phải chạy scheduler dọn ảnh');

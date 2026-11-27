@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import '../src/config/load-env.js';
-import { closeDatabase, query, isDatabaseConfigured } from '../src/db/database.js';
-import { CommunityService } from '../src/services/community.service.js';
-import { PermissionService } from '../src/services/permission.service.js';
+import '../backend/src/config/load-env.js';
+import { closeDatabase, query, isDatabaseConfigured } from '../backend/src/db/database.js';
+import { CommunityService } from '../backend/src/services/community.service.js';
+import { PermissionService } from '../backend/src/services/permission.service.js';
 
 if (!isDatabaseConfigured()) {
   console.log('Skipping test-confession-delete-hierarchy: DATABASE_URL not configured.');

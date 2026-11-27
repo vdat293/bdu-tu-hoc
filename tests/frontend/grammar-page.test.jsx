@@ -12,15 +12,15 @@ const mocks = vi.hoisted(() => ({
   checkGrammarAnswer: vi.fn()
 }));
 
-vi.mock('../../client/src/api/grammar.js', () => mocks);
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/api/grammar.js', () => mocks);
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '24050001' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-import GrammarPathsPage from '../../client/src/features/grammar/GrammarPathsPage.jsx';
-import GrammarPathPage from '../../client/src/features/grammar/GrammarPathPage.jsx';
-import GrammarLessonPage from '../../client/src/features/grammar/GrammarLessonPage.jsx';
+import GrammarPathsPage from '../../frontend/src/features/grammar/GrammarPathsPage.jsx';
+import GrammarPathPage from '../../frontend/src/features/grammar/GrammarPathPage.jsx';
+import GrammarLessonPage from '../../frontend/src/features/grammar/GrammarLessonPage.jsx';
 
 const PATH_ID = '61da573d-d8f9-4b4f-acf2-a00de2b760c9';
 const LESSON_ID = 'bb0544b5-5988-494f-aaaa-2ccf96f893a0';

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { AcademicRankingService } from '../src/services/academic-ranking.service.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { AcademicRankingService } from '../backend/src/services/academic-ranking.service.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
 
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL is required for the ranking integration test.');
@@ -85,7 +85,7 @@ assert.equal(stored.xep_hang.gpa_tich_luy.truong.hang, 51);
 
 BduIdentityService.register('dev-ranking-token', '24050001');
 process.env.PORT = process.env.PORT || '3102';
-const { default: server } = await import('../server.js');
+const { default: server } = await import('../backend/server.js');
 
 try {
   if (!server.listening) {

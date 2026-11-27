@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { validatePriorityItems, assignOrder, pickFallbacks, normalizeSubjectCodes } from '../src/modules/enrollment/enrollment-priority.js';
-import { priorityStore } from '../src/modules/enrollment/priority-store.js';
+import { validatePriorityItems, assignOrder, pickFallbacks, normalizeSubjectCodes } from '../backend/src/modules/enrollment/enrollment-priority.js';
+import { priorityStore } from '../backend/src/modules/enrollment/priority-store.js';
 
 const chinh = (maMon, idToHoc) => ({ ma_mon: maMon, id_to_hoc: idToHoc, loai: 'chinh', ten_mon: 'Môn ' + maMon, thu_tu: 999 });
 const duPhong = (maMon, idToHoc) => ({ ma_mon: maMon, id_to_hoc: idToHoc, loai: 'du_phong' });

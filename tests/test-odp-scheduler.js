@@ -12,15 +12,15 @@
  *   node tests/test-odp-scheduler.js
  */
 import assert from 'node:assert/strict';
-import { AcademicRankingService } from '../src/services/academic-ranking.service.js';
-import { OdpSyncService } from '../src/services/odp-sync.service.js';
-import { SystemSettingsService } from '../src/services/system-settings.service.js';
+import { AcademicRankingService } from '../backend/src/services/academic-ranking.service.js';
+import { OdpSyncService } from '../backend/src/services/odp-sync.service.js';
+import { SystemSettingsService } from '../backend/src/services/system-settings.service.js';
 import {
   millisecondsUntilNextRun,
   RankingSchedulerService,
   runScheduledSync,
   runTimerTick
-} from '../src/services/ranking-scheduler.service.js';
+} from '../backend/src/services/ranking-scheduler.service.js';
 
 // ---------------------------------------------------------------------------
 // Module mock: scheduler gọi qua chính các singleton này, nên ghi đè method ở

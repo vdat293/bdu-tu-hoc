@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { AdminDashboardController } from '../src/modules/admin/admin-dashboard.controller.js';
-import { ServiceLockService, LOCKABLE_GROUPS } from '../src/services/service-lock.service.js';
-import { CommunityRealtime } from '../src/services/community-realtime.service.js';
+import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
+import { ServiceLockService, LOCKABLE_GROUPS } from '../backend/src/services/service-lock.service.js';
+import { CommunityRealtime } from '../backend/src/services/community-realtime.service.js';
 
 // Test cho API admin GET/PUT /api/admin/dashboard/service-lock theo nhóm (Task 6).
 // Không cần DB: monkey-patch ServiceLockService.getAdminStatus/setGroupStatus và cổng

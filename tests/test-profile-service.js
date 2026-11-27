@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { BduService } from '../src/services/bdu.service.js';
+import { BduService } from '../backend/src/services/bdu.service.js';
 
 const originalFetch = globalThis.fetch;
 let capturedRequest;

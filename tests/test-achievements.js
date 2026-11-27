@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import {
   AchievementInternals,
   extractSemesterResults
-} from '../src/modules/academics/achievement.service.js';
+} from '../backend/src/modules/academics/achievement.service.js';
 
 const semesters = extractSemesterResults({
   data: {
@@ -74,37 +74,35 @@ const breakingLimitsDefinition = {
 assert.ok(evaluate(breakingLimitsDefinition, exactlyTwentyCredits), 'Đúng 20 tín chỉ phải mở #Phá vỡ giới hạn');
 assert.ok(evaluate(breakingLimitsDefinition, overTwentyCredits), 'Trên 20 tín chỉ vẫn phải mở #Phá vỡ giới hạn');
 
-const migration = fs.readFileSync('migrations/010_student_achievements.sql', 'utf8');
-const achievementService = fs.readFileSync('src/modules/academics/achievement.service.js', 'utf8');
+const migration = fs.readFileSync('database/migrations/010_student_achievements.sql', 'utf8');
+const achievementService = fs.readFileSync('backend/src/modules/academics/achievement.service.js', 'utf8');
 assert.match(migration, /achievement_definitions/);
 assert.match(migration, /student_achievement_unlocks/);
 assert.match(achievementService, /is_active = TRUE/);
 assert.match(achievementService, /student_not_active/);
 
-const creditTierMigration = fs.readFileSync('migrations/011_credit_achievement_tiers.sql', 'utf8');
+const creditTierMigration = fs.readFileSync('database/migrations/011_credit_achievement_tiers.sql', 'utf8');
 assert.match(creditTierMigration, /minCredits.*18/);
 assert.match(creditTierMigration, /#Phá vỡ giới hạn/);
 assert.match(creditTierMigration, /strictCredits.*true/);
 
-const creditBackfillMigration = fs.readFileSync('migrations/012_backfill_credit_achievements.sql', 'utf8');
+const creditBackfillMigration = fs.readFileSync('database/migrations/012_backfill_credit_achievements.sql', 'utf8');
 assert.match(creditBackfillMigration, /earned_credits >= 18/);
 assert.match(creditBackfillMigration, /earned_credits > 20/);
 assert.match(creditBackfillMigration, /students\.is_active = TRUE/);
 
-const rarityMigration = fs.readFileSync('migrations/013_achievement_rarity.sql', 'utf8');
-const appJs = fs.readFileSync('public/js/app.js', 'utf8');
-const styleCss = fs.readFileSync('public/css/style.css', 'utf8');
+const rarityMigration = fs.readFileSync('database/migrations/013_achievement_rarity.sql', 'utf8');
+const styleCss = fs.readFileSync('frontend/public/css/style.css', 'utf8');
 assert.match(rarityMigration, /rarity IN \('common', 'rare', 'epic', 'legendary'\)/);
 assert.match(rarityMigration, /academic_king.*scholar.*perfect_semester.*breaking_limits/);
-assert.match(appJs, /rarity-\$\{title\.rarity\}/);
 assert.match(styleCss, /\.identity-title-badge\.rarity-legendary/);
 assert.match(styleCss, /prefers-reduced-motion: reduce/);
 
-const breakingLimitsMigration = fs.readFileSync('migrations/014_breaking_limits_at_twenty.sql', 'utf8');
+const breakingLimitsMigration = fs.readFileSync('database/migrations/014_breaking_limits_at_twenty.sql', 'utf8');
 assert.match(breakingLimitsMigration, /earned_credits >= 20/);
 assert.doesNotMatch(breakingLimitsMigration, /strictCredits/);
 
-const ttcdsMigration = fs.readFileSync('migrations/015_ttcds_vip_title.sql', 'utf8');
+const ttcdsMigration = fs.readFileSync('database/migrations/015_ttcds_vip_title.sql', 'utf8');
 assert.match(ttcdsMigration, /'#TTCDS'/);
 assert.match(ttcdsMigration, /'Trung tâm Chuyển đổi số'/);
 assert.match(ttcdsMigration, /'22050006'/);
@@ -114,7 +112,6 @@ assert.match(ttcdsMigration, /'24050126'/);
 });
 assert.match(ttcdsMigration, /'manual_assignment'/);
 assert.match(ttcdsMigration, /'vip'/);
-assert.match(appJs, /'legendary', 'vip'/);
 assert.match(styleCss, /\.identity-title-badge\.rarity-vip/);
 assert.doesNotMatch(styleCss, /content: 'VIP'/);
 assert.match(styleCss, /achievement-ttcds-signal/);

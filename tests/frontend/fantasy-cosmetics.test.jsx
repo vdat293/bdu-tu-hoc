@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { getEquippedFrame, getFantasyFrames, setFrameCatalog, TitleBadges } from '../../client/src/components/identity/Identity.jsx';
+import { getEquippedFrame, getFantasyFrames, setFrameCatalog, TitleBadges } from '../../frontend/src/components/identity/Identity.jsx';
 
 afterEach(() => setFrameCatalog([]));
 

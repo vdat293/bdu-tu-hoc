@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORAGE_KEYS } from '../../client/src/app/appearance.jsx';
-import { AppProviders } from '../../client/src/app/providers.jsx';
-import UiOnboardingTour, { UI_GUIDE_DISMISSED_KEY } from '../../client/src/components/layout/UiOnboardingTour.jsx';
-import UserMenuPopover from '../../client/src/components/layout/UserMenuPopover.jsx';
-import SettingsPage from '../../client/src/features/settings/SettingsPage.jsx';
+import { STORAGE_KEYS } from '../../frontend/src/app/appearance.jsx';
+import { AppProviders } from '../../frontend/src/app/providers.jsx';
+import UiOnboardingTour, { UI_GUIDE_DISMISSED_KEY } from '../../frontend/src/components/layout/UiOnboardingTour.jsx';
+import UserMenuPopover from '../../frontend/src/components/layout/UserMenuPopover.jsx';
+import SettingsPage from '../../frontend/src/features/settings/SettingsPage.jsx';
 
 function setAuthSession() {
   localStorage.setItem('bdu_token', 'test-token');

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MetaController } from '../src/modules/meta/meta.controller.js';
-import { ServiceLockService } from '../src/services/service-lock.service.js';
+import { MetaController } from '../backend/src/modules/meta/meta.controller.js';
+import { ServiceLockService } from '../backend/src/services/service-lock.service.js';
 
 // Test cho endpoint công khai GET /api/status (Task 4). Không cần DB: monkey-patch
 // ServiceLockService.getStatus để kiểm shape trả về của MetaController.getServiceStatus,
@@ -39,9 +39,13 @@ const EXPECTED_GROUP_IDS = [
   'games'
 ];
 
-const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'backend', 'src');
 const appSource = fs.readFileSync(path.join(srcRoot, 'app.js'), 'utf8');
 const metaRoutesSource = fs.readFileSync(path.join(srcRoot, 'routes', 'meta.routes.js'), 'utf8');
+const nginxTemplateSource = fs.readFileSync(
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'frontend', 'nginx.conf.template'),
+  'utf8'
+);
 
 let failed = 0;
 
@@ -149,14 +153,19 @@ try {
     );
   });
 
-  await check('cửa chặn nằm SAU mount static public', () => {
+  await check('cửa chặn nằm SAU telemetry exempt và frontend nginx phục vụ static riêng', () => {
     const guardIndex = appSource.indexOf("app.use('/api', createServiceLockGuard");
-    const staticIndex = appSource.indexOf("express.static(path.join(ROOT_DIR, 'public')");
+    const telemetryIndex = appSource.indexOf("app.post('/api/telemetry/events'");
     assert.notEqual(guardIndex, -1, 'phải có dòng gắn createServiceLockGuard vào /api');
-    assert.notEqual(staticIndex, -1, 'phải có mount static cho public');
+    assert.notEqual(telemetryIndex, -1, 'phải có route /api/telemetry/events trước guard');
     assert.ok(
-      guardIndex > staticIndex,
-      'cửa chặn phải nằm SAU mount static public để SPA/màn hình bảo trì vẫn tải được'
+      guardIndex > telemetryIndex,
+      'cửa chặn phải nằm SAU /api/telemetry/events để log lỗi frontend luôn gửi được'
+    );
+    assert.match(
+      nginxTemplateSource,
+      /try_files \$uri \/index\.html;/,
+      'frontend Nginx phải phục vụ static/SPA trực tiếp không đi qua backend /api guard'
     );
   });
 } finally {

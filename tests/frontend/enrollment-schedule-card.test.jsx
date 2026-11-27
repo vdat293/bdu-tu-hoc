@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import ScheduleCard from '../../client/src/features/enrollment/ScheduleCard.jsx';
-import { buildScheduleCells } from '../../client/src/features/enrollment/schedule-cells.js';
+import ScheduleCard from '../../frontend/src/features/enrollment/ScheduleCard.jsx';
+import { buildScheduleCells } from '../../frontend/src/features/enrollment/schedule-cells.js';
 
 const TKB = 'Thứ 2,tiết 1->5,Ph A,GV G,05/01/27 đến 26/01/27';
 

@@ -9,22 +9,22 @@ const mocks = vi.hoisted(() => ({
   getMyAcademicRanking: vi.fn(() => Promise.resolve({}))
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   getCommunityPosts: mocks.getCommunityPosts
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getIdentityFrames: mocks.getIdentityFrames,
   getMyIdentityPresentation: mocks.getMyIdentityPresentation
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getProfile: mocks.getProfile,
   getMyAcademicRanking: mocks.getMyAcademicRanking
 }));
 
 // Unit test không cần nạp cả trang Confession (100KB) chỉ để kiểm tra prefetch.
-vi.mock('../../client/src/features/confession/ConfessionPage.jsx', () => ({
+vi.mock('../../frontend/src/features/confession/ConfessionPage.jsx', () => ({
   default: () => null
 }));
 
@@ -32,8 +32,8 @@ import {
   confessionFeedQueryKey,
   confessionFeedQueryOptions,
   confessionRankingQueryOptions
-} from '../../client/src/features/confession/confession-queries.js';
-import { prefetchConfession } from '../../client/src/app/confession-preload.js';
+} from '../../frontend/src/features/confession/confession-queries.js';
+import { prefetchConfession } from '../../frontend/src/app/confession-preload.js';
 
 function createClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
