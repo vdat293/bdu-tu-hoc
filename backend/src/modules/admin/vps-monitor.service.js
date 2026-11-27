@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import v8 from 'node:v8';
 import { isDatabaseConfigured, query } from '../../db/database.js';
@@ -438,8 +439,10 @@ async function collectDatabaseStats(exec) {
   }
 }
 
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+
 function readHostSnapshotFile(snapshotPath) {
-  const target = snapshotPath || process.env.VPS_TELEMETRY_SNAPSHOT_PATH || path.resolve(process.cwd(), 'data', 'vps-telemetry', 'snapshot.json');
+  const target = snapshotPath || process.env.VPS_TELEMETRY_SNAPSHOT_PATH || path.resolve(REPO_ROOT, 'data', 'vps-telemetry', 'snapshot.json');
   try {
     if (!target || !fs.existsSync(target)) return null;
     const raw = fs.readFileSync(target, 'utf8');

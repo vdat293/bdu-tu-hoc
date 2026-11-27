@@ -14,8 +14,8 @@ const DEFAULT_SCRIPTS = [
 ];
 const MAX_SCRIPT_BYTES = 16 * 1024 * 1024;
 const MANIFEST = 'manifest.json';
-const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const WEB_DIRECTORIES = ['public', 'dist/client', 'data/client-assets'].map((name) => path.join(REPO_ROOT, name));
+const REPO_ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+const WEB_DIRECTORIES = ['frontend/public', 'frontend/dist', 'data/client-assets'].map((name) => path.join(REPO_ROOT, name));
 
 function deployError(status, message) {
   return Object.assign(new Error(message), { status });

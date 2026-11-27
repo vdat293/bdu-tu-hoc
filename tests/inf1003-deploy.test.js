@@ -36,6 +36,13 @@ test('the catalog supports different script types and rejects paths and duplicat
       await writeFile(manifest, JSON.stringify(invalid));
       await assert.rejects(loadScriptCatalog(directory), { status: 503 });
     }
+    const webDirProbe = await mkdtemp(path.resolve(import.meta.dirname, '..', 'frontend', 'public', '.tmp-inf1003-'));
+    try {
+      await writeFile(path.join(webDirProbe, 'manifest.json'), JSON.stringify(catalog));
+      await assert.rejects(loadScriptCatalog(webDirProbe), { status: 503 });
+    } finally {
+      await rm(webDirProbe, { recursive: true, force: true });
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

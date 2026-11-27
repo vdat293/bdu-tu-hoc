@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import * as cheerio from 'cheerio';
 import { isTestEnvironment } from '../../config/load-env.js';
 import { MoodleClient } from '../../services/moodle.service.js';
@@ -11,8 +12,9 @@ if (isTestEnvironment() && !process.env.ENGLISH_ANSWERS_PATH) {
   throw error;
 }
 
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const ANSWERS_FILE = path.resolve(
-  process.env.ENGLISH_ANSWERS_PATH || path.join('data', 'english-answers.json')
+  process.env.ENGLISH_ANSWERS_PATH || path.join(REPO_ROOT, 'data', 'english-answers.json')
 );
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const sessions = new Map();

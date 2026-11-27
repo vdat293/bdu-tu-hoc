@@ -5,6 +5,7 @@
  * reuses one single instance of the multer configs and of `requireVerifiedMssv`.
  */
 
+import fs from 'node:fs';
 import multer from 'multer';
 import path from 'path';
 import { ApiController } from '../../controllers/api.controller.js';
@@ -15,7 +16,8 @@ import { BduIdentityService } from '../../services/bdu-identity.service.js';
 // Multer upload config
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, 'temp/');
+    fs.mkdirSync(WordFmtService.tempDir, { recursive: true });
+    cb(null, WordFmtService.tempDir);
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);

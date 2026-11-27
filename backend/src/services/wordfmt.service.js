@@ -590,6 +590,8 @@ export const WordFmtService = {
     });
   },
 
+  tempDir: TEMP_DIR,
+
   canDownload(outputFile, ownerMssv) {
     const file = path.basename(String(outputFile || ''));
     const owner = String(ownerMssv || '').trim().toUpperCase();

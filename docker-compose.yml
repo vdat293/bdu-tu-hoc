@@ -220,6 +220,7 @@ services:
       - R2_ENDPOINT=${R2_ENDPOINT:-}
     networks:
       - backend-net
+      - frontend-net
     volumes:
       - ./data/backups:/app/data/backups
     command: ["node", "backend/scripts/db-backup-scheduler.js"]

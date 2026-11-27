@@ -1,4 +1,89 @@
 (() => {
+  const BduApi = {
+    async request(url, { method = 'GET', token = null, body = null } = {}, fallbackMessage = 'Yêu cầu thất bại.') {
+      const headers = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+      if (body !== null) headers['Content-Type'] = 'application/json';
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: body !== null ? JSON.stringify(body) : undefined
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.result) {
+        throw new Error(data.message || fallbackMessage);
+      }
+      return data;
+    },
+    async login(username, password) {
+      return this.request('/api/login', {
+        method: 'POST',
+        body: { username, password }
+      }, 'Đăng nhập không thành công.');
+    },
+    async getAdminIdentityItems(token, params = {}) {
+      const query = new URLSearchParams();
+      if (params.type) query.set('type', params.type);
+      if (params.includeInactive) query.set('includeInactive', 'true');
+      const data = await this.request(`/api/admin/identity/items?${query.toString()}`, { token }, 'Không thể tải catalog quyền hiển thị.');
+      return data.data || [];
+    },
+    async createAdminIdentityItem(token, itemData) {
+      const data = await this.request('/api/admin/identity/items', { method: 'POST', token, body: itemData }, 'Không thể tạo item mới.');
+      return data.data;
+    },
+    async updateAdminIdentityItem(token, itemId, itemData) {
+      const data = await this.request(`/api/admin/identity/items/${encodeURIComponent(itemId)}`, { method: 'PUT', token, body: itemData }, 'Không thể cập nhật item.');
+      return data.data;
+    },
+    async deleteAdminIdentityItem(token, itemId, reason = '') {
+      const data = await this.request(`/api/admin/identity/items/${encodeURIComponent(itemId)}`, { method: 'DELETE', token, body: { reason } }, 'Không thể xóa item.');
+      return data.data;
+    },
+    async getAdminIdentityGrants(token, mssv) {
+      const data = await this.request(`/api/admin/identity/students/${encodeURIComponent(mssv)}/grants`, { token }, 'Không thể tải grant của sinh viên.');
+      return data.data || [];
+    },
+    async createAdminIdentityGrant(token, grant) {
+      const data = await this.request('/api/admin/identity/grants', { method: 'POST', token, body: grant }, 'Không thể cấp quyền hiển thị.');
+      return data.data;
+    },
+    async revokeAdminIdentityGrant(token, grantId, reason = '') {
+      const data = await this.request(`/api/admin/identity/grants/${encodeURIComponent(grantId)}`, { method: 'DELETE', token, body: { reason } }, 'Không thể thu hồi quyền hiển thị.');
+      return data.data;
+    },
+    async getAdminIdentityAudit(token, params = {}) {
+      const query = new URLSearchParams();
+      if (params.mssv) query.set('mssv', params.mssv);
+      if (params.limit) query.set('limit', params.limit);
+      const data = await this.request(`/api/admin/identity/audit?${query.toString()}`, { token }, 'Không thể tải audit log.');
+      return data.data || [];
+    },
+    async getAdminBroadcast(token) {
+      const data = await this.request('/api/admin/broadcast', { token }, 'Không thể tải thông tin thông báo cập nhật.');
+      return data.data || { recipients: { discord: 0 }, recent: [] };
+    },
+    async sendAdminBroadcast(token, text) {
+      const data = await this.request('/api/admin/broadcast', { method: 'POST', token, body: { text } }, 'Không thể gửi thông báo cập nhật.');
+      return data.data;
+    },
+    async getAdminAvatars(token, { search = '', limit = 100 } = {}) {
+      const query = new URLSearchParams();
+      if (search) query.set('search', search);
+      query.set('limit', limit);
+      const data = await this.request(`/api/admin/avatars?${query.toString()}`, { token }, 'Không thể tải danh sách avatar.');
+      return data.data || [];
+    },
+    async getAdminAvatar(token, mssv) {
+      const data = await this.request(`/api/admin/avatars/${encodeURIComponent(mssv)}`, { token }, 'Không thể tải avatar sinh viên.');
+      return data.data;
+    },
+    async deleteAdminAvatar(token, mssv) {
+      const data = await this.request(`/api/admin/avatars/${encodeURIComponent(mssv)}`, { method: 'DELETE', token }, 'Không thể gỡ ảnh đại diện.');
+      return data.data;
+    }
+  };
+
   let sessionToken = localStorage.getItem('bdu_token') || sessionStorage.getItem('bdu_token');
   const savedUser = localStorage.getItem('bdu_user') || sessionStorage.getItem('bdu_user');
   let currentMssv = null;

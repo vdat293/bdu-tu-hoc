@@ -20,7 +20,7 @@ server {
     }
 
     # 3. Toàn bộ API chuyển tiếp sang Backend (hỗ trợ upload & SSE stream)
-    location /api/ {
+    location ^~ /api/ {
         proxy_pass ${BACKEND_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
@@ -28,7 +28,7 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host $http_host;
-        client_max_body_size 25m;
+        client_max_body_size 32m;
         proxy_buffering off;
         proxy_read_timeout 600s;
     }
@@ -45,7 +45,7 @@ server {
     }
 
     # 5. WebSocket realtime (giữ no-transform tránh CDN/WAF nén hỏng frame)
-    location /ws/ {
+    location ^~ /ws/ {
         proxy_pass ${BACKEND_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -61,7 +61,7 @@ server {
     }
 
     # 6. Stream media Cloudflare R2 từ Backend (không rơi về SPA HTML)
-    location /media/ {
+    location ^~ /media/ {
         proxy_pass ${BACKEND_UPSTREAM};
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
@@ -72,7 +72,7 @@ server {
     }
 
     # 7. Bundle JS/CSS có hash của Vite + fallback sang volume lưu chunk cũ
-    location /app-assets/ {
+    location ^~ /app-assets/ {
         add_header Cache-Control "public, max-age=31536000, immutable" always;
         add_header X-Content-Type-Options "nosniff" always;
         try_files $uri @asset_history;
@@ -98,8 +98,13 @@ server {
         try_files /admin-tool.html =404;
     }
 
-    # 9. Site Giải trí độc lập (không tự 301 /games -> /games/)
-    location ^~ /games {
+    # 9. Site Giải trí độc lập (không tự 301 /games -> /games/ và không nuốt prefix khác)
+    location = /games {
+        add_header Cache-Control "no-store" always;
+        try_files /games/index.html =404;
+    }
+
+    location ^~ /games/ {
         location ~ ^/games/.+\.[^/]+$ {
             add_header Cache-Control "no-cache, no-store, must-revalidate" always;
             add_header Pragma "no-cache" always;
@@ -111,8 +116,13 @@ server {
         try_files /games/index.html =404;
     }
 
-    # 10. Admin Dashboard SPA
-    location ^~ /admin {
+    # 10. Admin Dashboard SPA (chừa /admin-tool.html ra ngoài)
+    location = /admin {
+        add_header Cache-Control "no-store" always;
+        try_files /admin.html =404;
+    }
+
+    location ^~ /admin/ {
         location ~ ^/admin/.+\.[^/]+$ {
             default_type application/json;
             return 404 '{"result":false,"message":"Resource not found"}';

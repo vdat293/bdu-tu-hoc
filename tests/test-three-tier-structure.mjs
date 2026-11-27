@@ -164,21 +164,38 @@ for (const expected of [
   'location = /healthz',
   'location = /api/version',
   'try_files /build.json =404;',
-  'location /api/',
+  'location ^~ /api/',
+  'client_max_body_size 32m;',
   'proxy_pass ${BACKEND_UPSTREAM};',
   'location = /deploy',
-  'location /ws/',
+  'location ^~ /ws/',
   'add_header Cache-Control "no-transform" always;',
   'add_header X-Accel-Buffering "no" always;',
-  'location /media/',
-  'location /app-assets/',
+  'location ^~ /media/',
+  'location ^~ /app-assets/',
   'location @asset_history',
-  'location ^~ /games',
-  'location ^~ /admin',
+  'location = /games',
+  'location ^~ /games/',
+  'location = /admin',
+  'location ^~ /admin/',
   'try_files $uri /index.html;'
 ]) {
   assert.ok(nginxTemplate.includes(expected), `nginx.conf.template missing: ${expected}`);
 }
+assert.doesNotMatch(nginxTemplate, /location\s+\^~\s+\/admin(?:\s|\{)/, 'must not match /admin-tool.html under /admin prefix');
+assert.doesNotMatch(nginxTemplate, /location\s+\^~\s+\/games(?:\s|\{)/, 'must separate = /games from ^~ /games/');
+
+const adminToolHtml = fs.readFileSync(path.join(ROOT, 'frontend/public/admin-tool.html'), 'utf8');
+assert.doesNotMatch(adminToolHtml, /\/js\/api\.js/, 'admin-tool.html must not load removed /js/api.js');
+const adminToolJs = fs.readFileSync(path.join(ROOT, 'frontend/public/js/admin-tool.js'), 'utf8');
+assert.match(adminToolJs, /\bconst\s+BduApi\s*=\s*\{/, 'admin-tool.js must bundle self-contained BduApi client');
+
+const backupBlock = compose.match(/\n  bdu-db-backup:\r?\n([\s\S]*?)\nnetworks:/)?.[1] || '';
+assert.match(backupBlock, /backend-net/, 'bdu-db-backup needs backend-net for postgres');
+assert.match(backupBlock, /frontend-net/, 'bdu-db-backup needs non-internal egress network for R2');
+
+const packagerPy = fs.readFileSync(path.join(ROOT, 'scripts/package-inf1003-thi-gk.py'), 'utf8');
+assert.match(packagerPy, /frontend\/public\/guides\/inf1003\/scripts/);
 
 const assetHistorySh = fs.readFileSync(path.join(ROOT, 'frontend/docker-entrypoint.d/40-sync-asset-history.sh'), 'utf8');
 assert.match(assetHistorySh, /CLIENT_ASSET_HISTORY_ENABLED/);

@@ -499,7 +499,7 @@ Workflow nằm trong `.github/workflows/`:
 
 | Workflow | Khi nào chạy | Việc làm |
 | :--- | :--- | :--- |
-| `ci.yml` | push hoặc PR lên `main` | Job `verify`: `npm run lint:frontend` → `npm run test:frontend` → `npm run test:node` → `npm run build:client` → `npm run test:e2e`, rồi upload `frontend/dist` làm artifact (giữ 3 ngày). Job `docker`: build cả `backend/Dockerfile` và `frontend/Dockerfile` (`push: false`, `load: false`, cache GHA) để bắt lỗi trước khi triển khai. |
+| `ci.yml` | push hoặc PR lên `main` | Job `verify`: `npm run lint:frontend` → `npm run test:frontend` → `npm run test:node` → `npm run build:client`, rồi upload `frontend/dist` làm artifact (giữ 3 ngày); `npm run test:e2e` chạy thủ công với test DB. Job `docker`: build cả `backend/Dockerfile` và `frontend/Dockerfile` (`push: false`, `load: false`, cache GHA) để bắt lỗi trước khi triển khai. |
 
 Chạy lại đúng chuỗi CI ở máy local:
 
@@ -513,12 +513,13 @@ CI **không** deploy. Deploy thực hiện thủ công trên VPS (xem mục dư�
 
 ---
 
-## 🚀 Triển khai Production (VPS đơn)
+## 🚀 Triển khai Production (VPS đơn & tách EC2)
 
 Pipeline tự động cũ (GitHub Actions → GHCR → SSH EC2 qua `deploy/deploy.sh`) đã
-được gỡ cùng thư mục `aws/`, `deploy/` và `docker-compose.aws.yml`. Production
-giờ chạy trên **một VPS** bằng Docker Compose hoặc PM2 (xem mục “Đóng Gói &
-Triển Khai Production” phía trên).
+được gỡ cùng thư mục `aws/`, `deploy/` và `docker-compose.aws.yml`. Hệ thống hiện
+hỗ trợ triển khai **3 tier chuẩn** qua `docker compose` (hoặc PM2) trên một VPS,
+hoặc build độc lập `frontend/Dockerfile` và `backend/Dockerfile` để đặt lên các
+máy EC2 tách rời qua `BACKEND_UPSTREAM` (xem hai mục trên).
 
 Deploy thủ công trên VPS, đúng thứ tự và dừng ngay khi một bước fail:
 

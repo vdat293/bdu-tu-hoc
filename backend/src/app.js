@@ -5,10 +5,8 @@
  */
 
 import express from 'express';
-import path from 'node:path';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
 import apiRoutes from './routes/api.routes.js';
 import { WordFmtService } from './services/wordfmt.service.js';
 import { MediaStorageService } from './services/media-storage.service.js';
@@ -20,15 +18,8 @@ import { globalLimiter, authLimiter, heavyLimiter, telemetryLimiter } from './ut
 import { Inf1003DeployController } from './modules/learning/inf1003-deploy.controller.js';
 import { TelemetryController } from './modules/admin/telemetry.controller.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const BACKEND_ROOT = path.resolve(__dirname, '..');
-
-const tempDir = process.env.WORDFMT_TEMP_DIR
-  ? path.resolve(process.env.WORDFMT_TEMP_DIR)
-  : path.join(BACKEND_ROOT, 'temp');
-if (!fs.existsSync(tempDir)) {
-  fs.mkdirSync(tempDir, { recursive: true });
+if (!fs.existsSync(WordFmtService.tempDir)) {
+  fs.mkdirSync(WordFmtService.tempDir, { recursive: true });
 }
 
 export function createApp() {

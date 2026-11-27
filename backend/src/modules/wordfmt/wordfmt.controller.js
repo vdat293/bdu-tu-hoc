@@ -12,7 +12,7 @@ function resolveWordFmtDownloadPath(filename) {
   if (!safeName || path.basename(safeName) !== safeName || !/^formatted_[0-9]+_[a-z0-9]{1,12}\.docx$/i.test(safeName)) {
     return null;
   }
-  const root = path.resolve('temp');
+  const root = WordFmtService.tempDir;
   const filePath = path.resolve(root, safeName);
   const relative = path.relative(root, filePath);
   if (relative.startsWith('..') || path.isAbsolute(relative)) return null;
