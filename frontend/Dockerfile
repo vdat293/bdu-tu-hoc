@@ -29,7 +29,8 @@ ENV CLIENT_ASSET_HISTORY_DAYS=30
 COPY --from=build /app/frontend/dist /usr/share/nginx/html
 COPY frontend/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY frontend/docker-entrypoint.d/40-sync-asset-history.sh /docker-entrypoint.d/40-sync-asset-history.sh
-RUN chmod +x /docker-entrypoint.d/40-sync-asset-history.sh \
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-sync-asset-history.sh \
+  && chmod +x /docker-entrypoint.d/40-sync-asset-history.sh \
   && mkdir -p /var/cache/bdu-client-assets/app-assets
 
 EXPOSE 80
