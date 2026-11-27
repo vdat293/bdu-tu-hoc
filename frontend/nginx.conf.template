@@ -1,0 +1,143 @@
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    absolute_redirect off;
+
+    # 1. Healthcheck của riêng container Frontend
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # 2. Build version của Frontend (cập nhật ngay khi deploy FE, không cần restart BE)
+    location = /api/version {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        try_files /build.json =404;
+    }
+
+    # 3. Toàn bộ API chuyển tiếp sang Backend (hỗ trợ upload & SSE stream)
+    location /api/ {
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        client_max_body_size 25m;
+        proxy_buffering off;
+        proxy_read_timeout 600s;
+    }
+
+    # 4. Endpoint deploy INF1003
+    location = /deploy {
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+    }
+
+    # 5. WebSocket realtime (giữ no-transform tránh CDN/WAF nén hỏng frame)
+    location /ws/ {
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_read_timeout 3600s;
+        add_header Cache-Control "no-transform" always;
+        add_header X-Accel-Buffering "no" always;
+    }
+
+    # 6. Stream media Cloudflare R2 từ Backend (không rơi về SPA HTML)
+    location /media/ {
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+    }
+
+    # 7. Bundle JS/CSS có hash của Vite + fallback sang volume lưu chunk cũ
+    location /app-assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri @asset_history;
+    }
+
+    location @asset_history {
+        root /var/cache/bdu-client-assets;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # 8. Trang công cụ quản trị độc lập
+    location = /admin-tool {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files /admin-tool.html =404;
+    }
+
+    location = /admin-tool/ {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files /admin-tool.html =404;
+    }
+
+    # 9. Site Giải trí độc lập (không tự 301 /games -> /games/)
+    location ^~ /games {
+        location ~ ^/games/.+\.[^/]+$ {
+            add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+            add_header Pragma "no-cache" always;
+            add_header Expires "0" always;
+            add_header X-Content-Type-Options "nosniff" always;
+            try_files $uri =404;
+        }
+        add_header Cache-Control "no-store" always;
+        try_files /games/index.html =404;
+    }
+
+    # 10. Admin Dashboard SPA
+    location ^~ /admin {
+        location ~ ^/admin/.+\.[^/]+$ {
+            default_type application/json;
+            return 404 '{"result":false,"message":"Resource not found"}';
+        }
+        add_header Cache-Control "no-store" always;
+        try_files /admin.html =404;
+    }
+
+    # 11. Asset tĩnh không có hash (CSS/JS/HTML/script) phải revalidate
+    location ~* \.(?:html|js|css|sh|ps1)$ {
+        add_header Cache-Control "no-cache, must-revalidate" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # Tài nguyên tĩnh khác (ảnh, font, 3D model): cache 1h, thiếu trả 404
+    location ~* \.[^/]+$ {
+        add_header Cache-Control "public, max-age=3600" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # 12. SPA fallback (HTML không bao giờ cache)
+    location / {
+        add_header Cache-Control "no-store" always;
+        try_files $uri /index.html;
+    }
+}

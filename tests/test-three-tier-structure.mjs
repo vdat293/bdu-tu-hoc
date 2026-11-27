@@ -97,3 +97,33 @@ try {
   await new Promise((resolve) => srv.close(resolve));
 }
 console.log('✅ Task 3 backend pure API & path checks passed.');
+
+// Task 4: Frontend tier, legacy portal removal, killer-sudoku removal, and dist build contract
+for (const deletedPath of [
+  'frontend/public/index.html',
+  'frontend/public/js/app.js',
+  'frontend/public/js/api.js',
+  'frontend/public/killer-sudoku',
+  'frontend/src/features/games/KillerSudokuPage.jsx'
+]) {
+  assert.equal(fs.existsSync(path.join(ROOT, deletedPath)), false, `${deletedPath} must not exist`);
+}
+for (const requiredDist of [
+  'frontend/dist/index.html',
+  'frontend/dist/admin.html',
+  'frontend/dist/build.json',
+  'frontend/dist/games/index.html',
+  'frontend/dist/admin-tool.html',
+  'frontend/dist/css/style.css',
+  'frontend/dist/app-assets'
+]) {
+  assert.equal(fs.existsSync(path.join(ROOT, requiredDist)), true, `${requiredDist} must exist after build`);
+}
+const distIndex = fs.readFileSync(path.join(ROOT, 'frontend/dist/index.html'), 'utf8');
+assert.match(distIndex, /<div id="root"><\/div>/, 'frontend/dist/index.html must be React SPA');
+assert.match(distIndex, /<meta name="bdu-build"/, 'frontend/dist/index.html must carry build meta');
+assert.doesNotMatch(distIndex, /tab-confession/, 'frontend/dist/index.html must not be overwritten by legacy HTML');
+const distBuild = readJson('frontend/dist/build.json');
+assert.equal(distBuild.result, true);
+assert.ok(typeof distBuild.build_id === 'string' && distBuild.build_id.length > 0, 'build.json must contain non-empty build_id');
+console.log('✅ Task 4 frontend tier & build checks passed.');
