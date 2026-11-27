@@ -131,7 +131,12 @@ server {
         try_files /admin.html =404;
     }
 
-    # 11. Asset tĩnh không có hash (CSS/JS/HTML/script) phải revalidate
+    # 11. Entrypoint HTML của SPA không cache; asset tĩnh khác revalidate
+    location = /index.html {
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
     location ~* \.(?:html|js|css|sh|ps1)$ {
         add_header Cache-Control "no-cache, must-revalidate" always;
         add_header X-Content-Type-Options "nosniff" always;

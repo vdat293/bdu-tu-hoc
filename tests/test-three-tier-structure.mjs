@@ -178,6 +178,7 @@ for (const expected of [
   'location ^~ /games/',
   'location = /admin',
   'location ^~ /admin/',
+  'location = /index.html',
   'try_files $uri /index.html;'
 ]) {
   assert.ok(nginxTemplate.includes(expected), `nginx.conf.template missing: ${expected}`);
