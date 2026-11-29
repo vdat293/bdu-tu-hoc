@@ -34,9 +34,9 @@ const CURATED_COMMANDS = [
   },
   {
     id: 'app-logs',
-    label: 'Xem 100 dòng log mới nhất của bdu-hub',
-    description: 'Theo dõi log runtime Node.js của container production.',
-    command: 'cd /opt/bdu-tu-hoc && docker compose logs --tail=100 bdu-hub'
+    label: 'Xem 100 dòng log mới nhất của backend & frontend',
+    description: 'Theo dõi log runtime Node.js và Nginx của stack 3 tầng.',
+    command: 'cd /opt/bdu-tu-hoc && docker compose logs --tail=100 backend frontend'
   },
   {
     id: 'caddy-status',

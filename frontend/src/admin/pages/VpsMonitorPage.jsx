@@ -493,7 +493,7 @@ export default function VpsMonitorPage({
           <div>
             <h2 className="card-title">Docker Containers & Dịch Vụ Máy Chủ</h2>
             <p className="card-subtitle">
-              Tài nguyên từng container (`bdu-hub`, `postgres`, `bdu-bot`), dung lượng image/build cache và Caddy HTTPS.
+              Tài nguyên từng container (`frontend`, `backend`, `postgres`, `bdu-bot`), dung lượng image/build cache và Caddy HTTPS.
             </p>
           </div>
           {services ? (
