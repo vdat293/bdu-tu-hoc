@@ -43,14 +43,12 @@ export function parsePracticeBankPayload(rawJson, rawCourseCode, { description: 
   const chapterIndexByTitle = new Map();
   const usedIndices = new Set();
   const declaredChapters = Array.isArray(rawJson.chapters) ? rawJson.chapters : [];
+  const declaredOrderMap = new Map();
 
   declaredChapters.forEach((rawChapter, idx) => {
     const chapterTitle = cleanText(rawChapter);
-    if (!chapterTitle || chapterIndexByTitle.has(chapterTitle)) return;
-    let index = inferChapterNumber(chapterTitle, idx + 1);
-    while (usedIndices.has(index)) index += 1;
-    usedIndices.add(index);
-    chapterIndexByTitle.set(chapterTitle, index);
+    if (!chapterTitle || declaredOrderMap.has(chapterTitle)) return;
+    declaredOrderMap.set(chapterTitle, inferChapterNumber(chapterTitle, idx + 1));
   });
 
   const seenIds = new Set();
@@ -77,7 +75,8 @@ export function parsePracticeBankPayload(rawJson, rawCourseCode, { description: 
       throw new Error(`Câu #${externalId} thiếu tên chương (chapter).`);
     }
     if (!chapterIndexByTitle.has(chapterTitle)) {
-      let nextIndex = inferChapterNumber(chapterTitle, chapterIndexByTitle.size + 1);
+      let nextIndex = declaredOrderMap.get(chapterTitle)
+        ?? inferChapterNumber(chapterTitle, chapterIndexByTitle.size + 1);
       while (usedIndices.has(nextIndex)) nextIndex += 1;
       usedIndices.add(nextIndex);
       chapterIndexByTitle.set(chapterTitle, nextIndex);

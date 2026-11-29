@@ -27,7 +27,9 @@ export const PracticeBankController = {
     try {
       setPrivateCache(res);
       const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
-      const data = await PracticeBankService.getSummary(mssv, req.params.courseCode);
+      const data = await PracticeBankService.getSummary(mssv, req.params.courseCode, {
+        bankKey: req.query?.bank
+      });
       return res.json({ result: true, data });
     } catch (err) {
       return sendPracticeError(res, err, 'Không thể tải thông tin phòng ôn tập trắc nghiệm.');
@@ -41,7 +43,8 @@ export const PracticeBankController = {
       const data = await PracticeBankService.getQuestions(mssv, req.params.courseCode, {
         chapter: req.query?.chapter,
         filter: req.query?.filter,
-        search: req.query?.search
+        search: req.query?.search,
+        bankKey: req.query?.bank
       });
       return res.json({ result: true, data });
     } catch (err) {
@@ -60,7 +63,8 @@ export const PracticeBankController = {
         mssv,
         req.params.courseCode,
         req.params.questionId,
-        req.body?.selectedAnswer
+        req.body?.selectedAnswer,
+        { bankKey: req.query?.bank ?? req.body?.bank }
       );
       return res.json({ result: true, data });
     } catch (err) {
@@ -79,7 +83,8 @@ export const PracticeBankController = {
         mssv,
         req.params.courseCode,
         req.params.questionId,
-        req.body?.bookmarked
+        req.body?.bookmarked,
+        { bankKey: req.query?.bank ?? req.body?.bank }
       );
       return res.json({ result: true, data });
     } catch (err) {
@@ -97,7 +102,8 @@ export const PracticeBankController = {
       const body = req.body || {};
       const data = await PracticeBankService.startMockExam(mssv, req.params.courseCode, {
         count: body.count,
-        chapters: body.chapters
+        chapters: body.chapters,
+        bankKey: req.query?.bank ?? body.bank
       });
       return res.json({ result: true, data });
     } catch (err) {
@@ -116,7 +122,8 @@ export const PracticeBankController = {
       const data = await PracticeBankService.submitMockExam(mssv, req.params.courseCode, {
         answers: body.answers,
         durationSeconds: body.durationSeconds,
-        chapterIndex: body.chapterIndex
+        chapterIndex: body.chapterIndex,
+        bankKey: req.query?.bank ?? body.bank
       });
       return res.json({ result: true, data });
     } catch (err) {
@@ -133,7 +140,8 @@ export const PracticeBankController = {
       }
       const data = await PracticeBankService.resetProgress(mssv, req.params.courseCode, {
         chapter: req.query?.chapter ?? req.body?.chapter,
-        keepBookmarks: req.query?.keepBookmarks !== 'false' && req.body?.keepBookmarks !== false
+        keepBookmarks: req.query?.keepBookmarks !== 'false' && req.body?.keepBookmarks !== false,
+        bankKey: req.query?.bank ?? req.body?.bank
       });
       return res.json({ result: true, data });
     } catch (err) {

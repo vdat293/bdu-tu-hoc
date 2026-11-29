@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -17,6 +18,30 @@ import PracticeExamSummary from './PracticeExamSummary.jsx';
 import PracticeRunner from './PracticeRunner.jsx';
 import './practice-bank.css';
 
+const DISCLAIMER_STORAGE_PREFIX = 'bdu_practice_disclaimer_ack_v1';
+
+export function buildPracticeDisclaimerKey(mssv, courseCode) {
+  const cleanUser = String(mssv || 'guest').trim().toUpperCase();
+  const cleanCourse = String(courseCode || '').trim().toUpperCase();
+  return `${DISCLAIMER_STORAGE_PREFIX}:${cleanUser}:${cleanCourse}`;
+}
+
+function readPracticeDisclaimerAck(mssv, courseCode) {
+  try {
+    return window.localStorage.getItem(buildPracticeDisclaimerKey(mssv, courseCode)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writePracticeDisclaimerAck(mssv, courseCode) {
+  try {
+    window.localStorage.setItem(buildPracticeDisclaimerKey(mssv, courseCode), '1');
+  } catch {
+    // Bỏ qua lỗi lưu trữ trong chế độ ẩn danh hoặc hạn ngạch trình duyệt.
+  }
+}
+
 export default function PracticeBankPage() {
   const { courseCode } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -28,6 +53,17 @@ export default function PracticeBankPage() {
 
   const initialChapterParam = searchParams.get('chapter');
   const initialModeParam = searchParams.get('mode');
+  const bankParam = searchParams.get('bank') || '';
+  const activeBankKey = bankParam || undefined;
+
+  const userMssv = auth.user?.mssv;
+  const [disclaimerAcked, setDisclaimerAcked] = useState(() =>
+    readPracticeDisclaimerAck(userMssv, courseCode)
+  );
+
+  useEffect(() => {
+    setDisclaimerAcked(readPracticeDisclaimerAck(userMssv, courseCode));
+  }, [userMssv, courseCode]);
 
   const [view, setView] = useState(() => (initialChapterParam ? 'practice' : 'hub'));
   const [practiceScope, setPracticeScope] = useState(() => ({
@@ -42,11 +78,35 @@ export default function PracticeBankPage() {
   const [examSummary, setExamSummary] = useState(null);
 
   const summaryQuery = useQuery({
-    queryKey: ['practice-bank-summary', courseCode, auth.user?.mssv],
-    queryFn: ({ signal }) => getPracticeBankSummary(auth.token, courseCode, { signal }),
+    queryKey: ['practice-bank-summary', courseCode, userMssv, bankParam],
+    queryFn: ({ signal }) => getPracticeBankSummary(auth.token, courseCode, { bank: activeBankKey, signal }),
     enabled: Boolean(auth.token && courseCode),
     retry: false
   });
+
+  const courseUrl = `/learning/${encodeURIComponent(courseCode || '')}`;
+  const showDisclaimerModal = Boolean(summaryQuery.data?.enabled && !disclaimerAcked);
+
+  const handleConfirmDisclaimer = useCallback(() => {
+    writePracticeDisclaimerAck(userMssv, courseCode);
+    setDisclaimerAcked(true);
+  }, [userMssv, courseCode]);
+
+  const handleDeclineDisclaimer = useCallback(() => {
+    navigate(courseUrl, { replace: true });
+  }, [navigate, courseUrl]);
+
+  useEffect(() => {
+    if (!showDisclaimerModal) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        handleDeclineDisclaimer();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [showDisclaimerModal, handleDeclineDisclaimer]);
 
   // Đồng bộ tiêu đề chương thật khi summary tải xong nếu mở qua query ?chapter=N
   useEffect(() => {
@@ -67,12 +127,14 @@ export default function PracticeBankPage() {
     queryKey: [
       'practice-bank-questions',
       courseCode,
-      auth.user?.mssv,
+      userMssv,
+      bankParam,
       practiceScope.chapter,
       practiceScope.filter,
       practiceScope.search
     ],
     queryFn: ({ signal }) => getPracticeBankQuestions(auth.token, courseCode, {
+      bank: activeBankKey,
       chapter: practiceScope.chapter,
       filter: practiceScope.filter,
       search: practiceScope.search,
@@ -86,11 +148,12 @@ export default function PracticeBankPage() {
       auth.token,
       courseCode,
       questionId,
-      selectedAnswer
+      selectedAnswer,
+      ...(activeBankKey ? [{ bank: activeBankKey }] : [])
     ),
     onSuccess: (res, { questionId }) => {
       client.setQueriesData(
-        { queryKey: ['practice-bank-questions', courseCode, auth.user?.mssv] },
+        { queryKey: ['practice-bank-questions', courseCode, userMssv, bankParam] },
         (old) => {
           if (!old?.questions) return old;
           return {
@@ -128,11 +191,12 @@ export default function PracticeBankPage() {
       auth.token,
       courseCode,
       questionId,
-      bookmarked
+      bookmarked,
+      ...(activeBankKey ? [{ bank: activeBankKey }] : [])
     ),
     onSuccess: (res, { questionId }) => {
       client.setQueriesData(
-        { queryKey: ['practice-bank-questions', courseCode, auth.user?.mssv] },
+        { queryKey: ['practice-bank-questions', courseCode, userMssv, bankParam] },
         (old) => {
           if (!old?.questions) return old;
           return {
@@ -151,7 +215,11 @@ export default function PracticeBankPage() {
   });
 
   const startExamMutation = useMutation({
-    mutationFn: ({ count, chapters }) => startPracticeMockExam(auth.token, courseCode, { count, chapters }),
+    mutationFn: ({ count, chapters }) => startPracticeMockExam(
+      auth.token,
+      courseCode,
+      activeBankKey ? { count, chapters, bank: activeBankKey } : { count, chapters }
+    ),
     onSuccess: (data) => {
       setExamSession(data);
       setExamSummary(null);
@@ -164,7 +232,8 @@ export default function PracticeBankPage() {
     mutationFn: ({ answers, durationSeconds }) => submitPracticeMockExam(auth.token, courseCode, {
       answers,
       durationSeconds,
-      chapterIndex: examSession?.chapter_index ?? null
+      chapterIndex: examSession?.chapter_index ?? null,
+      ...(activeBankKey ? { bank: activeBankKey } : {})
     }),
     onSuccess: (data) => {
       setExamSummary(data);
@@ -176,7 +245,11 @@ export default function PracticeBankPage() {
   });
 
   const resetMutation = useMutation({
-    mutationFn: ({ chapter }) => resetPracticeProgress(auth.token, courseCode, { chapter, keepBookmarks: true }),
+    mutationFn: ({ chapter }) => resetPracticeProgress(
+      auth.token,
+      courseCode,
+      activeBankKey ? { chapter, keepBookmarks: true, bank: activeBankKey } : { chapter, keepBookmarks: true }
+    ),
     onSuccess: (_data, { label }) => {
       client.invalidateQueries({ queryKey: ['practice-bank-summary', courseCode] });
       client.invalidateQueries({ queryKey: ['practice-bank-questions', courseCode] });
@@ -215,11 +288,22 @@ export default function PracticeBankPage() {
   const handleExitToHub = useCallback(() => {
     setView('hub');
     if (searchParams.has('chapter') || searchParams.has('mode')) {
-      setSearchParams({}, { replace: true });
+      const next = new URLSearchParams();
+      if (bankParam) next.set('bank', bankParam);
+      setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [bankParam, searchParams, setSearchParams]);
 
-  const courseUrl = `/learning/${encodeURIComponent(courseCode || '')}`;
+  const handleSelectBank = useCallback((nextBankKey) => {
+    setView('hub');
+    setExamSession(null);
+    setExamSummary(null);
+    const next = new URLSearchParams();
+    if (nextBankKey && nextBankKey !== 'primary') {
+      next.set('bank', nextBankKey);
+    }
+    setSearchParams(next, { replace: true });
+  }, [setSearchParams]);
 
   const breadcrumb = (
     <nav className="clay-pb-breadcrumb" aria-label="Đường dẫn phòng ôn tập">
@@ -281,20 +365,82 @@ export default function PracticeBankPage() {
     );
   }
 
+  const disclaimerModal = showDisclaimerModal
+    ? createPortal(
+        <div className="clay-pb-scope clay-pb-disclaimer-backdrop">
+          <section
+            className="clay-pb-disclaimer-modal"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="clay-pb-disclaimer-title"
+            aria-describedby="clay-pb-disclaimer-desc"
+          >
+            <span className="clay-pb-disclaimer-badge">⚠️ Lưu ý ôn tập</span>
+            <h2 id="clay-pb-disclaimer-title" className="clay-pb-disclaimer-title">
+              Xác nhận trước khi vào ôn tập
+            </h2>
+            <p id="clay-pb-disclaimer-desc" className="clay-pb-disclaimer-text">
+              Bài ôn sau đây chỉ mang tính chất tham khảo không phải là đề ôn chính thức
+            </p>
+            <div className="clay-pb-disclaimer-actions">
+              <button
+                type="button"
+                className="clay-pb-btn clay-pb-btn-secondary"
+                onClick={handleDeclineDisclaimer}
+              >
+                Quay lại
+              </button>
+              <button
+                type="button"
+                className="clay-pb-btn clay-pb-btn-primary"
+                onClick={handleConfirmDisclaimer}
+                autoFocus
+              >
+                Đã hiểu, bắt đầu ôn
+              </button>
+            </div>
+          </section>
+        </div>,
+        document.body
+      )
+    : null;
+
   return (
     <section className="clay-pb-scope clay-pb-page" aria-label="Phòng ôn tập trắc nghiệm">
       {breadcrumb}
 
       {view === 'hub' && (
-        <PracticeChapterGrid
-          summary={summaryQuery.data}
-          initialExamMode={initialModeParam === 'exam'}
-          startingExam={startExamMutation.isPending}
-          resettingChapter={resettingTarget}
-          onStartPractice={handleStartPractice}
-          onStartExam={({ count, chapters }) => startExamMutation.mutate({ count, chapters })}
-          onResetChapter={handleResetChapter}
-        />
+        <>
+          {(summaryQuery.data?.banks?.length || 0) > 1 && (
+            <div className="clay-pb-bank-switcher" role="tablist" aria-label="Chọn bộ câu hỏi ôn tập">
+              {summaryQuery.data.banks.map((b) => {
+                const isActive = String(b.bank_key) === String(summaryQuery.data.bank?.bank_key || 'primary');
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    className={`clay-pb-btn clay-pb-btn-sm ${isActive ? 'clay-pb-btn-primary' : 'clay-pb-btn-secondary'}`}
+                    onClick={() => handleSelectBank(b.bank_key)}
+                    title={b.title}
+                  >
+                    {b.is_primary ? `✨ Bộ trọng tâm (${b.question_count} câu)` : `📚 Ôn tập phụ (${b.question_count} câu)`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <PracticeChapterGrid
+            summary={summaryQuery.data}
+            initialExamMode={initialModeParam === 'exam'}
+            startingExam={startExamMutation.isPending}
+            resettingChapter={resettingTarget}
+            onStartPractice={handleStartPractice}
+            onStartExam={({ count, chapters }) => startExamMutation.mutate({ count, chapters })}
+            onResetChapter={handleResetChapter}
+          />
+        </>
       )}
 
       {view === 'practice' && (
@@ -337,6 +483,7 @@ export default function PracticeBankPage() {
         />
       )}
 
+      {disclaimerModal}
       {confirmUI}
     </section>
   );

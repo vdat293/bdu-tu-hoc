@@ -21,7 +21,7 @@ export default function PracticeBankEntryCard({ courseCode }) {
     return null;
   }
 
-  const { bank, stats = {}, chapters = [] } = data;
+  const { bank, banks = [], stats = {}, chapters = [] } = data;
   const total = Number(stats.total_questions ?? bank.question_count ?? 0);
   const answered = Number(stats.answered_count || 0);
   const accuracy = Number(stats.accuracy_percent || 0);
@@ -29,17 +29,18 @@ export default function PracticeBankEntryCard({ courseCode }) {
   const bookmarked = Number(stats.bookmarked_count || 0);
   const completion = Number(stats.completion_percent || 0);
   const basePath = `/learning/${encodeURIComponent(courseCode || '')}/practice`;
+  const supplementaryBanks = banks.filter((b) => !b.is_primary);
 
   return (
     <section className="clay-pb-scope clay-pb-entry" aria-label="Phòng ôn tập trắc nghiệm">
       <div className="clay-pb-entry-top">
         <div className="clay-pb-entry-copy">
           <span className="clay-pb-eyebrow">
-            ✨ Phòng Ôn Tập Riêng · {total} câu · {chapters.length} chương
+            ✨ {banks.length > 1 ? 'Phòng Ôn Tập Trọng Tâm' : 'Phòng Ôn Tập Riêng'} · {total} câu · {chapters.length} chương
           </span>
           <h2 className="clay-pb-entry-title">{bank.title}</h2>
           <p className="clay-pb-entry-desc">
-            {bank.description || 'Hệ thống ôn tập trắc nghiệm tách biệt hoàn toàn: luyện từng chương kèm giải thích chi tiết, ôn lại câu làm sai và thi thử tổng hợp.'}
+            {bank.description || 'Hệ thống ôn tập trắc nghiệm tham khảo tách biệt: luyện từng chương kèm giải thích chi tiết, ôn lại câu làm sai và thi thử tổng hợp.'}
           </p>
         </div>
 
@@ -58,6 +59,17 @@ export default function PracticeBankEntryCard({ courseCode }) {
           >
             Thi thử nhanh (50 câu · 25p)
           </button>
+          {supplementaryBanks.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              className="clay-pb-btn clay-pb-btn-secondary"
+              onClick={() => navigate(`${basePath}?bank=${encodeURIComponent(sub.bank_key)}`)}
+              title={sub.title}
+            >
+              📚 Ôn tập phụ ({sub.question_count} câu)
+            </button>
+          ))}
         </div>
       </div>
 

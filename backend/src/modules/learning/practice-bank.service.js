@@ -187,26 +187,35 @@ function gradeExamSubmission(submittedAnswers, questionMap) {
   };
 }
 
-async function loadEnabledBank(courseCode, db = { query }) {
-  const result = await db.query(
-    `SELECT id, course_code, title, description, chapters, question_count, enabled
-     FROM course_practice_banks
-     WHERE course_code = $1 AND enabled = TRUE
-     LIMIT 1;`,
-    [courseCode]
-  );
-  return result.rows[0] || null;
+function normalizeBankKey(value) {
+  const clean = String(value ?? '').trim().toLowerCase();
+  return clean || null;
 }
 
-async function resolveCourseAndBank(mssv, courseCode, { requireBank = true, db = { query } } = {}) {
+async function loadEnabledBanks(courseCode, db = { query }) {
+  const result = await db.query(
+    `SELECT id, course_code, bank_key, is_primary, title, description, chapters, question_count, enabled
+     FROM course_practice_banks
+     WHERE course_code = $1 AND enabled = TRUE
+     ORDER BY is_primary DESC, id ASC;`,
+    [courseCode]
+  );
+  return result.rows;
+}
+
+async function resolveCourseAndBank(mssv, courseCode, { requireBank = true, bankKey = null, db = { query } } = {}) {
   const cleanMssv = normalizeMssv(mssv);
   const course = await findAccessibleCourse(cleanMssv, courseCode, db);
   const normalizedCode = normalizeCourseCode(course.normalized_code || courseCode);
-  const bank = await loadEnabledBank(normalizedCode, db);
+  const banks = await loadEnabledBanks(normalizedCode, db);
+  const cleanBankKey = normalizeBankKey(bankKey);
+  const bank = cleanBankKey
+    ? banks.find((item) => String(item.bank_key || 'primary').toLowerCase() === cleanBankKey) || null
+    : banks[0] || null;
   if (requireBank && !bank) {
     throw httpError('Môn học này chưa có phòng ôn tập trắc nghiệm riêng.', 404, 'PRACTICE_BANK_NOT_FOUND');
   }
-  return { cleanMssv, course, normalizedCode, bank };
+  return { cleanMssv, course, normalizedCode, bank, banks };
 }
 
 function mapQuestionRow(row) {
@@ -233,9 +242,12 @@ function mapQuestionRow(row) {
 }
 
 export const PracticeBankService = {
-  async getSummary(mssv, courseCode) {
+  async getSummary(mssv, courseCode, { bankKey = null } = {}) {
     requireDatabase();
-    const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { requireBank: false });
+    const { cleanMssv, bank, banks } = await resolveCourseAndBank(mssv, courseCode, {
+      requireBank: false,
+      bankKey
+    });
     if (!bank) {
       return { enabled: false };
     }
@@ -304,10 +316,20 @@ export const PracticeBankService = {
       bank: {
         id: String(bank.id),
         course_code: bank.course_code,
+        bank_key: bank.bank_key || 'primary',
+        is_primary: Boolean(bank.is_primary),
         title: bank.title,
         description: bank.description || '',
         question_count: Number(bank.question_count || totals.total_questions)
       },
+      banks: banks.map((item) => ({
+        id: String(item.id),
+        bank_key: item.bank_key || 'primary',
+        is_primary: Boolean(item.is_primary),
+        title: item.title,
+        question_count: Number(item.question_count || 0),
+        chapter_count: Array.isArray(item.chapters) ? item.chapters.length : 0
+      })),
       stats: {
         ...totals,
         accuracy_percent: totals.answered_count > 0
@@ -331,9 +353,9 @@ export const PracticeBankService = {
     };
   },
 
-  async getQuestions(mssv, courseCode, { chapter, filter, search } = {}) {
+  async getQuestions(mssv, courseCode, { chapter, filter, search, bankKey = null } = {}) {
     requireDatabase();
-    const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode);
+    const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey });
     const cleanChapter = normalizeChapterFilter(chapter);
     const cleanFilter = normalizeQuestionFilter(filter);
     const cleanSearch = String(search || '').trim().slice(0, 120);
@@ -387,14 +409,14 @@ export const PracticeBankService = {
     };
   },
 
-  async answerQuestion(mssv, courseCode, questionId, selectedAnswer) {
+  async answerQuestion(mssv, courseCode, questionId, selectedAnswer, { bankKey = null } = {}) {
     requireDatabase();
     const cleanQuestionId = normalizeRecordId(questionId);
     if (!cleanQuestionId) throw httpError('Mã câu hỏi không hợp lệ.', 400, 'PRACTICE_QUESTION_INVALID');
     const cleanAnswer = normalizeAnswer(selectedAnswer);
 
     return transaction(async (client) => {
-      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { db: client });
+      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey, db: client });
       const qRes = await client.query(
         `SELECT id, external_id, correct_answer, explanation
          FROM course_practice_questions
@@ -441,13 +463,13 @@ export const PracticeBankService = {
     });
   },
 
-  async toggleBookmark(mssv, courseCode, questionId, bookmarked) {
+  async toggleBookmark(mssv, courseCode, questionId, bookmarked, { bankKey = null } = {}) {
     requireDatabase();
     const cleanQuestionId = normalizeRecordId(questionId);
     if (!cleanQuestionId) throw httpError('Mã câu hỏi không hợp lệ.', 400, 'PRACTICE_QUESTION_INVALID');
 
     return transaction(async (client) => {
-      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { db: client });
+      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey, db: client });
       const qRes = await client.query(
         'SELECT id FROM course_practice_questions WHERE id = $1 AND bank_id = $2 LIMIT 1;',
         [cleanQuestionId, bank.id]
@@ -486,9 +508,9 @@ export const PracticeBankService = {
     });
   },
 
-  async startMockExam(mssv, courseCode, { count = DEFAULT_MOCK_EXAM_COUNT, chapters = [] } = {}) {
+  async startMockExam(mssv, courseCode, { count = DEFAULT_MOCK_EXAM_COUNT, chapters = [], bankKey = null } = {}) {
     requireDatabase();
-    const { bank } = await resolveCourseAndBank(mssv, courseCode);
+    const { bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey });
 
     const parsedCount = Number(count ?? DEFAULT_MOCK_EXAM_COUNT);
     if (!Number.isFinite(parsedCount)) {
@@ -539,7 +561,7 @@ export const PracticeBankService = {
     };
   },
 
-  async submitMockExam(mssv, courseCode, { answers = [], durationSeconds = 0, chapterIndex = null } = {}) {
+  async submitMockExam(mssv, courseCode, { answers = [], durationSeconds = 0, chapterIndex = null, bankKey = null } = {}) {
     requireDatabase();
     if (!Array.isArray(answers) || answers.length === 0 || answers.length > 150) {
       throw httpError('Danh sách câu trả lời thi thử không hợp lệ.', 400, 'PRACTICE_EXAM_ANSWERS_INVALID');
@@ -560,7 +582,7 @@ export const PracticeBankService = {
     const cleanChapter = normalizeChapterFilter(chapterIndex);
 
     return transaction(async (client) => {
-      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { db: client });
+      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey, db: client });
       const ids = normalizedAnswers.map((a) => a.questionId);
       const qRes = await client.query(
         `SELECT id, external_id, chapter_index, chapter_title, question_text, options, correct_answer, explanation
@@ -622,13 +644,13 @@ export const PracticeBankService = {
     });
   },
 
-  async resetProgress(mssv, courseCode, { chapter = null, keepBookmarks = true } = {}) {
+  async resetProgress(mssv, courseCode, { chapter = null, keepBookmarks = true, bankKey = null } = {}) {
     requireDatabase();
     const cleanChapter = normalizeChapterFilter(chapter);
     const preserveBookmarks = keepBookmarks !== false;
 
     return transaction(async (client) => {
-      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { db: client });
+      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey, db: client });
       const params = [cleanMssv, bank.id];
       const chapterSubquery = cleanChapter !== null
         ? (() => {

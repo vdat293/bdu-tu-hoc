@@ -16,6 +16,8 @@ const repoRoot = path.resolve(currentDir, '../..');
 function parseArgs(argv) {
   let course = 'INF0983';
   let file = 'data/practice-banks/INF0983.json';
+  let bankKey = 'primary';
+  let isPrimary = true;
   let description;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -28,6 +30,16 @@ function parseArgs(argv) {
       file = argv[++i];
     } else if (arg.startsWith('--file=')) {
       file = arg.slice('--file='.length);
+    } else if (arg === '--bank-key' && argv[i + 1]) {
+      bankKey = argv[++i];
+    } else if (arg.startsWith('--bank-key=')) {
+      bankKey = arg.slice('--bank-key='.length);
+    } else if (arg === '--supplementary') {
+      bankKey = 'supplementary';
+      isPrimary = false;
+    } else if (arg === '--primary') {
+      bankKey = 'primary';
+      isPrimary = true;
     } else if (arg === '--description' && argv[i + 1]) {
       description = argv[++i];
     } else if (arg.startsWith('--description=')) {
@@ -37,7 +49,7 @@ function parseArgs(argv) {
     }
   }
 
-  return { course, file, description };
+  return { course, file, bankKey: String(bankKey || 'primary').trim().toLowerCase(), isPrimary, description };
 }
 
 async function upsertQuestionBatch(client, bankId, rows, chunkSize = 100) {
@@ -79,7 +91,7 @@ async function upsertQuestionBatch(client, bankId, rows, chunkSize = 100) {
 }
 
 async function run() {
-  const { course, file, description } = parseArgs(process.argv.slice(2));
+  const { course, file, bankKey, isPrimary, description } = parseArgs(process.argv.slice(2));
   const resolvedPath = path.isAbsolute(file) ? file : path.resolve(repoRoot, file);
   const rawContent = await fs.readFile(resolvedPath, 'utf8');
   const parsed = parsePracticeBankPayload(JSON.parse(rawContent), course, { description });
@@ -87,10 +99,11 @@ async function run() {
   const { bankId } = await transaction(async (client) => {
     const bankResult = await client.query(
       `INSERT INTO course_practice_banks (
-        course_code, title, description, chapters, question_count, enabled
+        course_code, bank_key, is_primary, title, description, chapters, question_count, enabled
       )
-      VALUES ($1, $2, $3, $4::jsonb, $5, TRUE)
-      ON CONFLICT (course_code) DO UPDATE SET
+      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, TRUE)
+      ON CONFLICT (course_code, bank_key) DO UPDATE SET
+        is_primary = EXCLUDED.is_primary,
         title = EXCLUDED.title,
         description = CASE
           WHEN EXCLUDED.description <> '' THEN EXCLUDED.description
@@ -103,6 +116,8 @@ async function run() {
       RETURNING id;`,
       [
         parsed.courseCode,
+        bankKey,
+        isPrimary,
         parsed.title,
         parsed.description || `Ngân hàng ${parsed.questions.length} câu hỏi ôn tập theo chương và thi thử tổng hợp.`,
         JSON.stringify(parsed.chapters),
@@ -116,7 +131,7 @@ async function run() {
   });
 
   console.log(
-    `Imported ${parsed.courseCode} (bank_id=${bankId}): ${parsed.questions.length} questions across ${parsed.chapters.length} chapters.`
+    `Imported ${parsed.courseCode} [${bankKey}, primary=${isPrimary}] (bank_id=${bankId}): ${parsed.questions.length} questions across ${parsed.chapters.length} chapters.`
   );
 }
 

@@ -4,8 +4,11 @@ function courseBase(courseCode) {
   return `/api/learning/courses/${encodeURIComponent(courseCode || '')}/practice-bank`;
 }
 
-export async function getPracticeBankSummary(token, courseCode, { signal } = {}) {
-  const data = await request(courseBase(courseCode), {
+export async function getPracticeBankSummary(token, courseCode, { bank, signal } = {}) {
+  const params = new URLSearchParams();
+  if (bank) params.set('bank', String(bank));
+  const qs = params.toString();
+  const data = await request(`${courseBase(courseCode)}${qs ? `?${qs}` : ''}`, {
     token,
     signal,
     defaultMessage: 'Không thể tải thông tin phòng ôn tập trắc nghiệm.'
@@ -13,8 +16,11 @@ export async function getPracticeBankSummary(token, courseCode, { signal } = {})
   return unwrap(data, { enabled: false });
 }
 
-export async function getPracticeBankQuestions(token, courseCode, { chapter = 'all', filter = 'all', search = '', signal } = {}) {
+export async function getPracticeBankQuestions(token, courseCode, { chapter = 'all', filter = 'all', search = '', bank, signal } = {}) {
   const params = new URLSearchParams();
+  if (bank) {
+    params.set('bank', String(bank));
+  }
   if (chapter !== undefined && chapter !== null && chapter !== 'all') {
     params.set('chapter', String(chapter));
   }
@@ -33,18 +39,20 @@ export async function getPracticeBankQuestions(token, courseCode, { chapter = 'a
   return unwrap(data, { questions: [] });
 }
 
-export async function answerPracticeQuestion(token, courseCode, questionId, selectedAnswer) {
+export async function answerPracticeQuestion(token, courseCode, questionId, selectedAnswer, { bank } = {}) {
+  const body = bank ? { selectedAnswer, bank } : { selectedAnswer };
   const data = await request(`${courseBase(courseCode)}/questions/${encodeURIComponent(questionId)}/answer`, {
     method: 'POST',
     token,
-    body: { selectedAnswer },
+    body,
     defaultMessage: 'Không thể lưu câu trả lời ôn tập.'
   });
   return unwrap(data, data);
 }
 
-export async function togglePracticeBookmark(token, courseCode, questionId, bookmarked) {
+export async function togglePracticeBookmark(token, courseCode, questionId, bookmarked, { bank } = {}) {
   const body = typeof bookmarked === 'boolean' ? { bookmarked } : {};
+  if (bank) body.bank = bank;
   const data = await request(`${courseBase(courseCode)}/questions/${encodeURIComponent(questionId)}/bookmark`, {
     method: 'POST',
     token,
@@ -54,28 +62,33 @@ export async function togglePracticeBookmark(token, courseCode, questionId, book
   return unwrap(data, data);
 }
 
-export async function startPracticeMockExam(token, courseCode, { count = 50, chapters = [] } = {}) {
+export async function startPracticeMockExam(token, courseCode, { count = 50, chapters = [], bank } = {}) {
+  const body = bank ? { count, chapters, bank } : { count, chapters };
   const data = await request(`${courseBase(courseCode)}/exam/start`, {
     method: 'POST',
     token,
-    body: { count, chapters },
+    body,
     defaultMessage: 'Không thể khởi tạo bài thi thử.'
   });
   return unwrap(data, data);
 }
 
-export async function submitPracticeMockExam(token, courseCode, { answers, durationSeconds, chapterIndex = null } = {}) {
+export async function submitPracticeMockExam(token, courseCode, { answers, durationSeconds, chapterIndex = null, bank } = {}) {
+  const body = bank ? { answers, durationSeconds, chapterIndex, bank } : { answers, durationSeconds, chapterIndex };
   const data = await request(`${courseBase(courseCode)}/exam/submit`, {
     method: 'POST',
     token,
-    body: { answers, durationSeconds, chapterIndex },
+    body,
     defaultMessage: 'Không thể nộp bài thi thử.'
   });
   return unwrap(data, data);
 }
 
-export async function resetPracticeProgress(token, courseCode, { chapter = null, keepBookmarks = true } = {}) {
+export async function resetPracticeProgress(token, courseCode, { chapter = null, keepBookmarks = true, bank } = {}) {
   const params = new URLSearchParams();
+  if (bank) {
+    params.set('bank', String(bank));
+  }
   if (chapter !== null && chapter !== undefined && chapter !== 'all') {
     params.set('chapter', String(chapter));
   }

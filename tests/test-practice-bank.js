@@ -134,9 +134,10 @@ const originalAnswerQuestion = PracticeBankService.answerQuestion;
 
 try {
   BduIdentityService.resolveVerifiedMssv = async () => '24050001';
-  PracticeBankService.getSummary = async (mssv, courseCode) => {
+  PracticeBankService.getSummary = async (mssv, courseCode, opts = {}) => {
     assert.equal(mssv, '24050001');
     assert.equal(courseCode, 'INF0983');
+    assert.equal(opts.bankKey, undefined);
     return { enabled: true, bank: { course_code: 'INF0983' } };
   };
 

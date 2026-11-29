@@ -140,6 +140,7 @@ export default function PracticeRunner({
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector('[role="alertdialog"], [role="dialog"]')) return;
       const target = event.target;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;

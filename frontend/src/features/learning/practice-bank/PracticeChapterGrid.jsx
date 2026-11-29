@@ -19,13 +19,16 @@ export default function PracticeChapterGrid({
   onResetChapter
 }) {
   const [examCount, setExamCount] = useState(DEFAULT_EXAM_COUNT);
-  const { bank, stats = {}, chapters = [], recent_exams: recentExams = [] } = summary;
+  const { bank, banks = [], stats = {}, chapters = [], recent_exams: recentExams = [] } = summary;
   const total = Number(stats.total_questions ?? bank.question_count ?? 0);
   const answered = Number(stats.answered_count || 0);
   const accuracy = Number(stats.accuracy_percent || 0);
   const wrong = Number(stats.wrong_count || 0);
   const bookmarked = Number(stats.bookmarked_count || 0);
   const completion = Number(stats.completion_percent || 0);
+  const bankBadge = banks.length > 1
+    ? (bank.is_primary === false ? '📚 Bộ Ôn Tập Phụ' : '✨ Bộ Ôn Tập Trọng Tâm')
+    : '🧩 Phòng Ôn Tập Tham Khảo';
 
   return (
     <>
@@ -34,11 +37,11 @@ export default function PracticeChapterGrid({
         <div className="clay-pb-hub-head">
           <div>
             <span className="clay-pb-eyebrow">
-              🧩 Phòng Ôn Tập Claymorphism · {bank.course_code}
+              {bankBadge} · {bank.course_code}
             </span>
             <h1 className="clay-pb-hub-title">{bank.title}</h1>
             <p className="clay-pb-hub-sub">
-              {bank.description || `Ngân hàng ${total} câu hỏi trắc nghiệm có giải thích chi tiết. Chọn chế độ ôn theo chương, ôn lại câu sai hoặc thi thử bấm giờ.`}
+              {bank.description || `Ngân hàng ${total} câu hỏi trắc nghiệm tham khảo có giải thích chi tiết. Chọn chế độ ôn theo chương, ôn lại câu sai hoặc thi thử bấm giờ.`}
             </p>
           </div>
           {answered > 0 && (
@@ -142,7 +145,7 @@ export default function PracticeChapterGrid({
             <div className="clay-pb-mode-icon" aria-hidden="true">⏱️</div>
             <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>Thi thử tổng hợp</h2>
             <p className="clay-pb-mode-desc">
-              Chuẩn thi giữa kì 50 câu · 25 phút, chọn ngẫu nhiên đều khắp {chapters.length || 6} chương &amp; phân tích chương yếu.
+              Mô phỏng 50 câu · 25 phút, chọn ngẫu nhiên đều khắp {chapters.length || 6} chương &amp; phân tích chương yếu.
             </p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
