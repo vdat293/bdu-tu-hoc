@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { EnglishExerciseService } from '../src/modules/english/english-exercise.service.js';
-import { MoodleClient } from '../src/services/moodle.service.js';
+import { EnglishExerciseService } from '../backend/src/modules/english/english-exercise.service.js';
+import { MoodleClient } from '../backend/src/services/moodle.service.js';
 
 const originalLogin = MoodleClient.prototype.login;
 const originalCourses = MoodleClient.prototype.getEnrolledCourses;

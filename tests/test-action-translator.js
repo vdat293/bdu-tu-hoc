@@ -10,7 +10,7 @@ import {
   isNoiseRequest,
   normalizePagePath,
   normalizePagePattern
-} from '../src/modules/admin/action-translator.js';
+} from '../backend/src/modules/admin/action-translator.js';
 
 let failed = 0;
 function check(name, fn) {

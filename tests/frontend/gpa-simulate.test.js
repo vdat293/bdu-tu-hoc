@@ -15,7 +15,7 @@ import {
   projectedCredits,
   resolveSimulatedCourse,
   saveSimState
-} from '../../client/src/features/gpa/simulate.js';
+} from '../../frontend/src/features/gpa/simulate.js';
 
 function memoryStorage(initial = {}) {
   const store = { ...initial };

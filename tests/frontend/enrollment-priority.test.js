@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupBySubject, moveItem, removeItem, toSavePayload, canSetAsChinh } from '../../client/src/features/enrollment/priority.js';
+import { groupBySubject, moveItem, removeItem, toSavePayload, canSetAsChinh } from '../../frontend/src/features/enrollment/priority.js';
 
 const item = (maMon, idToHoc, loai, thuTu, extra = {}) => ({ maMon, tenMon: 'Mon ' + maMon, soTc: 3, idToHoc, nhomTo: '01', lop: '27KT01', loai, thuTu, ...extra });
 

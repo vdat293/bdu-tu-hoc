@@ -1,0 +1,11 @@
+{
+  "name": "@bdu/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./feature-groups": "./src/feature-groups.js",
+    "./grammar-answers": "./src/grammar-answers.js",
+    "./quiz-data": "./src/quiz-data.js"
+  }
+}

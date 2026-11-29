@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
 
 const rootDir = fileURLToPath(new URL('..', import.meta.url));
 const python = process.env.WORDFMT_TEST_PYTHON || 'python3';

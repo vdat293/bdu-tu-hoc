@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { CommunityRealtime } from '../src/services/community-realtime.service.js';
-import { EntertainmentGameService } from '../src/services/entertainment-game.service.js';
+import { CommunityRealtime } from '../backend/src/services/community-realtime.service.js';
+import { EntertainmentGameService } from '../backend/src/services/entertainment-game.service.js';
 
 const originalQuery = CommunityRealtime.query;
 

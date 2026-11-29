@@ -7,9 +7,9 @@ import {
   MAX_TITLE_LENGTH,
   SERVICE_LOCK_SETTING_KEY,
   ServiceLockService
-} from '../src/services/service-lock.service.js';
-import { LOCKABLE_FEATURE_IDS } from '../src/config/feature-groups.js';
-import { SystemSettingsService } from '../src/services/system-settings.service.js';
+} from '../backend/src/services/service-lock.service.js';
+import { LOCKABLE_FEATURE_IDS } from '@bdu/shared/feature-groups';
+import { SystemSettingsService } from '../backend/src/services/system-settings.service.js';
 
 // Test đơn vị cho ServiceLockService theo nhóm: monkey-patch
 // SystemSettingsService để không cần DB. Mỗi ca in một dòng ✓/✗; cuối cùng

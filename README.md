@@ -8,7 +8,7 @@ Cổng tiện ích học tập & tự động hóa **"All-in-One"** dành riêng
 
 Giao diện sử dụng progressive enhancement: các chức năng cốt lõi vẫn hoạt động khi trình duyệt không hỗ trợ API mới, còn trình duyệt hiện đại được bổ sung:
 
-- Màn hình đăng nhập có cảnh 3D three.js nạp động (nhân vật CC0 của KayKit đã đổi màu theo BDU, xem `scripts/import-student-model.mjs` và `public/assets/models/LICENSE-KayKit.txt`), bấm được vào ba lô / bàn ghế, tự rơi về blob CSS khi thiếu WebGL, màn hình hẹp hoặc bật giảm chuyển động.
+- Màn hình đăng nhập có cảnh 3D three.js nạp động (nhân vật CC0 của KayKit đã đổi màu theo BDU, xem `scripts/import-student-model.mjs` và `frontend/public/assets/models/LICENSE-KayKit.txt`), bấm được vào ba lô / bàn ghế, tự rơi về blob CSS khi thiếu WebGL, màn hình hẹp hoặc bật giảm chuyển động.
 - Art-directed dashboard với nhiều lớp parallax phản hồi theo con trỏ và vị trí cuộn.
 - View Transitions khi chuyển khu vực trong dashboard.
 - Command palette bằng `Ctrl/Cmd + K`, hỗ trợ tìm kiếm tiếng Việt không dấu và từ khóa ngữ nghĩa.
@@ -18,7 +18,7 @@ Giao diện sử dụng progressive enhancement: các chức năng cốt lõi v�
 - WordFmt processing scene có document scan, stage timeline và thời gian hiển thị tối thiểu 3 giây.
 - Container queries, responsive sidebar có focus-safe backdrop, `prefers-reduced-motion` và forced-colors support.
 
-Lớp enhancement được tách riêng tại `public/css/showcase.css` và `public/js/interactions.js` để không trộn hiệu ứng trình bày với logic nghiệp vụ.
+Lớp enhancement được tách riêng tại `frontend/public/css/showcase.css` và `frontend/public/js/interactions.js` để không trộn hiệu ứng trình bày với logic nghiệp vụ.
 
 ---
 
@@ -41,22 +41,41 @@ Lớp enhancement được tách riêng tại `public/css/showcase.css` và `pub
 
 ---
 
+## 🧱 Kiến Trúc Three-Tier (1 FE – 1 BE – 1 DB)
+
+Dự án sử dụng **npm workspaces monorepo** tách rõ 3 tầng vận hành và khối mã dùng chung:
+
+```text
+bdu-tu-hoc/
+├── shared/     # @bdu/shared — dữ liệu & helper dùng chung FE/BE (feature-groups, grammar, quiz)
+├── frontend/   # Tier 1: React SPA + static assets + Nginx reverse proxy (frontend/Dockerfile)
+├── backend/    # Tier 2: Express pure API + WS + schedulers + WordFmt (backend/Dockerfile)
+├── database/   # Tier 3: PostgreSQL SQL migrations (database/migrations/*.sql) & init scripts
+├── scripts/    # Repo test runner, manifest & helper scripts
+└── tests/      # Safe Node, Vitest frontend & API smoke suites
+```
+
+---
+
 ## 🚀 Hướng Dẫn Chạy Cục Bộ (Local Development)
 
 ### Frontend JSX và routing
 
-Frontend sinh viên mới nằm trong `client/`, build bằng Vite vào `dist/client/` và
-được Express phục vụ cùng origin. `public/admin-tool.html` vẫn là trang quản trị
-độc lập; các tài nguyên legacy được giữ để rollback/coexistence trong giai đoạn
-chuyển đổi.
+Frontend sinh viên nằm trong `frontend/`, build bằng Vite vào `frontend/dist/`.
+Ở môi trường production/Docker, container `frontend` (Nginx) phục vụ trực tiếp
+tài nguyên tĩnh của SPA và reverse-proxy `/api/`, `/ws/`, `/media/`, `/deploy`
+sang `${BACKEND_UPSTREAM}`. Container `backend` chạy pure API + WebSocket, không
+phục vụ HTML hay thư mục `public/`. `frontend/public/admin-tool.html` là trang
+quản trị độc lập (portal legacy vanilla-JS và route `/killer-sudoku` đã được gỡ bỏ).
 
 ```bash
-npm run dev:server   # Express/API tại http://localhost:3000
-npm run dev:client   # Vite tại http://localhost:5173, proxy API/media/WS
-npm run build:client # production artifact dist/client
-npm test             # safe Node + frontend suite; không đọc .env/DB/R2
-npm run test:node    # chỉ safe Node test
+npm run dev:server   # Backend Express/API tại http://localhost:3000
+npm run dev:client   # Frontend Vite tại http://localhost:5173, proxy API/media/WS -> :3000
+npm run build:client # Production artifact tại frontend/dist/
+npm test             # Safe Node + frontend suite; không đọc .env/DB/R2
+npm run test:node    # Chỉ safe Node tests
 npm run test:frontend
+npm run test:e2e     # Backend API routing smoke (không yêu cầu Docker)
 npm run lint:frontend
 ```
 
@@ -165,8 +184,9 @@ npm run dev
 
 ## 🐳 Đóng Gói & Triển Khai Production (Docker Deployment)
 
-Dockerfile đóng gói server Node.js, .NET runtime và binary WordFmt có sẵn
-trong repository thành một container nguyên khối:
+Hệ thống được tách thành **3 tier độc lập**: `frontend` (`frontend/Dockerfile`,
+Nginx Alpine), `backend` (`backend/Dockerfile`, Node 22 + .NET 10 + Playwright +
+`postgresql-client`) và `postgres` (PostgreSQL 16 + volume `bdu-postgres-data`).
 
 ### Cách 1: Sử dụng Docker Compose (Khuyên dùng)
 
@@ -177,21 +197,38 @@ cp .env.example .env
 # Sửa .env: POSTGRES_PASSWORD, CDS_USER và CDS_PASSWORD
 mkdir -p temp
 docker compose up -d --build
-docker compose logs -f bdu-hub
+docker compose logs -f backend frontend
 ```
 
-Compose tự khởi động PostgreSQL, chạy migration trước khi chạy app và lưu dữ
-liệu database trong volume `bdu-postgres-data`. **Không deploy bằng lệnh này
-lên production trước khi migration ledger, backup/restore drill và DB role
-separation đã được xác minh.** Không cần mở port PostgreSQL ra Internet; chỉ
-expose port ứng dụng `3000`.
+Mặc định `docker compose up -d` khởi chạy **đúng 3 container cốt lõi**:
+`postgres`, `backend` và `frontend`. Hai service phụ trợ nằm trong Compose
+`profiles` và chỉ chạy khi bật tường minh:
 
-Khi đặt Nginx/Caddy/Cloudflare ở phía trước container, proxy phải chuyển tiếp
-WebSocket Upgrade và host công khai trong `X-Forwarded-Host` (hoặc `Forwarded`).
-Vì Compose chỉ bind cổng ứng dụng vào `127.0.0.1`, nó mặc định tin các header này
-(`WS_TRUST_PROXY=true` khi biến để trống). Không đặt giá trị đó cho một Node server
-nhận kết nối trực tiếp. Nếu frontend dùng origin khác, khai báo origin HTTPS chính
-xác trong `WS_ALLOWED_ORIGINS`, cách nhau bằng dấu phẩy.
+```bash
+docker compose --profile bot up -d      # Bật bdu-notifier-bot
+docker compose --profile backup up -d   # Bật bdu-db-backup
+```
+
+- `postgres` chỉ gắn vào mạng nội bộ `backend-net` (`internal: true`), không mở port ra host.
+- `backend` gắn vào `frontend-net` và `backend-net`, không mở port ra host, khóa `replicas: 1`.
+- `frontend` chỉ gắn vào `frontend-net` và bind `127.0.0.1:${FRONTEND_PORT:-3000}:80`,
+  render `frontend/nginx.conf.template` với `BACKEND_UPSTREAM` (mặc định `http://backend:3000`, lọc theo `NGINX_ENVSUBST_FILTER=^BACKEND_UPSTREAM$`).
+
+**Không deploy lên production trước khi migration ledger, backup/restore drill
+và DB role separation đã được xác minh.**
+
+Khi đặt Nginx/Caddy/Cloudflare ở phía trước container `frontend`, proxy phải
+chuyển tiếp WebSocket Upgrade và host công khai trong `X-Forwarded-Host` (hoặc
+`Forwarded`). Nếu frontend dùng origin khác khi tách domain, khai báo origin HTTPS
+chính xác trong `WS_ALLOWED_ORIGINS`, cách nhau bằng dấu phẩy.
+
+### Triển khai tách máy AWS EC2 (1 EC2 FE – 1 EC2 BE – 1 DB)
+
+Khi chạy mỗi tier trên một máy chủ riêng (EC2 FE, EC2 BE và RDS PostgreSQL hoặc EC2 DB):
+
+1. **Database Tier (RDS / EC2 DB):** Chạy PostgreSQL 16; Security Group chỉ mở TCP `5432` cho Security Group của **EC2 BE** (không mở từ EC2 FE hay Internet). Nếu dùng RDS cần TLS, đặt `DATABASE_SSL=true`.
+2. **Backend Tier (EC2 BE):** Build/chạy `backend/Dockerfile` trên Private IP port `3000` (giữ `replicas: 1` cho WebSocket); Security Group chỉ mở TCP `3000` (HTTP + WS) cho Security Group của **EC2 FE**. Đặt `WS_TRUST_PROXY=true` và `WS_ALLOWED_ORIGINS=https://<domain-cong-khai>` (trỏ về domain của FE).
+3. **Frontend Tier (EC2 FE):** Build/chạy `frontend/Dockerfile` với biến môi trường `BACKEND_UPSTREAM=http://<PRIVATE_IP_EC2_BE>:3000`; Security Group mở `80/443` ra Internet (hoặc sau ALB/Cloudflare). Nhờ Nginx same-origin reverse proxy `/api/`, `/ws/`, `/media/`, `/deploy`, trình duyệt chỉ giao tiếp với FE và không gặp CORS.
 
 ### CDN/WAF và WebSocket (bắt buộc `no-transform`)
 
@@ -207,14 +244,17 @@ phụ thuộc một tầng.
 
 ### Reverse proxy + TLS/WSS
 
-Reverse proxy (Caddy/Nginx) là điểm vào duy nhất: nhận 80/443, trình chứng chỉ
-TLS (ví dụ Cloudflare Origin) và `reverse_proxy` toàn bộ về `bdu-hub:3000`;
-client khi đó tự dùng `wss://sv.bdu.io.vn/ws/community`.
+Reverse proxy (Caddy/Nginx trên host) là điểm vào duy nhất: nhận 80/443, trình
+chứng chỉ TLS (ví dụ Cloudflare Origin) và `reverse_proxy` toàn bộ về
+`127.0.0.1:3000` (container `frontend`); container `frontend` tự định tuyến
+tài nguyên tĩnh hoặc proxy `/api/`, `/ws/`, `/media/` sang `${BACKEND_UPSTREAM}`.
+Client khi đó tự dùng `wss://sv.bdu.io.vn/ws/community`.
 
-Giữ `WS_TRUST_PROXY=true` chỉ vì Compose bind Node tại `127.0.0.1`; không expose
-port 3000 ra Internet. Caddy tự chuyển tiếp HTTP/1.1 Upgrade và các header public
-host/proto. Nếu frontend nằm ở một origin khác, đặt
-`WS_ALLOWED_ORIGINS=https://frontend.example.edu.vn`; không dùng `*`.
+Giữ `WS_TRUST_PROXY=true` khi `backend` chỉ nhận kết nối từ container/EC2
+`frontend` đáng tin cậy; không expose port backend trực tiếp ra Internet. Caddy
+tự chuyển tiếp HTTP/1.1 Upgrade và các header public host/proto. Nếu frontend nằm
+ở một origin khác, đặt `WS_ALLOWED_ORIGINS=https://frontend.example.edu.vn`;
+không dùng `*`.
 
 Sau deploy, xác nhận WSS qua proxy (thay token thật, không lưu token vào shell history):
 
@@ -224,7 +264,7 @@ npx wscat -c wss://sv.bdu.io.vn/ws/community -H 'Origin: https://sv.bdu.io.vn'
 ```
 
 Giữ phiên mở hơn 90 giây để kiểm tra heartbeat, sau đó `docker compose restart
-bdu-hub`: trình duyệt phải reconnect theo jitter, nhận `auth.ok`, và refetch các
+backend`: trình duyệt phải reconnect theo jitter, nhận `auth.ok`, và refetch các
 query React đang mở. `AUTH_UNAVAILABLE`/close 1013 nghĩa là BDU tạm thời không
 trả lời (quá `BDU_PROFILE_TIMEOUT_MS`, mặc định 20 giây) và sẽ retry; chỉ
 `AUTH_INVALID` mới đăng xuất phiên.
@@ -240,14 +280,14 @@ tự xóa cache sau deploy:
 
 * Document SPA (`/` và deep link) trả `Cache-Control: no-store`.
 * `/app-assets/*` có hash trong tên nên `immutable, max-age=1y` an toàn.
-* JS/CSS/HTML legacy trong `public/` không có hash nên trả `no-cache,
+* JS/CSS/HTML tĩnh trong `frontend/public/` không có hash nên trả `no-cache,
   must-revalidate` (browser/CDN nhận 304 qua ETag, file đổi được phục vụ ngay).
 * `/media/r2/*` stream ảnh từ Cloudflare R2 khi chưa gắn custom domain/r2.dev
   (cache `immutable, max-age=1y`); khi có `R2_PUBLIC_BASE_URL` ảnh mới trỏ
   thẳng CDN, URL cũ vẫn hoạt động qua proxy. (`/media/fb-import` đã gỡ cùng
   fb-import runtime — xem mục VPS đơn chạy trực tiếp.)
 
-`npm run build:client` sinh `dist/client/build.json` và tự stamp `?v=<BUILD_ID>`
+`npm run build:client` sinh `frontend/dist/build.json` và tự stamp `?v=<BUILD_ID>`
 cho CSS legacy cùng `<meta name="bdu-build">`; runtime trả `GET /api/version`
 cùng id đó. Tab đang mở phát hiện id khác khi quay lại tab sẽ hiện banner "có
 bản cập nhật mới" (không tự reload để không mất nội dung đang gõ). Nếu tab còn
@@ -313,8 +353,8 @@ R2_PUBLIC_BASE_URL=           # bỏ trống -> phục vụ qua /media/r2/<key>
 `/games` (BDU Game Hub) là một site static độc lập với portal React: portal chỉ có
 shortcut trong khối `TIỆN ÍCH`, không đưa Game Hub vào sidebar hay layout học tập.
 Site có hai theme sáng/tối (dùng chung key `bdu_theme` với portal) và các URL
-`/games/<game>`, `/games/room/<mã-phòng>` đều được server fallback về
-`public/games/index.html` để refresh/deep-link không bị 404.
+`/games/<game>`, `/games/room/<mã-phòng>` đều được Nginx (`location ^~ /games`)
+fallback về `frontend/public/games/index.html` để refresh/deep-link không bị 404.
 
 **Cách chơi duy nhất — chơi với bạn qua link:** chọn game → "Chơi với một người
 bạn" → copy link gửi bạn. Người mở link đầu tiên chiếm ghế trống và thành đối thủ;
@@ -339,7 +379,7 @@ Khung avatar + danh hiệu của từng người chơi được đồng bộ t�
 hoặc khi thắng ván, site phát hiệu ứng cinematic theo khung; danh hiệu Game Hub
 (Vua trò chơi khi thắng trên 100 trận, Đối mềm khi đấu từ 100 trận và thắng dưới
 50) có hiệu ứng riêng — thêm danh hiệu mới chỉ cần khai báo ở
-`src/config/game-titles.js` và `public/games/js/identity.js`.
+`backend/src/config/game-titles.js` và `frontend/public/games/js/identity.js`.
 
 Khi chạy production trên VPS:
 
@@ -367,12 +407,12 @@ hoặc PostgreSQL NOTIFY) trước khi scale ngang.
 ### Giới hạn topology WebSocket
 
 Gateway WebSocket hiện giữ membership room và broadcast trong bộ nhớ của một
-Node process. Vì vậy Compose này **phải chạy đúng một `bdu-hub` replica**;
-không dùng `docker compose up --scale bdu-hub=...` hay nhiều worker Node cho đến
+Node process. Vì vậy Compose này **phải chạy đúng một `backend` replica**;
+không dùng `docker compose up --scale backend=...` hay nhiều worker Node cho đến
 khi có shared pub/sub adapter. Compose đã đặt `deploy.replicas: 1` và
-`container_name` để phản ánh ràng buộc đó. Sau deploy, kiểm tra chỉ có một app
-container bằng `docker compose ps`; `/api/queue-status` cũng trả diagnostics
-không nhạy cảm `communityRealtime` (topology, socket clients, active rooms).
+`container_name` để phản ánh ràng buộc đó. Sau deploy, kiểm tra chỉ có một
+container backend bằng `docker compose ps`; `/api/queue-status` cũng trả
+diagnostics không nhạy cảm `communityRealtime` (topology, socket clients, active rooms).
 
 ### VPS đơn chạy app trực tiếp (PM2, không Docker)
 
@@ -390,7 +430,7 @@ npx pm2 save && npx pm2 startup
 Mặc định **đúng 1 worker** (`exec_mode: fork`) vì ràng buộc WebSocket nêu
 trên. Chỉ nâng lên 2 worker (`WEB_CONCURRENCY=2`) khi đã chấp nhận realtime trễ
 tới nhịp polling hoặc sau khi bổ sung pub/sub liên tiến trình; khi đó job nền
-vẫn chỉ chạy ở worker 0 (`NODE_APP_INSTANCE`, xem `server.js`).
+vẫn chỉ chạy ở worker 0 (`NODE_APP_INSTANCE`, xem `backend/server.js`).
 
 Một số điều chỉnh cho VPS đơn 2 vCPU / 4GB:
 
@@ -398,7 +438,7 @@ Một số điều chỉnh cho VPS đơn 2 vCPU / 4GB:
   × số worker, giữ Postgres `max_connections` ≥ tổng + vài kết nối phụ trợ.
 - **Rate limit**: `/api` có giới hạn chung, siết chặt hơn ở `/api/login`
   (chống dò mật khẩu) và các endpoint nặng (`/api/rankings`, `/api/odp`,
-  `/api/vocab`) — xem `src/utils/rate-limit.js`.
+  `/api/vocab`) — xem `backend/src/utils/rate-limit.js`.
 - **Cache**: `SystemSettingsService` cache 5s (per-process); token BDU cache
   theo LRU có trần (`BDU_IDENTITY_CACHE_MAX`, mặc định 20000).
 - **Auto đăng ký (`/enrollment`)**: mọi run đang chờ dùng chung một lần dò
@@ -414,7 +454,7 @@ Một số điều chỉnh cho VPS đơn 2 vCPU / 4GB:
 Sau khi app lên, chạy đồng bộ bảng xếp hạng lần đầu:
 
 ```bash
-docker compose exec bdu-hub npm run rankings:sync
+docker compose exec backend npm run rankings:sync
 ```
 
 Các lần sau scheduler tự chạy theo `RANKING_SYNC_HOUR` (mặc định 03:00,
@@ -445,10 +485,10 @@ cd ~/bdu-tu-hoc
 cat data/grammar-export.sql | docker compose exec -T postgres sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-### Cách 2: Sử dụng Docker CLI thuần
+### Cách 2: Sử dụng Docker CLI thuần (Build riêng từng Tier)
 ```bash
-docker build -t bdu-tu-hoc:latest .
-docker run -d -p 3000:3000 --name bdu-app bdu-tu-hoc:latest
+docker build -f backend/Dockerfile -t bdu-tu-hoc-backend:latest .
+docker build -f frontend/Dockerfile -t bdu-tu-hoc-frontend:latest .
 ```
 
 ---
@@ -459,7 +499,7 @@ Workflow nằm trong `.github/workflows/`:
 
 | Workflow | Khi nào chạy | Việc làm |
 | :--- | :--- | :--- |
-| `ci.yml` | push hoặc PR lên `main` | Job `verify`: `npm run lint:frontend` → `npm run test:frontend` → `npm run test:node` → `npm run build:client`, rồi upload `dist/client` làm artifact (giữ 3 ngày). Job `docker`: build Docker image (`push: false`, `load: false`, cache GHA) để bắt lỗi Dockerfile trước khi triển khai. |
+| `ci.yml` | push hoặc PR lên `main` | Job `verify`: `npm run lint:frontend` → `npm run test:frontend` → `npm run test:node` → `npm run build:client`, rồi upload `frontend/dist` làm artifact (giữ 3 ngày); `npm run test:e2e` chạy thủ công với test DB. Job `docker`: build cả `backend/Dockerfile` và `frontend/Dockerfile` (`push: false`, `load: false`, cache GHA) để bắt lỗi trước khi triển khai. |
 
 Chạy lại đúng chuỗi CI ở máy local:
 
@@ -473,12 +513,13 @@ CI **không** deploy. Deploy thực hiện thủ công trên VPS (xem mục dư�
 
 ---
 
-## 🚀 Triển khai Production (VPS đơn)
+## 🚀 Triển khai Production (VPS đơn & tách EC2)
 
 Pipeline tự động cũ (GitHub Actions → GHCR → SSH EC2 qua `deploy/deploy.sh`) đã
-được gỡ cùng thư mục `aws/`, `deploy/` và `docker-compose.aws.yml`. Production
-giờ chạy trên **một VPS** bằng Docker Compose hoặc PM2 (xem mục “Đóng Gói &
-Triển Khai Production” phía trên).
+được gỡ cùng thư mục `aws/`, `deploy/` và `docker-compose.aws.yml`. Hệ thống hiện
+hỗ trợ triển khai **3 tier chuẩn** qua `docker compose` (hoặc PM2) trên một VPS,
+hoặc build độc lập `frontend/Dockerfile` và `backend/Dockerfile` để đặt lên các
+máy EC2 tách rời qua `BACKEND_UPSTREAM` (xem hai mục trên).
 
 Deploy thủ công trên VPS, đúng thứ tự và dừng ngay khi một bước fail:
 
@@ -499,33 +540,33 @@ Production có **hai lớp** backup, cùng dựa trên `pg_dump --format=custom`
 | Lớp | Chạy ở đâu | Khi nào |
 | :--- | :--- | :--- |
 | **Trước mỗi deploy** | Thủ công (`npm run db:backup -- --pre-deploy`) | Bắt buộc; backup fail thì dừng, không migrate |
-| **Định kỳ** | Service Docker `bdu-db-backup` (`scripts/db-backup-scheduler.js`) | Hằng ngày theo `BACKUP_CRON` (mặc định `03:17` giờ máy) |
+| **Định kỳ** | Service Docker `bdu-db-backup` (`backend/scripts/db-backup-scheduler.js`, profile `backup`) | Hằng ngày theo `BACKUP_CRON` (mặc định `03:17` giờ máy) |
 
 ```bash
 # Bật service backup định kỳ
-docker compose up -d bdu-db-backup
-docker compose logs -f bdu-db-backup
+docker compose --profile backup up -d bdu-db-backup
+docker compose --profile backup logs -f bdu-db-backup
 
 # Chạy thử một chu kỳ ngay
-docker compose run --rm bdu-db-backup node scripts/db-backup-scheduler.js --once
+docker compose --profile backup run --rm bdu-db-backup node backend/scripts/db-backup-scheduler.js --once
 
 # Backup thủ công
-docker compose run --rm bdu-hub npm run db:backup -- --reason manual
+docker compose run --rm backend npm run db:backup -- --reason manual
 
 # Xem trước retention 3 tầng (daily/weekly/monthly) rồi mới xoá
-docker compose run --rm bdu-db-backup node scripts/db-backup-rotate.js --dry-run
+docker compose --profile backup run --rm bdu-db-backup node backend/scripts/db-backup-rotate.js --dry-run
 
 # Restore drill: tải bản mới nhất từ R2 → restore vào database tạm → đếm bản ghi → xoá
 docker compose run --rm \
   -e DRILL_DATABASE_URL='postgresql://bdu_admin:secret@postgres:5432/postgres' \
-  bdu-hub npm run db:backup:verify
+  backend npm run db:backup:verify
 ```
 
 Biến cấu hình: `BACKUP_DATABASE_URL` (role chỉ đọc), `BACKUP_R2_BUCKET` (phải **khác** `R2_BUCKET`), `BACKUP_ENABLED=1`, `BACKUP_CRON`, `BACKUP_RETENTION_DAILY/WEEKLY/MONTHLY`, `DRILL_DATABASE_URL` (role có `CREATEDB`). Chi tiết ở `.env.example` phần "Sao lưu PostgreSQL".
 
 ⚠️ **Restore drill quan trọng hơn việc "có file backup"**: một file `.dump` tồn tại trên R2 không chứng minh được bạn sẽ khôi phục được. Drill tải bản backup thật về, kiểm SHA-256, `createdb` → `pg_restore --exit-on-error` → `SELECT count(*)` trên 3 bảng cốt lõi → `dropdb`. Script **chặn cứng** không bao giờ restore vào production: tên database drill bắt buộc kết thúc bằng `_drill`, host phải nằm trong allowlist local (trừ khi có `ALLOW_REMOTE_DRILL=1`), và tên drill không được trùng `DATABASE_URL` của app lẫn `manifest.database`.
 
-Image production đã có sẵn `postgresql-client` (cài trong `Dockerfile`) nên `pg_dump`/`pg_restore`/`createdb`/`dropdb` chạy được trong container.
+Image backend production đã có sẵn `postgresql-client` (cài trong `backend/Dockerfile`) nên `pg_dump`/`pg_restore`/`createdb`/`dropdb` chạy được trong container.
 
 Runbook đầy đủ: [`docs/backup-restore-runbook.md`](docs/backup-restore-runbook.md).
 
@@ -533,7 +574,7 @@ Runbook đầy đủ: [`docs/backup-restore-runbook.md`](docs/backup-restore-run
 
 ## 🗺️ Bản đồ kiến trúc
 
-Tài liệu mô tả cấu trúc thật của repo và **quy tắc bất di bất dịch** khi sửa `src/`:
+Tài liệu mô tả cấu trúc thật của repo và **quy tắc bất di bất dịch** khi sửa `backend/src/`:
 
 | Tài liệu | Nội dung |
 | :--- | :--- |

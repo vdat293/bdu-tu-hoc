@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { QuizSetService } from '../src/modules/learning/quiz-set.service.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { QuizSetService } from '../backend/src/modules/learning/quiz-set.service.js';
 
 if (!isDatabaseConfigured()) {
   console.log('Skipping test-learning-quiz-sets: DATABASE_URL not configured.');

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
-import { analyzeDocxStructure, formatStructuredDocx } from '../src/utils/docx-structure.js';
+import { analyzeDocxStructure, formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-caption-test-'));
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -22,7 +22,7 @@ function fixture(name, body) {
   return file;
 }
 
-const profile = JSON.parse(fs.readFileSync(new URL('../profiles/tieu_luan.json', import.meta.url), 'utf8'));
+const profile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/tieu_luan.json', import.meta.url), 'utf8'));
 const options = { profile, instructor: 'GVHD', student: 'Sinh viên', frontMatter: '' };
 
 try {

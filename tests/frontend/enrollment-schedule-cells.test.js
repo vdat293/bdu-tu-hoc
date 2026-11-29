@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildScheduleCells } from '../../client/src/features/enrollment/schedule-cells.js';
+import { buildScheduleCells } from '../../frontend/src/features/enrollment/schedule-cells.js';
 
 const TKB_MON = 'Thứ 2,tiết 1->5,Ph A,GV G,05/01/27 đến 26/01/27';
 const TKB_TUE = 'Thứ 3,tiết 6->10,Ph B,GV G,05/01/27 đến 26/01/27';

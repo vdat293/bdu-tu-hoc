@@ -4,7 +4,7 @@ import {
   coverScale,
   cropRect,
   displaySize
-} from '../../client/src/components/identity/avatarCropMath.js';
+} from '../../frontend/src/components/identity/avatarCropMath.js';
 
 describe('avatarCropMath', () => {
   it('coverScale chọn tỉ lệ phủ kín khung vuông', () => {

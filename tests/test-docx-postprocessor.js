@@ -18,7 +18,7 @@ import {
   replaceEnDashes,
   replaceStraightDoubleQuotes,
   stripReferenceHyperlinks
-} from '../src/utils/docx-postprocessor.js';
+} from '../backend/src/utils/docx-postprocessor.js';
 
 const documentXml = `<?xml version="1.0" encoding="UTF-8"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -204,7 +204,7 @@ assert.match(
 
 const formattingProfile = JSON.parse(
   await import('node:fs').then(({ readFileSync }) => (
-    readFileSync(new URL('../profiles/tieu_luan.json', import.meta.url), 'utf8')
+    readFileSync(new URL('../backend/profiles/tieu_luan.json', import.meta.url), 'utf8')
   ))
 );
 assert.equal(formattingProfile.header_footer.suppress_header_on_heading1_page, false);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { StudentService } from '../src/services/student.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { StudentService } from '../backend/src/services/student.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test: DATABASE_URL not configured.');

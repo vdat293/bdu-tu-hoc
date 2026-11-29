@@ -1,6 +1,6 @@
 import assert from 'assert';
-import { query, closeDatabase } from '../src/db/database.js';
-import { StudentService } from '../src/services/student.service.js';
+import { query, closeDatabase } from '../backend/src/db/database.js';
+import { StudentService } from '../backend/src/services/student.service.js';
 
 async function runClanManagementTest() {
   console.log('🧪 Bắt đầu kiểm thử Quản trị CLB & Phân quyền thành viên...');

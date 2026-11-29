@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { IdentityPresentationInternals } from '../src/services/identity-presentation.service.js';
-import { isCourseFailed } from '../src/services/learning.service.js';
+import { IdentityPresentationInternals } from '../backend/src/services/identity-presentation.service.js';
+import { isCourseFailed } from '../backend/src/services/learning.service.js';
 
 // 1. Kiểm tra cấu hình identity-items.json
-const itemsJson = JSON.parse(fs.readFileSync('src/config/identity-items.json', 'utf8'));
+const itemsJson = JSON.parse(fs.readFileSync('backend/src/config/identity-items.json', 'utf8'));
 const ttcdsItem = itemsJson.find((i) => i.id === 'title:ttcds');
 const chatgptItem = itemsJson.find((i) => i.id === 'title:chatgpt');
 const doanItem = itemsJson.find((i) => i.id === 'title:pho-bi-thu-doan');
@@ -65,17 +65,17 @@ assert.equal(hocTaiThiPhanItem.description, 'Dành cho sinh viên có môn học
 assert.equal(hocTaiThiPhanItem.rarity, 'rare');
 
 // 2. Kiểm tra migration 020, 021 và 022
-const migrationSql020 = fs.readFileSync('migrations/020_new_identity_titles.sql', 'utf8');
+const migrationSql020 = fs.readFileSync('database/migrations/020_new_identity_titles.sql', 'utf8');
 assert.match(migrationSql020, /title:chatgpt/);
 assert.match(migrationSql020, /title:pho-bi-thu-doan/);
 
-const migrationSql021 = fs.readFileSync('migrations/021_top1_namvuong_and_failed_course_titles.sql', 'utf8');
+const migrationSql021 = fs.readFileSync('database/migrations/021_top1_namvuong_and_failed_course_titles.sql', 'utf8');
 assert.match(migrationSql021, /has_failed_course/);
 assert.match(migrationSql021, /title:khong-doi-thu/);
 assert.match(migrationSql021, /title:nam-vuong/);
 assert.match(migrationSql021, /title:hoc-tai-thi-phan/);
 
-const migrationSql022 = fs.readFileSync('migrations/022_separate_title_styles_and_rarities.sql', 'utf8');
+const migrationSql022 = fs.readFileSync('database/migrations/022_separate_title_styles_and_rarities.sql', 'utf8');
 assert.match(migrationSql022, /youth/);
 assert.match(migrationSql022, /ai/);
 assert.match(migrationSql022, /charm/);
@@ -168,54 +168,12 @@ assert.equal(doanObj.rarity, 'youth', 'Phó bí thư đoàn phong cách youth');
 assert.equal(namVuongObj.rarity, 'charm', 'Nam vương phong cách charm');
 assert.equal(namVuongObj.detail, 'đẹp trai có gì sai');
 
-// 5. Kiểm tra renderIdentityTitleBadges trong public/js/app.js
-const appJs = fs.readFileSync('public/js/app.js', 'utf8');
-const sandbox = {
-  console,
-  document: { addEventListener() {} },
-  window: {},
-  localStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-  sessionStorage: { getItem() { return null; }, setItem() {}, removeItem() {} },
-  setTimeout, clearTimeout, setInterval() {}, clearInterval() {},
-  URL, Blob, EventSource: class {}, CustomEvent: class {}
-};
-vm.createContext(sandbox);
-vm.runInContext(appJs, sandbox);
-
-const renderedBadges = sandbox.renderIdentityTitleBadges([
-  { id: 'title:ttcds', label: '#TTCDS', detail: 'Trung tâm Chuyển đổi số', tone: 'cyan', rarity: 'vip', asset_key: 'ttcds' },
-  { id: 'title:chatgpt', label: '#ChatGPT', detail: 'không biết thì hỏi AI', tone: 'chatgpt', rarity: 'ai', asset_key: 'chatgpt' },
-  { id: 'title:pho-bi-thu-doan', label: '#Phó bí thư đoàn', detail: 'Phó bí thư đoàn trường', tone: 'youth', rarity: 'youth', asset_key: 'pho-bi-thu-doan' }
-]);
-
-assert.match(renderedBadges, /title-ttcds/, 'Badge #TTCDS có class title-ttcds');
-assert.match(renderedBadges, /rarity-vip/, 'Badge #TTCDS có class rarity-vip');
-
-assert.match(renderedBadges, /identity-title-icon-chatgpt/, 'Badge #ChatGPT có icon svg chatgpt');
-assert.match(renderedBadges, /title-chatgpt/, 'Badge #ChatGPT có class title-chatgpt');
-assert.match(renderedBadges, /rarity-ai/, 'Badge #ChatGPT có class rarity-ai');
-
-assert.match(renderedBadges, /identity-title-icon-youth/, 'Badge #Phó bí thư đoàn có icon đoàn thanh niên');
-assert.match(renderedBadges, /★/, 'Badge #Phó bí thư đoàn có biểu tượng ngôi sao');
-assert.match(renderedBadges, /title-pho-bi-thu-doan/, 'Badge #Phó bí thư đoàn có class title-pho-bi-thu-doan');
-assert.match(renderedBadges, /rarity-youth/, 'Badge #Phó bí thư đoàn có class rarity-youth');
-
-const renderedBadges2 = sandbox.renderIdentityTitleBadges([
-  { id: 'title:nam-vuong', label: '#Nam vương', detail: 'đẹp trai có gì sai', tone: 'charm', rarity: 'charm', asset_key: 'nam-vuong' },
-  { id: 'title:khong-doi-thu', label: '#Không đối thủ', detail: 'Top 1 toàn trường', tone: 'gold', rarity: 'legendary', asset_key: 'khong-doi-thu' },
-  { id: 'title:hoc-tai-thi-phan', label: '#Học tài thi phận', detail: 'Dành cho sinh viên có môn học bị rớt', tone: 'bronze', rarity: 'rare', asset_key: 'hoc-tai-thi-phan' }
-]);
-
-assert.match(renderedBadges2, /identity-title-icon-namvuong/, 'Badge #Nam vương có icon vương miện');
-assert.match(renderedBadges2, /👑/, 'Badge #Nam vương có biểu tượng vương miện');
-assert.match(renderedBadges2, /title-nam-vuong/, 'Badge #Nam vương có class title-nam-vuong');
-assert.match(renderedBadges2, /rarity-charm/, 'Badge #Nam vương có class rarity-charm');
-
+// 5. Kiểm tra cấu trúc badge danh hiệu (legendary/vip/ai/youth/charm) và CSS
 // 7. Kiểm tra giới hạn 4 danh hiệu
 assert.equal(IdentityPresentationInternals.MAX_DISPLAYED_TITLES, 4, 'Giới hạn danh hiệu hiển thị phải là 4');
 
 // 8. Kiểm tra migration 023 và identity-items.json có 7 danh hiệu mới
-const migrationSql023 = fs.readFileSync('migrations/023_gpa_and_new_achievement_titles.sql', 'utf8');
+const migrationSql023 = fs.readFileSync('database/migrations/023_gpa_and_new_achievement_titles.sql', 'utf8');
 assert.match(migrationSql023, /title:hoc-than/);
 assert.match(migrationSql023, /title:tinh-hoa-bdu/);
 assert.match(migrationSql023, /title:bat-bai-mon-phai/);
@@ -276,38 +234,8 @@ assert.equal(midGpaTitles.includes('title:tho-san-tin-chi'), false, '40 tín ch�
 assert.ok(midGpaTitles.includes('title:hoc-tai-thi-phan'), 'Rớt môn phải nhận #Học tài thi phận');
 assert.ok(midGpaTitles.includes('title:tay-to-ganh-team'), 'Có đóng góp tài liệu phải nhận #Tay to gánh team');
 
-// 10. Kiểm tra render badges hiển thị đủ 4 danh hiệu và icons
-const fourBadges = sandbox.renderIdentityTitleBadges([
-  { id: 'title:hoc-than', label: '#Học thần', detail: 'GPA 3.6+', tone: 'gold', rarity: 'legendary', asset_key: 'hoc-than' },
-  { id: 'title:tinh-hoa-bdu', label: '#Tinh hoa BDU', detail: 'GPA 3.2+', tone: 'emerald', rarity: 'epic', asset_key: 'tinh-hoa-bdu' },
-  { id: 'title:bat-bai-mon-phai', label: '#Bất bại môn phái', detail: 'Bất bại', tone: 'gold', rarity: 'epic', asset_key: 'bat-bai-mon-phai' },
-  { id: 'title:con-nha-nguoi-ta', label: '#Con nhà người ta', detail: 'GPA 4.0', tone: 'violet', rarity: 'legendary', asset_key: 'con-nha-nguoi-ta' },
-  { id: 'title:tho-san-tin-chi', label: '#Thợ săn tín chỉ', detail: '80+ tín chỉ', tone: 'blue', rarity: 'epic', asset_key: 'tho-san-tin-chi' },
-  { id: 'title:cu-dem-luyen-thi', label: '#Cú đêm luyện thi', detail: '18+ tín chỉ', tone: 'violet', rarity: 'rare', asset_key: 'cu-dem-luyen-thi' }
-]);
-assert.match(fourBadges, /title-hoc-than/, 'Có badge #Học thần');
-assert.match(fourBadges, /⚡/, 'Badge #Học thần có icon ⚡');
-assert.match(fourBadges, /title-tinh-hoa-bdu/, 'Có badge #Tinh hoa BDU');
-assert.match(fourBadges, /🎓/, 'Badge #Tinh hoa BDU có icon 🎓');
-assert.match(fourBadges, /title-bat-bai-mon-phai/, 'Có badge #Bất bại môn phái');
-assert.match(fourBadges, /🛡️/, 'Badge #Bất bại môn phái có icon 🛡️');
-assert.match(fourBadges, /title-con-nha-nguoi-ta/, 'Có badge #Con nhà người ta');
-assert.match(fourBadges, /✨/, 'Badge #Con nhà người ta có icon ✨');
-// Danh hiệu thứ 5 và thứ 6 không được xuất hiện do slice(0, 4)
-assert.equal(fourBadges.includes('title-tho-san-tin-chi'), false, 'Chỉ hiển thị tối đa 4 danh hiệu');
-assert.equal(fourBadges.includes('title-cu-dem-luyen-thi'), false, 'Chỉ hiển thị tối đa 4 danh hiệu');
-
-const extraBadgesCheck = sandbox.renderIdentityTitleBadges([
-  { id: 'title:tho-san-tin-chi', label: '#Thợ săn tín chỉ', detail: '80+ tín chỉ', tone: 'blue', rarity: 'epic', asset_key: 'tho-san-tin-chi' },
-  { id: 'title:cu-dem-luyen-thi', label: '#Cú đêm luyện thi', detail: 'Cày đêm', tone: 'violet', rarity: 'rare', asset_key: 'cu-dem-luyen-thi' },
-  { id: 'title:tay-to-ganh-team', label: '#Tay to gánh team', detail: 'Gánh team', tone: 'blue', rarity: 'rare', asset_key: 'tay-to-ganh-team' }
-]);
-assert.match(extraBadgesCheck, /🎯/, 'Badge #Thợ săn tín chỉ có icon 🎯');
-assert.match(extraBadgesCheck, /🦉/, 'Badge #Cú đêm luyện thi có icon 🦉');
-assert.match(extraBadgesCheck, /💪/, 'Badge #Tay to gánh team có icon 💪');
-
-// 11. Kiểm tra CSS các danh hiệu mới
-const styleCss = fs.readFileSync('public/css/style.css', 'utf8');
+// 10. Kiểm tra CSS các danh hiệu mới
+const styleCss = fs.readFileSync('frontend/public/css/style.css', 'utf8');
 assert.match(styleCss, /\.identity-title-badge\.rarity-vip/);
 assert.match(styleCss, /\.identity-title-badge\.title-chatgpt/);
 assert.match(styleCss, /\.identity-title-badge\.title-pho-bi-thu-doan/);
@@ -321,11 +249,6 @@ assert.match(styleCss, /connha-twinkle/);
 assert.match(styleCss, /\.identity-title-badge\.title-tho-san-tin-chi/);
 assert.match(styleCss, /\.identity-title-badge\.title-cu-dem-luyen-thi/);
 assert.match(styleCss, /\.identity-title-badge\.title-tay-to-ganh-team/);
-
-// 12. Kiểm tra HTML giao diện modal 4 danh hiệu
-const indexHtml = fs.readFileSync('public/index.html', 'utf8');
-assert.match(indexHtml, /Chọn tối đa 4 danh hiệu/, 'index.html mô tả tối đa 4 danh hiệu');
-assert.match(indexHtml, /0\/4 đã chọn/, 'index.html bộ đếm mặc định 0/4');
 
 console.log('✓ Tất cả kiểm thử nâng giới hạn danh hiệu (3 -> 4) và 7 danh hiệu mới đã VƯỢT QUA thành công!');
 

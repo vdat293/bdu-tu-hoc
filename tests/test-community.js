@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { CommunityService, parseDriveOrMediaUrl } from '../src/services/community.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { CommunityService, parseDriveOrMediaUrl } from '../backend/src/services/community.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test-community: DATABASE_URL not configured.');

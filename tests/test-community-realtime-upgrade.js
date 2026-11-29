@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
-import { CommunityRealtime, CommunityRealtimeInternals } from '../src/services/community-realtime.service.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { BduService } from '../src/services/bdu.service.js';
+import { CommunityRealtime, CommunityRealtimeInternals } from '../backend/src/services/community-realtime.service.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { BduService } from '../backend/src/services/bdu.service.js';
 
 function requestWith(headers) {
   return { headers };

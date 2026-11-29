@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { BduService } from '../src/services/bdu.service.js';
-import { SurveyService } from '../src/modules/survey/survey.service.js';
+import { BduService } from '../backend/src/services/bdu.service.js';
+import { SurveyService } from '../backend/src/modules/survey/survey.service.js';
 
 console.log('🧪 Kiểm tra xác minh loại bỏ dữ liệu mock...');
 
@@ -44,17 +44,11 @@ try {
   assert.equal(logText.includes('TS. Trần Hoàng Nam'), false, 'Log không được chứa tên giảng viên mock');
   console.log('✅ PASS: SurveyService không sử dụng sampleCourses mock và không gọi BDU thật.');
 
-  // 3. Kiểm tra index.html không chứa sinh viên mock tĩnh
-  const htmlContent = fs.readFileSync('public/index.html', 'utf8');
-  assert.equal(htmlContent.includes('Trần Minh Hoàng'), false, 'index.html không được chứa tên mock Trần Minh Hoàng');
-  assert.equal(htmlContent.includes('Lê Thị Thảo'), false, 'index.html không được chứa tên mock Lê Thị Thảo');
-  assert.equal(htmlContent.includes('id="learning-courses-grid"'), true, 'index.html phải để kho môn học được render từ API');
-  assert.equal(htmlContent.includes('<article class="learning-course-card'), false, 'index.html không được chứa thẻ môn học tĩnh');
-  assert.equal(htmlContent.includes('<option value="20261">Học kỳ 1 (2026 - 2027)</option>'), false, 'index.html không được chứa option học kỳ tĩnh');
-  assert.equal(htmlContent.includes('14 Sao'), false, 'index.html không được chứa 14 Sao');
-  const appJsContent = fs.readFileSync('public/js/app.js', 'utf8');
-  assert.equal(appJsContent.includes('(14 Sao) ⭐'), false, 'app.js không được chứa 14 Sao');
-  console.log('✅ PASS: Đã xóa sạch nhãn ảo 14 Sao khỏi giao diện.');
+  const gpaPage = fs.readFileSync('frontend/src/features/gpa/GpaPage.jsx', 'utf8');
+  const learningPage = fs.readFileSync('frontend/src/features/learning/LearningPage.jsx', 'utf8');
+  assert.equal(gpaPage.includes('14 Sao'), false, 'GpaPage không được chứa 14 Sao');
+  assert.equal(learningPage.includes('Trần Minh Hoàng'), false, 'LearningPage không được chứa tên mock');
+  console.log('✅ PASS: Đã xóa sạch nhãn ảo 14 Sao và dữ liệu mock khỏi React UI.');
 } finally {
   globalThis.fetch = originalFetch;
 }

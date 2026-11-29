@@ -6,7 +6,7 @@ import {
   VpsMonitorService,
   evaluateVpsAlerts,
   parseProcMeminfo
-} from '../src/modules/admin/vps-monitor.service.js';
+} from '../backend/src/modules/admin/vps-monitor.service.js';
 
 let failed = 0;
 function check(name, fn) {

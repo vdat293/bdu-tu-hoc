@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { ApiController } from '../src/controllers/api.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { EnglishExerciseService } from '../src/modules/english/english-exercise.service.js';
-import { PermissionService } from '../src/services/permission.service.js';
+import { ApiController } from '../backend/src/controllers/api.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { EnglishExerciseService } from '../backend/src/modules/english/english-exercise.service.js';
+import { PermissionService } from '../backend/src/services/permission.service.js';
 
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
 const originalService = { ...EnglishExerciseService };

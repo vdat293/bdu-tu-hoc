@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { GuideService } from '../src/modules/learning/guide.service.js';
-import { parseLabResult } from '../src/modules/learning/lab-result.js';
-import { GuideController } from '../src/modules/learning/guide.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { ApiController } from '../src/controllers/api.controller.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { GuideService } from '../backend/src/modules/learning/guide.service.js';
+import { parseLabResult } from '../backend/src/modules/learning/lab-result.js';
+import { GuideController } from '../backend/src/modules/learning/guide.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { ApiController } from '../backend/src/controllers/api.controller.js';
 
 if (!isDatabaseConfigured()) {
   console.log('Skipping test-course-guides: DATABASE_URL not configured.');
@@ -377,7 +377,7 @@ try {
     assert.equal(typeof ApiController.getCourseGuide, 'function');
     assert.equal(typeof ApiController.getGuideProgress, 'function');
     assert.equal(typeof ApiController.saveGuideProgress, 'function');
-    const learningRoutes = fs.readFileSync('src/routes/learning.routes.js', 'utf8');
+    const learningRoutes = fs.readFileSync('backend/src/routes/learning.routes.js', 'utf8');
     assert.match(learningRoutes, /\/learning\/courses\/:courseCode\/guide/);
     assert.match(learningRoutes, /\/learning\/courses\/:courseCode\/guides\/:lessonId\/progress/);
     assert.match(learningRoutes, /ApiController\.getCourseGuide/);
@@ -638,7 +638,7 @@ try {
     // 4c. Barrel + route registration (static assertion).
     assert.equal(typeof ApiController.getLabResult, 'function');
     assert.equal(typeof ApiController.saveLabResult, 'function');
-    const learningRoutesLab = fs.readFileSync('src/routes/learning.routes.js', 'utf8');
+    const learningRoutesLab = fs.readFileSync('backend/src/routes/learning.routes.js', 'utf8');
     assert.match(learningRoutesLab, /\/learning\/courses\/:courseCode\/guides\/:lessonId\/lab-result/);
     assert.match(learningRoutesLab, /ApiController\.getLabResult/);
     assert.match(learningRoutesLab, /ApiController\.saveLabResult/);
@@ -761,7 +761,7 @@ try {
     }
 
     assert.equal(typeof ApiController.deleteGuideProgress, 'function');
-    const learningRoutesReset = fs.readFileSync('src/routes/learning.routes.js', 'utf8');
+    const learningRoutesReset = fs.readFileSync('backend/src/routes/learning.routes.js', 'utf8');
     assert.match(learningRoutesReset, /guides\/:lessonId\/reset/);
     assert.match(learningRoutesReset, /ApiController\.deleteGuideProgress/);
   } finally {

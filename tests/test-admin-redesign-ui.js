@@ -7,11 +7,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const adminHtml = fs.readFileSync(path.join(ROOT, 'client/admin.html'), 'utf8');
-const adminAppJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/AdminApp.jsx'), 'utf8');
-const adminCss = fs.readFileSync(path.join(ROOT, 'client/src/admin/styles/admin.css'), 'utf8');
-const iconsJsx = fs.readFileSync(path.join(ROOT, 'client/src/admin/components/Icons.jsx'), 'utf8');
-const formatJs = fs.readFileSync(path.join(ROOT, 'client/src/admin/utils/format.js'), 'utf8');
+const adminHtml = fs.readFileSync(path.join(ROOT, 'frontend/admin.html'), 'utf8');
+const adminAppJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/AdminApp.jsx'), 'utf8');
+const adminCss = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/styles/admin.css'), 'utf8');
+const iconsJsx = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/components/Icons.jsx'), 'utf8');
+const formatJs = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/utils/format.js'), 'utf8');
 
 const EMOJI_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/u;
 
@@ -28,7 +28,7 @@ function check(name, fn) {
 }
 
 check('theme mặc định là SÁNG (light-first) ở cả markup và React shell', () => {
-  assert.match(adminHtml, /<html[^>]*data-theme="light"/, 'client/admin.html phải đặt data-theme="light"');
+  assert.match(adminHtml, /<html[^>]*data-theme="light"/, 'frontend/admin.html phải đặt data-theme="light"');
   assert.match(adminAppJsx, /const DEFAULT_THEME = 'light'/, "AdminApp.jsx phải khai DEFAULT_THEME = 'light'");
   assert.match(adminAppJsx, /===\s*'dark'\s*\?\s*'light'\s*:\s*'dark'/, 'Công tắc theme phải chuyển qua lại dark <-> light');
 });
@@ -67,7 +67,7 @@ check('helper định dạng số và thời gian dùng chung đã có trong for
 
 check('hộp thoại và drawer đều khai báo role="dialog" và hỗ trợ đóng bằng Esc', () => {
   for (const file of ['AuthGateModal.jsx', 'LogDetailModal.jsx', 'PurgeModal.jsx', 'StudentJourneyDrawer.jsx']) {
-    const src = fs.readFileSync(path.join(ROOT, 'client/src/admin/components', file), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'frontend/src/admin/components', file), 'utf8');
     assert.match(src, /role="dialog"/, `${file} thiếu role="dialog"`);
     assert.match(src, /aria-modal="true"/, `${file} thiếu aria-modal="true"`);
     assert.match(src, /Escape/, `${file} thiếu xử lý phím Esc`);

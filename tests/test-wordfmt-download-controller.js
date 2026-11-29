@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { ApiController } from '../src/controllers/api.controller.js';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
+import { ApiController } from '../backend/src/controllers/api.controller.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
 
 const originalCanDownload = WordFmtService.canDownload;
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
-const tempRoot = path.resolve('temp');
+const originalCwd = process.cwd();
+const tempRoot = WordFmtService.tempDir;
 const safeName = 'formatted_123456789_abc123.docx';
 const safePath = path.join(tempRoot, safeName);
 let downloaded = null;
@@ -34,6 +36,7 @@ try {
   BduIdentityService.resolveVerifiedMssv = async () => 'OWNER001';
   WordFmtService.canDownload = (_file, owner) => owner === 'OWNER001';
 
+  process.chdir(os.tmpdir());
   const allowed = response();
   await ApiController.downloadFormattedDocx({
     headers: { authorization: 'Bearer owner-token' },
@@ -55,6 +58,7 @@ try {
 
   console.log('✅ WordFmt download requires verified owner auth and safe path containment.');
 } finally {
+  process.chdir(originalCwd);
   WordFmtService.canDownload = originalCanDownload;
   BduIdentityService.resolveVerifiedMssv = originalResolve;
   fs.rmSync(safePath, { force: true });

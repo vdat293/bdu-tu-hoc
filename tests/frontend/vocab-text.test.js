@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripTermHints } from '../../client/src/features/vocab/vocab-text.js';
+import { stripTermHints } from '../../frontend/src/features/vocab/vocab-text.js';
 
 describe('vocab-text stripTermHints', () => {
   it('bỏ gợi ý chứa nguyên cụm từ', () => {

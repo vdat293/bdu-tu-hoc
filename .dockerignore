@@ -1,5 +1,11 @@
 node_modules
+frontend/node_modules
+backend/node_modules
+shared/node_modules
+frontend/dist
+dist
 temp/*
+backend/temp/*
 .git
 .gitignore
 npm-debug.log
@@ -11,10 +17,14 @@ npm-debug.log
 .vps
 .vps.*
 .tmp_*
-dist
+.aioenglish
+.agents
+.superpowers
+docs
 # Dữ liệu runtime chỉ được mount vào container, không đưa vào image.
-# fb-profile do container tạo với quyền root nên còn làm hỏng bước build context.
-data
+data/*
+!data/practice-banks/
+!data/grammar-practice-extra/
 backups
 .playwright-mcp
 scratch

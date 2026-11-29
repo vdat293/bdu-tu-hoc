@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Spring } from '../../client/src/lib/bdu-vfx/spring.js';
-import { readVfxPalette, isReducedMotion } from '../../client/src/lib/bdu-vfx/palette.js';
+import { Spring } from '../../frontend/src/lib/bdu-vfx/spring.js';
+import { readVfxPalette, isReducedMotion } from '../../frontend/src/lib/bdu-vfx/palette.js';
 import {
   MAX_PARTICLES,
   addEffect,
@@ -8,13 +8,13 @@ import {
   isRunning,
   registerBackLayer,
   resetStageForTests
-} from '../../client/src/lib/bdu-vfx/stage.js';
+} from '../../frontend/src/lib/bdu-vfx/stage.js';
 import {
   spawnDoneSpark,
   spawnImpactBurst,
   spawnMicroTap,
   spawnPressCharge
-} from '../../client/src/lib/bdu-vfx/effects.js';
+} from '../../frontend/src/lib/bdu-vfx/effects.js';
 
 describe('bdu-vfx core engine', () => {
   afterEach(() => {

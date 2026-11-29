@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { BduServiceInternals } from '../src/services/bdu.service.js';
-import { IdentityPresentationInternals } from '../src/services/identity-presentation.service.js';
+import { BduServiceInternals } from '../backend/src/services/bdu.service.js';
+import { IdentityPresentationInternals } from '../backend/src/services/identity-presentation.service.js';
 
 const { findStudentImage, normalizeStudentImageValue } = BduServiceInternals;
 const { normalizeAvatarUrl } = IdentityPresentationInternals;

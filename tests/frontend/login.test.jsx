@@ -1,13 +1,13 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppProviders } from '../../client/src/app/providers.jsx';
-import LoginPage from '../../client/src/features/auth/LoginPage.jsx';
-import { goToReturnTo } from '../../client/src/features/auth/session.js';
+import { AppProviders } from '../../frontend/src/app/providers.jsx';
+import LoginPage from '../../frontend/src/features/auth/LoginPage.jsx';
+import { goToReturnTo } from '../../frontend/src/features/auth/session.js';
 
 const sessionMock = vi.hoisted(() => ({ actualGoToReturnTo: null }));
 
-vi.mock('../../client/src/features/auth/session.js', async (importOriginal) => {
+vi.mock('../../frontend/src/features/auth/session.js', async (importOriginal) => {
   const actual = await importOriginal();
   sessionMock.actualGoToReturnTo = actual.goToReturnTo;
   return { ...actual, goToReturnTo: vi.fn(actual.goToReturnTo) };

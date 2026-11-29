@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { PermissionService } from '../src/services/permission.service.js';
-import { TtcdsService } from '../src/services/ttcds.service.js';
-import { TtcdsStudentService } from '../src/services/ttcds-student.service.js';
-import { TtcdsController } from '../src/modules/ttcds/ttcds.controller.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { PermissionService } from '../backend/src/services/permission.service.js';
+import { TtcdsService } from '../backend/src/services/ttcds.service.js';
+import { TtcdsStudentService } from '../backend/src/services/ttcds-student.service.js';
+import { TtcdsController } from '../backend/src/modules/ttcds/ttcds.controller.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test: DATABASE_URL not configured.');

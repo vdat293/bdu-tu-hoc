@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { earnedGameTitles, GAME_TITLES } from '../src/config/game-titles.js';
+import { earnedGameTitles, GAME_TITLES } from '../backend/src/config/game-titles.js';
 
 // Ngưỡng: Vua trò chơi khi thắng > 100; Đối mềm khi đấu >= 100 và thắng < 50.
 assert.equal(earnedGameTitles(null).length, 0, 'không có stats thì không có danh hiệu');

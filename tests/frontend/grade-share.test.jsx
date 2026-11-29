@@ -5,28 +5,28 @@ import { MemoryRouter } from 'react-router-dom';
 import GradeShareCard, {
   buildGradeCardPayload,
   resolveGradeTier
-} from '../../client/src/components/grades/GradeShareCard.jsx';
-import GpaPage from '../../client/src/features/gpa/GpaPage.jsx';
-import ConfessionPage from '../../client/src/features/confession/ConfessionPage.jsx';
-import { getGrades } from '../../client/src/api/academics.js';
-import { createCommunityPost, getCommunityPosts } from '../../client/src/api/community.js';
+} from '../../frontend/src/components/grades/GradeShareCard.jsx';
+import GpaPage from '../../frontend/src/features/gpa/GpaPage.jsx';
+import ConfessionPage from '../../frontend/src/features/confession/ConfessionPage.jsx';
+import { getGrades } from '../../frontend/src/api/academics.js';
+import { createCommunityPost, getCommunityPosts } from '../../frontend/src/api/community.js';
 
 const notifyMock = vi.fn();
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '23012345', name: 'Sinh Viên Test' } }),
   useRealtimeRoom: () => {},
   useRealtimeStatus: () => 'ready',
   useToasts: () => ({ notify: notifyMock })
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getGrades: vi.fn(),
   getMyAcademicRanking: vi.fn(async () => ({})),
   getProfile: vi.fn(async () => ({}))
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getIdentityFrames: vi.fn(async () => ({ frames: [] })),
   getMyIdentityPresentation: vi.fn(async () => ({ avatar_source: 'initials', selected_titles: [], available_titles: [] })),
   updateMyEquippedFrame: vi.fn(),
@@ -35,7 +35,7 @@ vi.mock('../../client/src/api/identity.js', () => ({
   deleteMyAvatar: vi.fn(async () => ({}))
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   addCommunityPostComment: vi.fn(async () => ({})),
   createCommunityPost: vi.fn(async () => ({ id: 999 })),
   deleteCommunityPost: vi.fn(async () => ({})),

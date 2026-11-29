@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { MoodleClient, sanitizeMoodleUrl } from '../src/services/moodle.service.js';
+import { MoodleClient, sanitizeMoodleUrl } from '../backend/src/services/moodle.service.js';
 import {
   EnglishExerciseService,
   EnglishExerciseInternals,
   learnEnglishAnswersFromReview,
   matchEnglishOption,
   normalizeEnglishQuestion
-} from '../src/modules/english/english-exercise.service.js';
+} from '../backend/src/modules/english/english-exercise.service.js';
 
 const attemptHtml = `
   <form id="responseform" action="/mod/quiz/processattempt.php">

@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
-import { analyzeDocxStructure, formatStructuredDocx } from '../src/utils/docx-structure.js';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
-import { readCoverMetadata } from '../src/utils/docx-graduation-cover.js';
-import {captureProposalBlock} from '../src/utils/docx-proposal-preservation.js';
+import { analyzeDocxStructure, formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
+import { readCoverMetadata } from '../backend/src/utils/docx-graduation-cover.js';
+import {captureProposalBlock} from '../backend/src/utils/docx-proposal-preservation.js';
 
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'wordfmt-graduation-'));
 const W='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -18,7 +18,7 @@ const masthead=tbl('TRƯỜNG ĐẠI HỌC BÌNH DƯƠNG CỘNG HÒA XÃ HỘI C
 const proposalTable=`<w:tbl><w:tblPr><w:tblW w:w="8899" w:type="dxa"/><w:tblBorders><w:top w:val="double" w:sz="12"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4899"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr><w:p><w:pPr><w:ind w:left="357"/></w:pPr><w:r><w:rPr><w:sz w:val="23"/><w:i/></w:rPr><w:t>TÊN ĐỀ TÀI: A — B; Thời gian thực hiện: tháng 1 – tháng 2</w:t></w:r><w:hyperlink r:id="rLink"><w:r><w:t>Link đề cương</w:t></w:r></w:hyperlink></w:p></w:tc></w:tr></w:tbl>`;
 const proposal=masthead+p('ĐỀ CƯƠNG ĐỒ ÁN TỐT NGHIỆP')+p('Nội dung ngoài khung — cũng giữ lại.')+proposalTable+tbl('VIỆN TRƯỞNG (Ký tên và ghi rõ họ tên)');
 const rest=p('LỜI CẢM ƠN')+p('Nội dung cảm ơn.')+p('CHƯƠNG 1. NỘI DUNG')+p('1.1. Mục đầu')+p('Nội dung thân bài.')+p('CHƯƠNG 2. KẾT QUẢ');
-const profile=JSON.parse(fs.readFileSync(new URL('../profiles/do_an_tot_nghiep.json',import.meta.url)));
+const profile=JSON.parse(fs.readFileSync(new URL('../backend/profiles/do_an_tot_nghiep.json',import.meta.url)));
 const options={documentType:'do_an_tot_nghiep',profile,instructor:'GVHD',student:'Sinh viên',frontMatter:'cover,comments,thanks'};
 function fixture(name,body) {
   const z=new AdmZip();

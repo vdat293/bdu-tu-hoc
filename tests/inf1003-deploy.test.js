@@ -3,11 +3,11 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { closeDatabase, query } from '../src/db/database.js';
-import { canIssueKeyOverConnection, Inf1003DeployController } from '../src/modules/learning/inf1003-deploy.controller.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { canIssueKeyOverConnection, Inf1003DeployController } from '../backend/src/modules/learning/inf1003-deploy.controller.js';
 import {
   createDeploySecret, getDeployLesson, hashDeploySecret, issueDeployKey, loadScriptCatalog, redeemDeployKey
-} from '../src/modules/learning/inf1003-deploy.service.js';
+} from '../backend/src/modules/learning/inf1003-deploy.service.js';
 
 const catalog = [
   { id: 'thi-gk', label: 'Dựng web', file: 'deploy.sh' },
@@ -35,6 +35,13 @@ test('the catalog supports different script types and rejects paths and duplicat
     for (const invalid of [[{ ...catalog[0], file: '../deploy.sh' }], [catalog[0], catalog[0]]]) {
       await writeFile(manifest, JSON.stringify(invalid));
       await assert.rejects(loadScriptCatalog(directory), { status: 503 });
+    }
+    const webDirProbe = await mkdtemp(path.resolve(import.meta.dirname, '..', 'frontend', 'public', '.tmp-inf1003-'));
+    try {
+      await writeFile(path.join(webDirProbe, 'manifest.json'), JSON.stringify(catalog));
+      await assert.rejects(loadScriptCatalog(webDirProbe), { status: 503 });
+    } finally {
+      await rm(webDirProbe, { recursive: true, force: true });
     }
   } finally {
     await rm(directory, { recursive: true, force: true });

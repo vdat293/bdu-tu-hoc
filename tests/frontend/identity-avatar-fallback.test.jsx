@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { AvatarContent } from '../../client/src/components/identity/Identity.jsx';
+import { AvatarContent } from '../../frontend/src/components/identity/Identity.jsx';
 
 afterEach(cleanup);
 

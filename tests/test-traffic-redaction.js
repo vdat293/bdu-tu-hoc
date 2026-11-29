@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { TrafficServiceInternals } from '../src/services/traffic.service.js';
+import { TrafficServiceInternals } from '../backend/src/services/traffic.service.js';
 
 const {
   sanitizePathForLog,

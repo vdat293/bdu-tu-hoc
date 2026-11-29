@@ -1,0 +1,29 @@
+{
+  "name": "@bdu/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1139.0",
+    "@bdu/shared": "*",
+    "adm-zip": "^0.5.16",
+    "axios": "^1.7.9",
+    "cheerio": "1.0.0",
+    "chess.js": "^1.4.0",
+    "discord.js": "^14.27.0",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.7.1",
+    "lru-cache": "^11.5.3",
+    "multer": "^2.2.0",
+    "nodemailer": "^10.0.10",
+    "pg": "^8.23.0",
+    "playwright": "^1.63.0",
+    "sharp": "^0.34.5",
+    "tough-cookie": "^5.0.0",
+    "ws": "^8.21.3"
+  }
+}

@@ -6,9 +6,9 @@ import {
   sanitizeInteractionEvent,
   sanitizeMetadata,
   updatePresenceForTests
-} from '../src/modules/admin/interaction-telemetry.service.js';
-import { TrafficService } from '../src/services/traffic.service.js';
-import { isDatabaseConfigured } from '../src/db/database.js';
+} from '../backend/src/modules/admin/interaction-telemetry.service.js';
+import { TrafficService } from '../backend/src/services/traffic.service.js';
+import { isDatabaseConfigured } from '../backend/src/db/database.js';
 
 let failed = 0;
 function check(name, fn) {

@@ -1,5 +1,5 @@
 ﻿import assert from 'node:assert/strict';
-import { EnrollmentRunManager, EnrollmentRunService, createBduLimiter, serializeStoredRun } from '../src/modules/enrollment/enrollment-run.service.js';
+import { EnrollmentRunManager, EnrollmentRunService, createBduLimiter, serializeStoredRun } from '../backend/src/modules/enrollment/enrollment-run.service.js';
 
 let clock = 1_000_000;
 const now = () => clock;

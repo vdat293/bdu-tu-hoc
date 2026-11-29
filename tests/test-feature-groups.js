@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 
-import { FEATURE_GROUPS, LOCKABLE_FEATURE_IDS, OTHER_FEATURE, featureForPath } from '../src/config/feature-groups.js';
+import { FEATURE_GROUPS, LOCKABLE_FEATURE_IDS, OTHER_FEATURE, featureForPath } from '@bdu/shared/feature-groups';
 
 let failed = 0;
 

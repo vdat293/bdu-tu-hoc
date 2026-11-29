@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { SurveyServiceInternals } from '../src/modules/survey/survey.service.js';
+import { SurveyServiceInternals } from '../backend/src/modules/survey/survey.service.js';
 
 const groups = [
   {

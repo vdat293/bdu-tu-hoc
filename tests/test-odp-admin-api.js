@@ -13,10 +13,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { closeDatabase, query } from '../src/db/database.js';
-import { OdpSyncService } from '../src/services/odp-sync.service.js';
-import { AdminDashboardController } from '../src/modules/admin/admin-dashboard.controller.js';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { OdpSyncService } from '../backend/src/services/odp-sync.service.js';
+import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test: DATABASE_URL not configured.');
@@ -116,7 +116,7 @@ try {
   });
 
   await check('route odp-sync nằm SAU guard requireAdmin + /admin có khối Kho ODP', async () => {
-    const source = fs.readFileSync(path.join(root, 'src/routes/admin.routes.js'), 'utf8');
+    const source = fs.readFileSync(path.join(root, 'backend/src/routes/admin.routes.js'), 'utf8');
     const guardPos = source.indexOf("router.use('/admin/dashboard'");
     const getPos = source.indexOf("router.get('/admin/dashboard/odp-sync'");
     const postPos = source.indexOf("router.post('/admin/dashboard/odp-sync'");
@@ -124,8 +124,8 @@ try {
     assert.ok(getPos > guardPos, 'GET odp-sync phải nằm SAU guard requireAdmin');
     assert.ok(postPos > guardPos, 'POST odp-sync phải nằm SAU guard requireAdmin');
 
-    const html = fs.readFileSync(path.join(root, 'public/admin/index.html'), 'utf8');
-    const js = fs.readFileSync(path.join(root, 'public/admin/admin.js'), 'utf8');
+    const html = fs.readFileSync(path.join(root, 'frontend/public/admin/index.html'), 'utf8');
+    const js = fs.readFileSync(path.join(root, 'frontend/public/admin/admin.js'), 'utf8');
     for (const id of ['odp-sync-state', 'odp-sync-counts-body', 'btn-odp-sync-run']) {
       assert.ok(html.includes(id), `thiếu phần tử #${id} trong /admin`);
     }

@@ -31,8 +31,8 @@ const MOVED = {
 };
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.playwright-mcp', 'temp', 'coverage']);
-const SCAN_ROOTS = ['src', 'tests', 'scripts', 'client'];
-const SCAN_FILES = ['server.js'];
+const SCAN_ROOTS = ['backend/src', 'backend/scripts', 'tests', 'scripts', 'frontend'];
+const SCAN_FILES = ['backend/server.js'];
 
 function collectFiles(target, out) {
   if (!fs.existsSync(target)) return out;
@@ -52,10 +52,10 @@ function collectFiles(target, out) {
 const missingAtDest = [];
 const leftAtOldPath = [];
 for (const [name, domain] of Object.entries(MOVED)) {
-  const dest = path.join(ROOT, 'src', 'modules', domain, name);
+  const dest = path.join(ROOT, 'backend', 'src', 'modules', domain, name);
   if (!fs.existsSync(dest)) missingAtDest.push(path.relative(ROOT, dest));
-  if (fs.existsSync(path.join(ROOT, 'src', 'services', name))) {
-    leftAtOldPath.push(path.join('src', 'services', name));
+  if (fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', name))) {
+    leftAtOldPath.push(path.join('backend', 'src', 'services', name));
   }
 }
 assert.deepStrictEqual(missingAtDest, [], `Thiếu file ở đích mới:\n  ${missingAtDest.join('\n  ')}`);
@@ -78,8 +78,8 @@ for (const file of scanned) {
 }
 assert.deepStrictEqual(staleRefs, [], `Còn tham chiếu đường dẫn service cũ:\n  ${staleRefs.join('\n  ')}`);
 
-// (c) src/services/ không import ngược lên src/modules/.
-const servicesDir = path.join(ROOT, 'src', 'services');
+// (c) backend/src/services/ không import ngược lên backend/src/modules/.
+const servicesDir = path.join(ROOT, 'backend', 'src', 'services');
 const backImports = [];
 const backRe = /from\s+['"]\.\.\/modules\//;
 for (const file of collectFiles(servicesDir, [])) {

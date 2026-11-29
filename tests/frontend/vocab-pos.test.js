@@ -7,7 +7,7 @@ import {
   normalizePos,
   normalizePosList,
   resolvePos
-} from '../../src/utils/vocab-pos.js';
+} from '../../backend/src/utils/vocab-pos.js';
 
 describe('vocab-pos normalizePos', () => {
   it('chuẩn hóa nhãn tiếng Việt sang canonical', () => {

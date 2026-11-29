@@ -4,8 +4,8 @@ import {
   extractCoursesFromBduGrades,
   normalizeCourseCode,
   LearningServiceInternals
-} from '../src/services/learning.service.js';
-import { detectSupportedResourceSource } from '../src/services/community.service.js';
+} from '../backend/src/services/learning.service.js';
+import { detectSupportedResourceSource } from '../backend/src/services/community.service.js';
 
 console.log('🧪 Kiểm tra kho học tập map từ payload BDU...');
 
@@ -55,49 +55,17 @@ assert.equal(detectSupportedResourceSource('https://drive.google.com/file/d/demo
 assert.equal(detectSupportedResourceSource('https://github.com/example/course-notes'), 'github');
 assert.equal(detectSupportedResourceSource('https://example.com/document.pdf'), null);
 
-const migration = fs.readFileSync('migrations/004_course_learning_hub.sql', 'utf8');
+const migration = fs.readFileSync('database/migrations/004_course_learning_hub.sql', 'utf8');
 assert.equal(/INSERT\s+INTO\s+courses/i.test(migration), false, 'Migration không được seed môn học');
-const interactionMigration = fs.readFileSync('migrations/005_course_post_interactions.sql', 'utf8');
+const interactionMigration = fs.readFileSync('database/migrations/005_course_post_interactions.sql', 'utf8');
 assert.match(interactionMigration, /CREATE TABLE IF NOT EXISTS course_post_likes/);
 assert.match(interactionMigration, /CREATE TABLE IF NOT EXISTS course_post_comments/);
 assert.match(interactionMigration, /ON DELETE CASCADE/);
-const anonymousMigration = fs.readFileSync('migrations/007_anonymous_course_discussions.sql', 'utf8');
+const anonymousMigration = fs.readFileSync('database/migrations/007_anonymous_course_discussions.sql', 'utf8');
 assert.match(anonymousMigration, /is_anonymous/);
 assert.match(anonymousMigration, /CHECK \(NOT is_anonymous OR kind = 'request'\)/);
 
-const html = fs.readFileSync('public/index.html', 'utf8');
-assert.equal(html.includes('id="learning-courses-grid"'), true);
-assert.equal(html.includes('id="learning-post-form"'), true);
-assert.equal(html.includes('id="learning-composer-modal"'), true);
-assert.equal(html.includes('Kho Tài Liệu Theo Học Kỳ'), false);
-assert.equal(html.includes('<h2 class="section-title">Kho Tài Liệu</h2>'), true);
-assert.equal(html.includes('aria-modal="true"'), true);
-
-const appJs = fs.readFileSync('public/js/app.js', 'utf8');
-assert.match(appJs, /learning-semester-group/);
-assert.match(appJs, /tài liệu<\/span>/);
-assert.match(appJs, /bài viết<\/span>/);
-assert.match(appJs, /Xem môn học/);
-assert.match(appJs, /handleLearningComposerKeydown/);
-assert.match(appJs, /LUẬN BÀN/);
-assert.match(appJs, /const postForm = event\.currentTarget/);
-assert.doesNotMatch(appJs, /event\.currentTarget\.reset/);
-assert.match(appJs, /data-learning-like/);
-assert.match(appJs, /data-learning-comments-toggle/);
-assert.match(appJs, /data-learning-delete/);
-assert.match(appJs, /data-learning-reply/);
-assert.match(appJs, /learning-post-anonymous/);
-assert.match(appJs, /function getLearningAttachmentMeta/);
-assert.match(appJs, /function renderLearningSourceLogo/);
-assert.match(appJs, /learning-logo-youtube/);
-assert.match(appJs, /learning-logo-drive/);
-assert.match(appJs, /learning-logo-github/);
-assert.match(appJs, /Xem trên YouTube/);
-assert.match(appJs, /Mở Google Drive/);
-assert.match(appJs, /Mở trên GitHub/);
-assert.match(appJs, /Chỉ hỗ trợ link YouTube, Google Drive hoặc GitHub/);
-
-const learningService = fs.readFileSync('src/services/learning.service.js', 'utf8');
+const learningService = fs.readFileSync('backend/src/services/learning.service.js', 'utf8');
 assert.match(learningService, /AS semesters/);
 assert.match(learningService, /AS post_count/);
 assert.match(learningService, /toggleCoursePostLike/);
@@ -133,14 +101,8 @@ assert.doesNotMatch(
   'không còn truy vấn schema quiz-post cũ'
 );
 
-const client = fs.readFileSync('public/js/api.js', 'utf8');
-assert.match(client, /Authorization.*Bearer.*token/s);
-assert.match(client, /toggleCourseLearningPostLike/);
-assert.match(client, /addCourseLearningPostComment/);
-assert.match(client, /deleteCourseLearningPost/);
-
 // Route định nghĩa trong file domain learning (api.routes.js chỉ còn là assembler).
-const routes = fs.readFileSync('src/routes/learning.routes.js', 'utf8');
+const routes = fs.readFileSync('backend/src/routes/learning.routes.js', 'utf8');
 assert.match(routes, /posts\/:postId\/like/);
 assert.match(routes, /posts\/:postId\/comments/);
 assert.match(routes, /router\.delete\('\/learning\/courses\/:courseCode\/posts\/:postId'/);

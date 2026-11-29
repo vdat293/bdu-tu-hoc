@@ -20,8 +20,8 @@ import {
   bucketByFeature,
   featureForPath,
   TrafficInsightsService
-} from '../src/modules/admin/traffic-insights.service.js';
-import { isDatabaseConfigured } from '../src/db/database.js';
+} from '../backend/src/modules/admin/traffic-insights.service.js';
+import { isDatabaseConfigured } from '../backend/src/db/database.js';
 
 let failed = 0;
 

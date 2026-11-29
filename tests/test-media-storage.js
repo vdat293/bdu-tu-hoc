@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import { MediaStorageService, MediaStorageInternals } from '../src/services/media-storage.service.js';
-import { MediaUploadService } from '../src/services/media-upload.service.js';
+import { MediaStorageService, MediaStorageInternals } from '../backend/src/services/media-storage.service.js';
+import { MediaUploadService } from '../backend/src/services/media-upload.service.js';
 
 // 1. URL/key thuộc hệ thống (proxy nội bộ) và chặn URL ngoài.
 process.env.R2_MEDIA_PROXY_PATH = '/media/r2';

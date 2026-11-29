@@ -2,22 +2,22 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import GpaPage from '../../client/src/features/gpa/GpaPage.jsx';
-import { getGrades, getMyAcademicRanking } from '../../client/src/api/academics.js';
-import { uploadMyAvatar, deleteMyAvatar, getMyIdentityPresentation } from '../../client/src/api/identity.js';
+import GpaPage from '../../frontend/src/features/gpa/GpaPage.jsx';
+import { getGrades, getMyAcademicRanking } from '../../frontend/src/api/academics.js';
+import { uploadMyAvatar, deleteMyAvatar, getMyIdentityPresentation } from '../../frontend/src/api/identity.js';
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '23012345', name: 'Sinh Viên Test' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getGrades: vi.fn(),
   getMyAcademicRanking: vi.fn(async () => ({})),
   getProfile: vi.fn(async () => ({}))
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getMyIdentityPresentation: vi.fn(async () => ({ avatar_source: 'initials' })),
   uploadMyAvatar: vi.fn(async () => ({ source: 'override' })),
   deleteMyAvatar: vi.fn(async () => ({}))

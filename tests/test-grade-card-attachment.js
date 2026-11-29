@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   isGradeCardAttachment,
   sanitizeGradeCardAttachment
-} from '../src/services/community.service.js';
+} from '../backend/src/services/community.service.js';
 
 // 1. Nhận diện đúng loại grade_card
 assert.equal(isGradeCardAttachment({ type: 'grade_card' }), true);

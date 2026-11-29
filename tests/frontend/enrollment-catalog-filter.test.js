@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterCatalog } from '../../client/src/features/enrollment/catalog-filter.js';
+import { filterCatalog } from '../../frontend/src/features/enrollment/catalog-filter.js';
 
 const rows = [
   { maMon: 'AAA', lop: '27TH03', dsLop: ['27TH03'], dsKhoa: ['K.CNTT'], isCtdt: true, isChctdt: false, isRot: false },

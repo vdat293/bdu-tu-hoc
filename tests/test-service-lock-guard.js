@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { createServiceLockGuard } from '../src/utils/service-lock-guard.js';
-import { FEATURE_GROUPS, OTHER_FEATURE } from '../src/config/feature-groups.js';
+import { createServiceLockGuard } from '../backend/src/utils/service-lock-guard.js';
+import { FEATURE_GROUPS, OTHER_FEATURE } from '@bdu/shared/feature-groups';
 
 // Test đơn vị cho cửa chặn bảo trì theo NHÓM tính năng: không cần DB, không
 // import service thật. `getStatus` được truyền vào dưới dạng hàm giả để kiểm cả

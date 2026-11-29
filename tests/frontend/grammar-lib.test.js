@@ -10,7 +10,7 @@ import {
   parseArrangeWords,
   plainText,
   sanitizeHtml
-} from '../../client/src/features/grammar/grammar-lib.js';
+} from '../../frontend/src/features/grammar/grammar-lib.js';
 
 describe('grammar answer checking', () => {
   it('chấp nhận mọi đáp án ngăn cách bởi dấu |', () => {

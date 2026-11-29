@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GrammarService, gradeGrammarResponses, gradeResponseEntries } from '../src/modules/grammar/grammar.service.js';
+import { GrammarService, gradeGrammarResponses, gradeResponseEntries } from '../backend/src/modules/grammar/grammar.service.js';
 import {
   sanitizeGrammarHtml,
   resolveCorrectAnswer,
   optionLetterFor,
   optionsFromRow
-} from '../src/utils/grammar-data.js';
-import { canArrangeInto, isAnswerCorrect, parseArrangeWords } from '../src/utils/grammar-answers.js';
+} from '../backend/src/utils/grammar-data.js';
+import { canArrangeInto, isAnswerCorrect, parseArrangeWords } from '@bdu/shared/grammar-answers';
 
 console.log('🧪 Kiểm tra grammar service...');
 
@@ -42,7 +42,7 @@ assert.equal(optionLetterFor('missing', readingOptions), '');
 assert.deepEqual(optionsFromRow({ optionA: 'am', optionB: null, optionC: 'are', optionD: ' ' }), ['am', '', 'are', '']);
 
 // 4. Migration tồn tại, đủ bảng, không seed dữ liệu mẫu
-const migration = fs.readFileSync('migrations/043_grammar.sql', 'utf8');
+const migration = fs.readFileSync('database/migrations/043_grammar.sql', 'utf8');
 for (const table of ['grammar_groups', 'grammar_paths', 'grammar_lessons', 'grammar_rules', 'grammar_exercises', 'grammar_reading_exercises', 'grammar_reading_questions', 'grammar_progress']) {
   assert.match(migration, new RegExp(table), `Thiếu bảng ${table}`);
 }
@@ -146,14 +146,14 @@ assert.deepEqual(gradedEntries, [
 ]);
 
 // 9c. Migration 055 lưu câu trả lời bài chính để server chấm lại
-const migration055 = fs.readFileSync('migrations/055_grammar_progress_responses.sql', 'utf8');
+const migration055 = fs.readFileSync('database/migrations/055_grammar_progress_responses.sql', 'utf8');
 assert.match(migration055, /ALTER TABLE grammar_progress/);
 assert.match(migration055, /responses JSONB/);
 
 // 9d. Controller phải chuyển tiếp đủ field xuống service (từng bị nuốt mất
 // answered_before/correct_before nên resume bài cũ bị mất tiến độ).
-const { ApiController } = await import('../src/controllers/api.controller.js');
-const { BduIdentityService } = await import('../src/services/bdu-identity.service.js');
+const { ApiController } = await import('../backend/src/controllers/api.controller.js');
+const { BduIdentityService } = await import('../backend/src/services/bdu-identity.service.js');
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
 const originalSaveProgress = GrammarService.saveProgress;
 const originalSaveExtraProgress = GrammarService.saveExtraProgress;

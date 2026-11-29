@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
-import { analyzeDocxStructure, buildStructurePreview, formatStructuredDocx, computeHeaderLayout } from '../src/utils/docx-structure.js';
-import { computeBalancedCenteredWrap, getCurrentMonthYear } from '../src/utils/docx-graduation-cover.js';
+import { analyzeDocxStructure, buildStructurePreview, formatStructuredDocx, computeHeaderLayout } from '../backend/src/utils/docx-structure.js';
+import { computeBalancedCenteredWrap, getCurrentMonthYear } from '../backend/src/utils/docx-graduation-cover.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-2026-fixes-'));
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -33,8 +33,8 @@ function fixture(name, bodyXml) {
 }
 
 try {
-  const tieuLuanProfile = JSON.parse(fs.readFileSync(new URL('../profiles/tieu_luan.json', import.meta.url), 'utf8'));
-  const gradProfile = JSON.parse(fs.readFileSync(new URL('../profiles/do_an_tot_nghiep.json', import.meta.url), 'utf8'));
+  const tieuLuanProfile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/tieu_luan.json', import.meta.url), 'utf8'));
+  const gradProfile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/do_an_tot_nghiep.json', import.meta.url), 'utf8'));
   const { month: expectedCurMonth, year: expectedCurYear } = getCurrentMonthYear();
 
   // ---------------------------------------------------------------------------

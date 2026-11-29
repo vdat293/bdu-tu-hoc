@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ConfessionPage from '../../client/src/features/confession/ConfessionPage.jsx';
+import ConfessionPage from '../../frontend/src/features/confession/ConfessionPage.jsx';
 
 const post = {
   id: 10,
@@ -39,14 +39,14 @@ const commentFixtures = [
 const addCommunityPostComment = vi.fn(() => Promise.resolve({}));
 const updateCommunityPost = vi.fn(() => Promise.resolve({}));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên kiểm thử', mssv: 'TEST0001', idsv: '1' } }),
   useRealtimeRoom: () => {},
   useRealtimeStatus: () => 'ready',
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   addCommunityPostComment: (...args) => addCommunityPostComment(...args),
   createCommunityPost: vi.fn(),
   deleteCommunityPost: vi.fn(),
@@ -57,14 +57,14 @@ vi.mock('../../client/src/api/community.js', () => ({
   uploadCommunityMedia: vi.fn()
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getIdentityFrames: vi.fn(() => Promise.resolve({ frames: [] })),
   getMyIdentityPresentation: vi.fn(() => Promise.resolve({ name: 'Sinh viên kiểm thử', selected_titles: [], available_titles: [], frame_access: {} })),
   updateMyEquippedFrame: vi.fn(),
   updateMyIdentityPresentation: vi.fn()
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getMyAcademicRanking: vi.fn(() => Promise.resolve({})),
   getProfile: vi.fn(() => Promise.resolve({}))
 }));
@@ -204,7 +204,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('giữ khung Sukuna trên avatar bài viết (class legacy + artwork)', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     getCommunityPosts.mockResolvedValueOnce({
       posts: [{ ...post, author: { ...post.author, equipped_frame_id: 'anime-sukuna' } }]
     });
@@ -223,7 +223,7 @@ describe('Confession kiểu Facebook', () => {
 
   it('CSS avatar không đè kích thước artwork khung (Sukuna)', () => {
     const css = fs.readFileSync(
-      path.join(path.dirname(fileURLToPath(import.meta.url)), '../../client/src/styles/app.css'),
+      path.join(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/src/styles/app.css'),
       'utf8'
     );
     // Rule có id sẽ thắng `.has-frame-anime-sukuna .anime-frame-art { width: 170% }`,
@@ -235,7 +235,7 @@ describe('Confession kiểu Facebook', () => {
 
   it('giới hạn chiều cao popup chi tiết bài viết để thread dài không phình khỏi màn hình', () => {
     const css = fs.readFileSync(
-      path.join(path.dirname(fileURLToPath(import.meta.url)), '../../client/src/styles/app.css'),
+      path.join(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/src/styles/app.css'),
       'utf8'
     );
     // `ViewportModal` đặt id ở backdrop nên selector phải bám dialog con; nếu viết
@@ -287,7 +287,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('menu "..." chỉ hiện với bài của mình và đóng khi bấm ra ngoài', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     getCommunityPosts.mockResolvedValueOnce({ posts: [{ ...post, is_mine: true }] });
 
     renderPage();
@@ -304,7 +304,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('cú click lan từ vùng menu "..." ra document không tự đóng menu vừa mở', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     getCommunityPosts.mockResolvedValueOnce({ posts: [{ ...post, is_mine: true }] });
 
     renderPage();
@@ -327,7 +327,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('quản trị viên thấy menu sửa/xoá trên bài của người khác', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     getCommunityPosts.mockResolvedValueOnce({ posts: [{ ...post, can_edit: true, can_delete: true }] });
 
     renderPage();
@@ -339,7 +339,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('lưu chỉnh sửa bài viết của người khác và đóng hộp thoại', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     getCommunityPosts.mockResolvedValueOnce({ posts: [{ ...post, can_edit: true, can_delete: true }] });
 
     renderPage();
@@ -364,7 +364,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('hiển thị nhãn "Đã chỉnh sửa" khi bài viết có edited_at', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     getCommunityPosts.mockResolvedValueOnce({ posts: [{ ...post, edited_at: new Date().toISOString() }] });
 
     renderPage();
@@ -373,7 +373,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('mặc định tab Web lọc ẩn bài Facebook và hiện badge Web/Facebook ở tab Tất cả', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     const webPost = { ...post, id: 11, source: 'portal', content: 'bài web nội bộ', attachments: [] };
     getCommunityPosts.mockResolvedValueOnce({ posts: [webPost, post] });
 
@@ -386,7 +386,7 @@ describe('Confession kiểu Facebook', () => {
   });
 
   it('tab Web mặc định (không param source) chỉ hiện bài web', async () => {
-    const { getCommunityPosts } = await import('../../client/src/api/community.js');
+    const { getCommunityPosts } = await import('../../frontend/src/api/community.js');
     const webPost = { ...post, id: 12, source: 'portal', content: 'chỉ bài web mới thấy', attachments: [] };
     getCommunityPosts.mockResolvedValueOnce({ posts: [webPost, post] });
 

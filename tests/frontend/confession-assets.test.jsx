@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { confessionFrameAssetUrls } from '../../client/src/features/confession/confession-assets.js';
-import { useConfessionAssetsReady } from '../../client/src/features/confession/useConfessionAssets.js';
+import { confessionFrameAssetUrls } from '../../frontend/src/features/confession/confession-assets.js';
+import { useConfessionAssetsReady } from '../../frontend/src/features/confession/useConfessionAssets.js';
 
 afterEach(() => {
   cleanup();

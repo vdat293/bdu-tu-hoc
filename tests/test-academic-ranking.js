@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { AcademicRankingInternals } from '../src/services/academic-ranking.service.js';
-import { BduIdentityInternals } from '../src/services/bdu-identity.service.js';
-import { millisecondsUntilNextRun } from '../src/services/ranking-scheduler.service.js';
+import { AcademicRankingInternals } from '../backend/src/services/academic-ranking.service.js';
+import { BduIdentityInternals } from '../backend/src/services/bdu-identity.service.js';
+import { millisecondsUntilNextRun } from '../backend/src/services/ranking-scheduler.service.js';
 
 const students = [
   { mssv: '23000001', khoa_hoc: 26, ma_lop: '26TH01', ma_khoa: 'TH', ma_vien: 'TH-DT', gpa_tich_luy_he_4: 3.5, tin_chi_dat_tich_luy: 60 },

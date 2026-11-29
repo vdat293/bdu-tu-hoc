@@ -18,16 +18,16 @@ const mocks = vi.hoisted(() => ({
   reviewClanJoinRequest: vi.fn()
 }));
 
-vi.mock('../../client/src/api/community.js', () => mocks);
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/api/community.js', () => mocks);
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { name: 'Sinh viên hiện tại', mssv: '24050001' } }),
   useToasts: () => ({ notify: vi.fn() }),
   useRealtimeRoom: () => {}
 }));
 
-import ClubDirectoryPage from '../../client/src/features/clubs/pages/ClubDirectoryPage.jsx';
-import ClubDetailPage from '../../client/src/features/clubs/pages/ClubDetailPage.jsx';
-import { resolveRoleLabel } from '../../client/src/features/clubs/lib/roles.js';
+import ClubDirectoryPage from '../../frontend/src/features/clubs/pages/ClubDirectoryPage.jsx';
+import ClubDetailPage from '../../frontend/src/features/clubs/pages/ClubDetailPage.jsx';
+import { resolveRoleLabel } from '../../frontend/src/features/clubs/lib/roles.js';
 
 function makeClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });

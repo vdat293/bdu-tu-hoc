@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { EntertainmentGameInternals } from '../src/services/entertainment-game.service.js';
+import { EntertainmentGameInternals } from '../backend/src/services/entertainment-game.service.js';
 
 const { initialState, applyMove } = EntertainmentGameInternals;
 
@@ -156,7 +156,7 @@ const {
   viewerStateFor,
   viewerLegalMovesFor,
   EntertainmentGameService
-} = await import('../src/services/entertainment-game.service.js');
+} = await import('../backend/src/services/entertainment-game.service.js');
 
 // Game công khai (caro/chess/...) không che state với bất kỳ ghế nào.
 const publicState = initialState('caro');
@@ -184,7 +184,7 @@ for (const id of ['battleship', 'tic_tac_toe', 'connect4', 'caro', 'chess', 'che
 assert.ok(!publicIds.includes('xiangqi') && !publicIds.includes('go'), 'game ẩn không xuất hiện trên UI');
 
 // Battleship: lịch sử/broadcast không bao giờ mang toạ độ đội tàu (audit CRITICAL).
-const battleship = await import('../src/services/games/battleship.js');
+const battleship = await import('../backend/src/services/games/battleship.js');
 assert.deepEqual(battleship.redactMove({ place: true, ships: [{ row: 1, column: 2, horizontal: true }] }), { place: true });
 assert.deepEqual(battleship.redactMove({ auto: true }), { place: true });
 assert.deepEqual(battleship.redactMove({ row: 4, column: 5 }), { row: 4, column: 5 });

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import sharp from 'sharp';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { AvatarOverrideInternals, AvatarOverrideService } from '../src/modules/media/avatar-override.service.js';
-import { MediaStorageService } from '../src/services/media-storage.service.js';
-import { requireVerifiedMssv } from '../src/routes/_shared/http-deps.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { AvatarOverrideInternals, AvatarOverrideService } from '../backend/src/modules/media/avatar-override.service.js';
+import { MediaStorageService } from '../backend/src/services/media-storage.service.js';
+import { requireVerifiedMssv } from '../backend/src/routes/_shared/http-deps.js';
 
 const source = await sharp({
   create: { width: 800, height: 400, channels: 3, background: '#2563eb' }
@@ -29,12 +29,12 @@ await assert.rejects(
   /không phải ảnh hợp lệ/
 );
 
-const migration = fs.readFileSync('migrations/017_student_avatar_overrides.sql', 'utf8');
+const migration = fs.readFileSync('database/migrations/017_student_avatar_overrides.sql', 'utf8');
 // Route định nghĩa trong file domain identity (api.routes.js chỉ còn là assembler).
-const routes = fs.readFileSync('src/routes/identity.routes.js', 'utf8');
-const identity = fs.readFileSync('src/services/identity-presentation.service.js', 'utf8');
-const avatarService = fs.readFileSync('src/modules/media/avatar-override.service.js', 'utf8');
-const adminHtml = fs.readFileSync('public/admin-tool.html', 'utf8');
+const routes = fs.readFileSync('backend/src/routes/identity.routes.js', 'utf8');
+const identity = fs.readFileSync('backend/src/services/identity-presentation.service.js', 'utf8');
+const avatarService = fs.readFileSync('backend/src/modules/media/avatar-override.service.js', 'utf8');
+const adminHtml = fs.readFileSync('frontend/public/admin-tool.html', 'utf8');
 
 assert.match(migration, /student_avatar_overrides/);
 assert.match(routes, /router\.post\('\/me\/avatar'/);

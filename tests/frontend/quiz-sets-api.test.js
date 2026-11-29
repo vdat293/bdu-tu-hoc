@@ -7,7 +7,7 @@ import {
   startQuizPart,
   answerQuizReview,
   saveQuizPartProgress
-} from '../../client/src/api/community.js';
+} from '../../frontend/src/api/community.js';
 
 afterEach(() => vi.unstubAllGlobals());
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import '../src/config/load-env.js';
+import '../backend/src/config/load-env.js';
 import sharp from 'sharp';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { CommunityService } from '../src/services/community.service.js';
-import { MediaStorageService } from '../src/services/media-storage.service.js';
-import { MediaUploadService } from '../src/services/media-upload.service.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { CommunityService } from '../backend/src/services/community.service.js';
+import { MediaStorageService } from '../backend/src/services/media-storage.service.js';
+import { MediaUploadService } from '../backend/src/services/media-upload.service.js';
 
 // Kiểm thử tích hợp thật: PostgreSQL + Cloudflare R2.
 // Tự bỏ qua khi thiếu cấu hình để không chặn môi trường dev/CI.
@@ -96,7 +96,7 @@ try {
   uploadedKeys.splice(uploadedKeys.indexOf(gif.key), 1);
 
   // 6. Avatar tự upload: ảnh cũ bị xoá khi thay, ảnh mới bị xoá khi gỡ.
-  const { AvatarOverrideService } = await import('../src/modules/media/avatar-override.service.js');
+  const { AvatarOverrideService } = await import('../backend/src/modules/media/avatar-override.service.js');
   const avatarMssv = 'TESTAVATAR01';
   const firstAvatar = await AvatarOverrideService.upload({
     mssv: avatarMssv,

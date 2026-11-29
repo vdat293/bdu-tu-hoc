@@ -15,14 +15,14 @@ import {
   PAGE_FLIP_HOLD,
   readingArmAmount,
   transitionPlan
-} from '../../client/src/features/auth/studentScene/studentClip.js';
+} from '../../frontend/src/features/auth/studentScene/studentClip.js';
 import {
   SCENE_ACTIONS,
   createSceneState,
   describeSceneState,
   reduceSceneState,
   sceneActionLabel
-} from '../../client/src/features/auth/studentScene/studentState.js';
+} from '../../frontend/src/features/auth/studentScene/studentState.js';
 
 describe('máy trạng thái cảnh 3D', () => {
   afterEach(() => vi.restoreAllMocks());

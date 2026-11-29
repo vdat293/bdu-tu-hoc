@@ -4,13 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
-import { analyzeDocxStructure, formatStructuredDocx } from '../src/utils/docx-structure.js';
-import { convertTabbedTableBlocks } from '../src/utils/docx-layout.js';
-import { extractWordprocessingText, normalizeBodyText } from '../src/utils/docx-postprocessor.js';
+import { analyzeDocxStructure, formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
+import { convertTabbedTableBlocks } from '../backend/src/utils/docx-layout.js';
+import { extractWordprocessingText, normalizeBodyText } from '../backend/src/utils/docx-postprocessor.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-tabular-paste-test-'));
-const profile = JSON.parse(fs.readFileSync(new URL('../profiles/tieu_luan.json', import.meta.url), 'utf8'));
+const profile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/tieu_luan.json', import.meta.url), 'utf8'));
 
 const run = (text, bold = true) => `<w:r>${bold ? '<w:rPr><w:b/><w:bCs/></w:rPr>' : ''}<w:t>${text}</w:t></w:r>`;
 const paragraph = (text, bold = true) => `<w:p><w:pPr/>${run(text, bold)}</w:p>`;

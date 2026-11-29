@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { runMigrations, schemaFingerprintFromRows } from '../scripts/migration-ledger.mjs';
+import { runMigrations, schemaFingerprintFromRows } from '../backend/scripts/migration-ledger.mjs';
 
 const emptySchemaFingerprint = schemaFingerprintFromRows([], []);
 

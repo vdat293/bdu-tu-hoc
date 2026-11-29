@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import ticTacToe from '../../../public/games/js/games/tic-tac-toe.js';
+import ticTacToe from '../../../frontend/public/games/js/games/tic-tac-toe.js';
 
 function emptyState(overrides = {}) {
   return { board: Array(9).fill(null), current_seat: 1, winner_seat: null, result: null, ...overrides };

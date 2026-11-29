@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { encryptPassword, decryptPassword, isCredentialKeyConfigured } from '../src/modules/enrollment/enrollment-credential.service.js';
+import { encryptPassword, decryptPassword, isCredentialKeyConfigured } from '../backend/src/modules/enrollment/enrollment-credential.service.js';
 
 console.log('enrollment-credential');
 

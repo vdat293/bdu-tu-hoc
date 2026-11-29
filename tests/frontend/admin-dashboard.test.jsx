@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import AdminApp from '../../client/src/admin/AdminApp.jsx';
+import AdminApp from '../../frontend/src/admin/AdminApp.jsx';
 
 function okJson(data) {
   return new Response(JSON.stringify({ result: true, data }), {

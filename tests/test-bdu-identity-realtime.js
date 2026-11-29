@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { BduIdentityInternals, BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { BduService } from '../src/services/bdu.service.js';
+import { BduIdentityInternals, BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { BduService } from '../backend/src/services/bdu.service.js';
 
 const originalFetch = globalThis.fetch;
 const originalGetProfile = BduService.getProfile;

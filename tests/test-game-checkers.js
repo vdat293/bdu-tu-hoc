@@ -1,7 +1,7 @@
 // Test engine Cờ đam (checkers) — node assert thuần, không DB, không mạng.
 // Chạy: node tests/test-game-checkers.js
 import assert from 'node:assert/strict';
-import { initialState, applyMove, legalMoves, stateForViewer, meta } from '../src/services/games/checkers.js';
+import { initialState, applyMove, legalMoves, stateForViewer, meta } from '../backend/src/services/games/checkers.js';
 
 const isDark = (row, column) => (row + column) % 2 === 1;
 const mv = (fromRow, fromColumn, toRow, toColumn) => ({

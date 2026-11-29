@@ -16,17 +16,17 @@ const mocks = vi.hoisted(() => ({
   reviewVocabWord: vi.fn()
 }));
 
-vi.mock('../../client/src/api/vocab.js', () => mocks);
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/api/vocab.js', () => mocks);
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '24050001' } }),
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-import VocabThemesPage from '../../client/src/features/vocab/VocabThemesPage.jsx';
-import VocabThemePage from '../../client/src/features/vocab/VocabThemePage.jsx';
-import VocabSetPage from '../../client/src/features/vocab/VocabSetPage.jsx';
-import VocabGamePage from '../../client/src/features/vocab/VocabGamePage.jsx';
-import VocabReviewPage from '../../client/src/features/vocab/VocabReviewPage.jsx';
+import VocabThemesPage from '../../frontend/src/features/vocab/VocabThemesPage.jsx';
+import VocabThemePage from '../../frontend/src/features/vocab/VocabThemePage.jsx';
+import VocabSetPage from '../../frontend/src/features/vocab/VocabSetPage.jsx';
+import VocabGamePage from '../../frontend/src/features/vocab/VocabGamePage.jsx';
+import VocabReviewPage from '../../frontend/src/features/vocab/VocabReviewPage.jsx';
 
 const SET_ID = 'aaaaaaaa-1111-4111-8111-111111111111';
 

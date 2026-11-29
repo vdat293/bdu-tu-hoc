@@ -1,7 +1,7 @@
 // Test engine Connect 4 (server-authoritative). Chạy: node tests/test-game-connect4.js
 // Không cần DB: engine là hàm thuần, chỉ import từ src/services/games/.
 import assert from 'node:assert/strict';
-import { meta, initialState, applyMove, legalMoves, stateForViewer } from '../src/services/games/connect4.js';
+import { meta, initialState, applyMove, legalMoves, stateForViewer } from '../backend/src/services/games/connect4.js';
 
 const ROWS = 6;
 const COLUMNS = 7;

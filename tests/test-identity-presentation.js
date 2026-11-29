@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { IdentityPresentationInternals } from '../src/services/identity-presentation.service.js';
+import { IdentityPresentationInternals } from '../backend/src/services/identity-presentation.service.js';
 
 const catalog = IdentityPresentationInternals.buildTitleCatalog({
   cumulative_classification: 'Xuất sắc',
@@ -44,7 +44,7 @@ assert.equal(
 assert.equal(IdentityPresentationInternals.normalizeAvatarUrl('javascript:alert(1)'), null);
 assert.equal(IdentityPresentationInternals.normalizeAvatarUrl('data:image/png;base64,AAAA'), null);
 
-const migration = fs.readFileSync('migrations/006_student_identity_presentation.sql', 'utf8');
+const migration = fs.readFileSync('database/migrations/006_student_identity_presentation.sql', 'utf8');
 assert.match(migration, /avatar_url/);
 assert.match(migration, /displayed_title_ids/);
 

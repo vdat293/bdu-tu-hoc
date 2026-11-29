@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { CommunityRealtime, reconnectDelay } from '../../client/src/services/community-realtime.js';
+import { CommunityRealtime, reconnectDelay } from '../../frontend/src/services/community-realtime.js';
 import {
   invalidateRealtimeQueriesAfterReady,
   isRealtimeRecoveryQuery,
   shouldRefetchAfterRealtimeRecovery,
   syncRealtimeCache
-} from '../../client/src/app/providers.jsx';
+} from '../../frontend/src/app/providers.jsx';
 
 class MockWebSocket {
   static CONNECTING = 0;

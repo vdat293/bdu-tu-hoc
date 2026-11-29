@@ -2,15 +2,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 // Route định nghĩa trong file domain community (api.routes.js chỉ còn là assembler).
-const routes = fs.readFileSync(new URL('../src/routes/community.routes.js', import.meta.url), 'utf8');
+const routes = fs.readFileSync(new URL('../backend/src/routes/community.routes.js', import.meta.url), 'utf8');
 // Controller community đã tách sang module riêng (src/modules/community/).
-const controller = fs.readFileSync(new URL('../src/modules/community/community.controller.js', import.meta.url), 'utf8');
-const communityService = fs.readFileSync(new URL('../src/services/community.service.js', import.meta.url), 'utf8');
-const permissionService = fs.readFileSync(new URL('../src/services/permission.service.js', import.meta.url), 'utf8');
-const realtime = fs.readFileSync(new URL('../src/services/community-realtime.service.js', import.meta.url), 'utf8');
-const migration = fs.readFileSync(new URL('../migrations/030_community_post_editing.sql', import.meta.url), 'utf8');
-const clientApi = fs.readFileSync(new URL('../client/src/api/community.js', import.meta.url), 'utf8');
-const confessionPage = fs.readFileSync(new URL('../client/src/features/confession/ConfessionPage.jsx', import.meta.url), 'utf8');
+const controller = fs.readFileSync(new URL('../backend/src/modules/community/community.controller.js', import.meta.url), 'utf8');
+const communityService = fs.readFileSync(new URL('../backend/src/services/community.service.js', import.meta.url), 'utf8');
+const permissionService = fs.readFileSync(new URL('../backend/src/services/permission.service.js', import.meta.url), 'utf8');
+const realtime = fs.readFileSync(new URL('../backend/src/services/community-realtime.service.js', import.meta.url), 'utf8');
+const migration = fs.readFileSync(new URL('../database/migrations/030_community_post_editing.sql', import.meta.url), 'utf8');
+const clientApi = fs.readFileSync(new URL('../frontend/src/api/community.js', import.meta.url), 'utf8');
+const confessionPage = fs.readFileSync(new URL('../frontend/src/features/confession/ConfessionPage.jsx', import.meta.url), 'utf8');
 
 // Route + controller: PATCH /community/posts/:id
 assert.match(routes, /router\.patch\('\/community\/posts\/:id', ApiController\.updateCommunityPost\)/);

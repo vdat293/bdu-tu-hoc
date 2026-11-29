@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
-import { formatStructuredDocx } from '../src/utils/docx-structure.js';
+import { formatStructuredDocx } from '../backend/src/utils/docx-structure.js';
 
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'wordfmt-coursework-cover-test-'));
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -26,8 +26,8 @@ function fixture(name, body) {
 }
 
 try {
-  const tieuLuanProfile = JSON.parse(fs.readFileSync(new URL('../profiles/tieu_luan.json', import.meta.url), 'utf8'));
-  const gradProfile = JSON.parse(fs.readFileSync(new URL('../profiles/do_an_tot_nghiep.json', import.meta.url), 'utf8'));
+  const tieuLuanProfile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/tieu_luan.json', import.meta.url), 'utf8'));
+  const gradProfile = JSON.parse(fs.readFileSync(new URL('../backend/profiles/do_an_tot_nghiep.json', import.meta.url), 'utf8'));
 
   const bodyContent = p('CHƯƠNG 1: Tổng quan') + p('Nội dung chương 1.');
   const srcTieuLuan = fixture('source-tieu-luan', bodyContent);

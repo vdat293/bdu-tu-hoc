@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AdminDashboardController } from '../src/modules/admin/admin-dashboard.controller.js';
-import { TrafficInsightsService } from '../src/modules/admin/traffic-insights.service.js';
+import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
+import { TrafficInsightsService } from '../backend/src/modules/admin/traffic-insights.service.js';
 
 // Test cho 5 endpoint admin /api/admin/dashboard/insights/* (Task 4).
 // Không cần DB: monkey-patch TrafficInsightsService rồi gọi thẳng handler với
@@ -114,7 +114,7 @@ try {
     // Vì sao đọc file thay vì gọi router thật: route admin đăng ký qua hàm
     // registerAdminRoutes(router) nhận router dùng chung nên đếm chuỗi khai báo
     // là cách nhẹ nhất mà vẫn bắt được thiếu route.
-    const source = fs.readFileSync(path.join(root, 'src/routes/admin.routes.js'), 'utf8');
+    const source = fs.readFileSync(path.join(root, 'backend/src/routes/admin.routes.js'), 'utf8');
     for (const routePath of [
       '/admin/dashboard/insights/features',
       '/admin/dashboard/insights/hours',

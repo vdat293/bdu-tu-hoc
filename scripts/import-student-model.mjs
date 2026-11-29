@@ -29,7 +29,7 @@ const KEEP_ANIMATIONS = new Set([
   'Sit_Chair_Idle',
   'Sit_Chair_StandUp'
 ]);
-const OUT_DIR = path.join(root, 'public', 'assets', 'models');
+const OUT_DIR = path.join(root, 'frontend', 'public', 'assets', 'models');
 const OUT_MODEL = path.join(OUT_DIR, 'bdu-student.glb');
 const CACHE_DIR = path.join(os.tmpdir(), 'bdu-kaykit-cache');
 

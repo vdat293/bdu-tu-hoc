@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { VocabService } from '../src/modules/vocab/vocab.service.js';
+import { VocabService } from '../backend/src/modules/vocab/vocab.service.js';
 
 console.log('🧪 Kiểm tra vocab service...');
 
@@ -16,7 +16,7 @@ await assert.rejects(() => VocabService.saveProgress('', 'w1', 'known'), /đúng
 assert.equal(Math.max(1, Math.min(200, Number('9999') || 100)), 200);
 
 // 3. Migration tồn tại, có đủ 4 bảng, không seed từ mẫu
-const migration = fs.readFileSync('migrations/038_vocab.sql', 'utf8');
+const migration = fs.readFileSync('database/migrations/038_vocab.sql', 'utf8');
 for (const t of ['vocab_themes', 'vocab_sets', 'vocab_words', 'vocab_progress']) {
   assert.match(migration, new RegExp(t), `Thiếu bảng ${t}`);
 }
@@ -32,7 +32,7 @@ for (const s of ['b1-4-0-5-0', 'c1', 'b2-5-5-6-5', 'a1-0-3-0', 'sach-destination
 }
 
 // 5. Migration 042: cột ngày thuộc + lịch ôn tập Leitner + index
-const reviewMigration = fs.readFileSync('migrations/042_vocab_review.sql', 'utf8');
+const reviewMigration = fs.readFileSync('database/migrations/042_vocab_review.sql', 'utf8');
 for (const col of ['known_at', 'last_reviewed_at', 'review_stage', 'next_review_at']) {
   assert.match(reviewMigration, new RegExp(col), `Thiếu cột ${col}`);
 }

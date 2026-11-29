@@ -2,7 +2,7 @@
 // chặn click khi interactive=false, chọn quân -> đích và gửi onMove({ from, die })
 // đúng dạng engine yêu cầu (từ điểm, từ bar, bear-off qua khay).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import backgammon from '../../../public/games/js/games/backgammon.js';
+import backgammon from '../../../frontend/public/games/js/games/backgammon.js';
 
 function emptyState(overrides = {}) {
   return {

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getPracticeBankSummary: vi.fn(),
@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn()
 }));
 
-vi.mock('../../client/src/api/practice-bank.js', () => ({
+vi.mock('../../frontend/src/api/practice-bank.js', () => ({
   getPracticeBankSummary: mocks.getPracticeBankSummary,
   getPracticeBankQuestions: mocks.getPracticeBankQuestions,
   answerPracticeQuestion: mocks.answerPracticeQuestion,
@@ -24,17 +24,17 @@ vi.mock('../../client/src/api/practice-bank.js', () => ({
   resetPracticeProgress: mocks.resetPracticeProgress
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', user: { mssv: '24050001', name: 'Sinh viên kiểm thử' } }),
   useToasts: () => ({ notify: mocks.notify })
 }));
 
-vi.mock('../../client/src/components/feedback/ConfirmDialog.jsx', () => ({
+vi.mock('../../frontend/src/components/feedback/ConfirmDialog.jsx', () => ({
   useConfirm: () => [null, async () => true]
 }));
 
-import PracticeBankEntryCard from '../../client/src/features/learning/practice-bank/PracticeBankEntryCard.jsx';
-import PracticeBankPage from '../../client/src/features/learning/practice-bank/PracticeBankPage.jsx';
+import PracticeBankEntryCard from '../../frontend/src/features/learning/practice-bank/PracticeBankEntryCard.jsx';
+import PracticeBankPage, { buildPracticeDisclaimerKey } from '../../frontend/src/features/learning/practice-bank/PracticeBankPage.jsx';
 
 function makeSummary(overrides = {}) {
   return {
@@ -82,8 +82,13 @@ function LocationProbe() {
   return <div data-testid="location">{`${location.pathname}${location.search}`}</div>;
 }
 
+beforeEach(() => {
+  window.localStorage.clear();
+});
+
 afterEach(() => {
   cleanup();
+  window.localStorage.clear();
   vi.clearAllMocks();
 });
 
@@ -124,7 +129,65 @@ describe('PracticeBankEntryCard (Claymorphism entry on CourseLearningPage)', () 
   });
 });
 
+describe('PracticeBankPage first-time reference disclaimer dialog', () => {
+  it('shows reference disclaimer on first visit, persists confirmation, and skips on subsequent visits', async () => {
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+
+    const first = renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Bài ôn sau đây chỉ mang tính chất tham khảo không phải là đề ôn chính thức');
+
+    fireEvent.click(screen.getByRole('button', { name: /Đã hiểu, bắt đầu ôn/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(window.localStorage.getItem(buildPracticeDisclaimerKey('24050001', 'INF0983'))).toBe('1');
+
+    first.unmount();
+
+    renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    expect(await screen.findByText(/Ôn tập theo chương \(6 chương\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('navigates back to course page without saving ack when user clicks Quay lại', async () => {
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+
+    renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode" element={<LocationProbe />} />
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    expect(await screen.findByText('Bài ôn sau đây chỉ mang tính chất tham khảo không phải là đề ôn chính thức')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Quay lại/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent('/learning/INF0983');
+    });
+    expect(window.localStorage.getItem(buildPracticeDisclaimerKey('24050001', 'INF0983'))).toBeNull();
+  });
+});
+
 describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
+  beforeEach(() => {
+    window.localStorage.setItem(buildPracticeDisclaimerKey('24050001', 'INF0983'), '1');
+  });
+
   it('displays 6 chapters, enters chapter practice, answers a question with explanation, and toggles bookmark', async () => {
     mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
     mocks.getPracticeBankQuestions.mockResolvedValue({

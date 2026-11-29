@@ -25,7 +25,7 @@ module.exports = {
   apps: [
     {
       name: 'bdu-tu-hoc',
-      script: 'server.js',
+      script: './backend/server.js',
       instances: Number.isSafeInteger(instances) && instances > 0 ? instances : 1,
       exec_mode: 'fork',
       watch: false,

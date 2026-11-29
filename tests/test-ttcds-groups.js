@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, query } from '../src/db/database.js';
-import { TtcdsService, normalizeTtcdsMssv } from '../src/services/ttcds.service.js';
-import { PermissionService, TITLE_CAPABILITIES_MAP } from '../src/services/permission.service.js';
+import { closeDatabase, query } from '../backend/src/db/database.js';
+import { TtcdsService, normalizeTtcdsMssv } from '../backend/src/services/ttcds.service.js';
+import { PermissionService, TITLE_CAPABILITIES_MAP } from '../backend/src/services/permission.service.js';
 
 if (!process.env.DATABASE_URL) {
   console.log('Skipping test: DATABASE_URL not configured.');

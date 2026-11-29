@@ -4,7 +4,7 @@ import {
   resolveSchedule,
   getSemesterOptions,
   DEFAULT_SEMESTER_KEY
-} from '../src/modules/enrollment/enrollment-schedule.js';
+} from '../backend/src/modules/enrollment/enrollment-schedule.js';
 
 const section = (name, fn) => {
   try { fn(); console.log('  ok -', name); } catch (error) { console.error('  FAIL -', name); throw error; }

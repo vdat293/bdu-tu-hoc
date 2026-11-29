@@ -5,34 +5,34 @@ import fs from 'node:fs';
 // upload ảnh bài viết + ảnh/GIF bình luận lưu trên Cloudflare R2, avatar tự
 // upload, và admin-tool không còn thao tác upload thay người dùng.
 
-const communityService = fs.readFileSync('src/services/community.service.js', 'utf8');
+const communityService = fs.readFileSync('backend/src/services/community.service.js', 'utf8');
 // Route community (/community/media) và route avatar (/me/avatar) đã tách sang 2
 // file domain riêng. Gộp cả hai lại để assertion âm "không còn admin upload avatar"
 // vẫn quét được toàn bộ route liên quan thay vì chỉ một file.
 const routes = [
-  fs.readFileSync('src/routes/community.routes.js', 'utf8'),
-  fs.readFileSync('src/routes/identity.routes.js', 'utf8')
+  fs.readFileSync('backend/src/routes/community.routes.js', 'utf8'),
+  fs.readFileSync('backend/src/routes/identity.routes.js', 'utf8')
 ].join('\n');
 // Upload media community và upload avatar đã tách sang 2 module domain riêng.
 // Gộp cả hai lại để assertion âm "không còn uploadAdminAvatar" vẫn quét được
 // toàn bộ controller liên quan thay vì chỉ một file.
 const controller = [
-  fs.readFileSync('src/modules/community/community.controller.js', 'utf8'),
-  fs.readFileSync('src/modules/media/media.controller.js', 'utf8')
+  fs.readFileSync('backend/src/modules/community/community.controller.js', 'utf8'),
+  fs.readFileSync('backend/src/modules/media/media.controller.js', 'utf8')
 ].join('\n');
-const migration = fs.readFileSync('migrations/051_community_comment_media.sql', 'utf8');
-const confession = fs.readFileSync('client/src/features/confession/ConfessionPage.jsx', 'utf8');
-const composer = fs.readFileSync('client/src/features/confession/ImageComposer.jsx', 'utf8');
-const serverJs = fs.readFileSync('src/app.js', 'utf8');
-const adminHtml = fs.readFileSync('public/admin-tool.html', 'utf8');
-const adminJs = fs.readFileSync('public/js/admin-tool.js', 'utf8');
-const avatarService = fs.readFileSync('src/modules/media/avatar-override.service.js', 'utf8');
-const identityApi = fs.readFileSync('client/src/api/identity.js', 'utf8');
-const communityApi = fs.readFileSync('client/src/api/community.js', 'utf8');
-const gpaPage = fs.readFileSync('client/src/features/gpa/GpaPage.jsx', 'utf8');
-const avatarHook = fs.readFileSync('client/src/components/identity/useAvatarUpload.js', 'utf8');
-const cropDialog = fs.readFileSync('client/src/components/identity/AvatarCropDialog.jsx', 'utf8');
-const managerDialog = fs.readFileSync('client/src/components/identity/AvatarManagerDialog.jsx', 'utf8');
+const migration = fs.readFileSync('database/migrations/051_community_comment_media.sql', 'utf8');
+const confession = fs.readFileSync('frontend/src/features/confession/ConfessionPage.jsx', 'utf8');
+const composer = fs.readFileSync('frontend/src/features/confession/ImageComposer.jsx', 'utf8');
+const serverJs = fs.readFileSync('backend/src/app.js', 'utf8');
+const adminHtml = fs.readFileSync('frontend/public/admin-tool.html', 'utf8');
+const adminJs = fs.readFileSync('frontend/public/js/admin-tool.js', 'utf8');
+const avatarService = fs.readFileSync('backend/src/modules/media/avatar-override.service.js', 'utf8');
+const identityApi = fs.readFileSync('frontend/src/api/identity.js', 'utf8');
+const communityApi = fs.readFileSync('frontend/src/api/community.js', 'utf8');
+const gpaPage = fs.readFileSync('frontend/src/features/gpa/GpaPage.jsx', 'utf8');
+const avatarHook = fs.readFileSync('frontend/src/components/identity/useAvatarUpload.js', 'utf8');
+const cropDialog = fs.readFileSync('frontend/src/components/identity/AvatarCropDialog.jsx', 'utf8');
+const managerDialog = fs.readFileSync('frontend/src/components/identity/AvatarManagerDialog.jsx', 'utf8');
 const envExample = fs.readFileSync('.env.example', 'utf8');
 const compose = fs.readFileSync('docker-compose.yml', 'utf8');
 

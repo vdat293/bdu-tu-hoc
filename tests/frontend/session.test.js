@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { clearStoredSession, goToReturnTo, isInternalReturnTo, isStandaloneReturnTo, persistSession, readStoredSession } from '../../client/src/features/auth/session.js';
+import { clearStoredSession, goToReturnTo, isInternalReturnTo, isStandaloneReturnTo, persistSession, readStoredSession } from '../../frontend/src/features/auth/session.js';
 
 describe('compatible auth session storage', () => {
   it('reads remember and non-remember sessions using the legacy keys', () => {

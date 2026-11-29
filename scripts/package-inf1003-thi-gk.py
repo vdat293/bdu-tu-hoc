@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOTSTRAP = ROOT / "scripts/inf1003-thi-gk/deploy-bootstrap.sh"
-GUIDE_SCRIPTS = ROOT / "public/guides/inf1003/scripts"
+GUIDE_SCRIPTS = ROOT / "frontend/public/guides/inf1003/scripts"
 SOURCE_DIR = "three-tier+s3/three-tier+s3"
 SOURCE_FILES = (
     "backend/.dockerignore", "backend/Dockerfile", "backend/docker-compose.yml",

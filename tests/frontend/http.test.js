@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, request } from '../../client/src/api/http.js';
+import { ApiError, request } from '../../frontend/src/api/http.js';
 
 describe('frontend HTTP transport', () => {
   it('passes bearer token and abort signal without putting token in query keys', async () => {

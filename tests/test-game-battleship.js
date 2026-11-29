@@ -3,7 +3,7 @@
 // Lưu ý: auto:true dùng node:crypto; test bơm `state.pending_auto` (field chỉ dành cho test)
 // để kiểm tra nhánh auto xác định, còn nhánh random thật được kiểm tra tính hợp lệ nhiều vòng.
 import assert from 'node:assert/strict';
-import { meta, initialState, applyMove, legalMoves, stateForViewer } from '../src/services/games/battleship.js';
+import { meta, initialState, applyMove, legalMoves, stateForViewer } from '../backend/src/services/games/battleship.js';
 
 const SIZE = 10;
 const SHIP_LENGTHS = [5, 4, 3, 3, 2];

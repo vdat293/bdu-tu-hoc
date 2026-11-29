@@ -2,8 +2,8 @@
  * Automated Test Suite for Concurrency Queue & Load Resilience
  */
 
-import { AsyncQueue } from '../src/utils/async-queue.js';
-import { WordFmtService } from '../src/services/wordfmt.service.js';
+import { AsyncQueue } from '../backend/src/utils/async-queue.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));

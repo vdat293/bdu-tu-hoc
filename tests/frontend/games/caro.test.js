@@ -1,7 +1,7 @@
 // Test UI module Cờ caro kiểu gomoku (Vitest + jsdom).
 // Chạy: npx vitest run tests/frontend/games/caro.test.js --config vitest.config.js
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import game from '../../../public/games/js/games/caro.js';
+import game from '../../../frontend/public/games/js/games/caro.js';
 
 const SIZE = 15;
 

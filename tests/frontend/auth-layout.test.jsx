@@ -1,15 +1,15 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AppProviders } from '../../client/src/app/providers.jsx';
-import LoginPage from '../../client/src/features/auth/LoginPage.jsx';
+import { AppProviders } from '../../frontend/src/app/providers.jsx';
+import LoginPage from '../../frontend/src/features/auth/LoginPage.jsx';
 import {
   SCENE_MIN_WIDTH,
   shouldReduceMotion,
   shouldUseStudentScene,
   watchStudentSceneSupport
-} from '../../client/src/features/auth/studentScene/sceneGate.js';
-import AuthLayout from '../../client/src/layouts/AuthLayout.jsx';
+} from '../../frontend/src/features/auth/studentScene/sceneGate.js';
+import AuthLayout from '../../frontend/src/layouts/AuthLayout.jsx';
 
 const FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true };
 

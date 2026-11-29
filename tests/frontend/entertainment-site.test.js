@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { navigation } from '../../client/src/app/navigation.js';
+import { navigation } from '../../frontend/src/app/navigation.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const games = (relative) => fs.readFileSync(path.join(root, 'public/games', relative), 'utf8');
+const games = (relative) => fs.readFileSync(path.join(root, 'frontend/public/games', relative), 'utf8');
 
 describe('standalone entertainment site contract', () => {
   it('keeps the portal entry point separate from sidebar navigation', () => {
@@ -28,7 +28,7 @@ describe('standalone entertainment site contract', () => {
     }
     // Mỗi game có CSS riêng (placeholder cũng hợp lệ trước khi team hoàn thiện).
     for (const id of ['tic-tac-toe', 'connect4', 'caro', 'chess', 'checkers', 'battleship', 'backgammon']) {
-      expect(fs.existsSync(path.join(root, 'public/games/styles/games', `${id}.css`))).toBe(true);
+      expect(fs.existsSync(path.join(root, 'frontend/public/games/styles/games', `${id}.css`))).toBe(true);
     }
     // Game mẫu đã sẵn sàng để các team copy convention.
     const sample = games('js/games/tic-tac-toe.js');

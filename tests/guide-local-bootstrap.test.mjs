@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, mkdtempSync, mkdirSync, writeFileSync, rmSyn
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { parseLabResult } from '../src/modules/learning/lab-result.js';
+import { parseLabResult } from '../backend/src/modules/learning/lab-result.js';
 const bash = process.platform === 'win32' ? (existsSync('C:/Program Files/Git/bin/bash.exe') ? 'C:/Program Files/Git/bin/bash.exe' : null) : 'bash';
 const urlCases = [
   ['https://example.com/guides/inf1003/', true],
@@ -28,14 +28,14 @@ function removeTestDirectory(root) {
 
 test('macOS downloader accepts Tailscale and rejects lookalike/public HTTP URLs', { skip: !bash }, () => {
   const quote = value => "'" + value.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'";
-  const source = `source ${quote(resolve('public/guides/inf1003/scripts/start-aws-local.sh'))}\n` + urlCases.map(([url, allowed]) => `if is_lab_url ${quote(url)}; then actual=1; else actual=0; fi\n[ "$actual" = "${allowed ? 1 : 0}" ] || { echo ${quote('Wrong URL policy: ' + url)}; exit 1; }`).join('\n');
+  const source = `source ${quote(resolve('frontend/public/guides/inf1003/scripts/start-aws-local.sh'))}\n` + urlCases.map(([url, allowed]) => `if is_lab_url ${quote(url)}; then actual=1; else actual=0; fi\n[ "$actual" = "${allowed ? 1 : 0}" ] || { echo ${quote('Wrong URL policy: ' + url)}; exit 1; }`).join('\n');
   const run = spawnSync(bash, ['-s'], { input: source, encoding: 'utf8', windowsHide: true });
   assert.equal(run.status, 0, run.stdout + run.stderr);
 });
 
 test('Windows downloader accepts Tailscale and rejects lookalike/public HTTP URLs', { skip: process.platform !== 'win32' }, () => {
   const quote = value => "'" + value.replace(/'/g, "''") + "'";
-  const source = `. ${quote(resolve('public/guides/inf1003/scripts/start-aws-local.ps1'))} -LabDirectory '.' -BaseUrl 'https://example.com/' -ScriptSha256 '${'a'.repeat(64)}'\n` + urlCases.map(([url, allowed]) => `if ((Test-LabDownloadUrl ([uri]${quote(url)})) -ne $${allowed}) { throw ${quote('Wrong URL policy: ' + url)} }`).join('\n');
+  const source = `. ${quote(resolve('frontend/public/guides/inf1003/scripts/start-aws-local.ps1'))} -LabDirectory '.' -BaseUrl 'https://example.com/' -ScriptSha256 '${'a'.repeat(64)}'\n` + urlCases.map(([url, allowed]) => `if ((Test-LabDownloadUrl ([uri]${quote(url)})) -ne $${allowed}) { throw ${quote('Wrong URL policy: ' + url)} }`).join('\n');
   const run = spawnSync('powershell.exe', ['-NoProfile', '-Command', source], { encoding: 'utf8', windowsHide: true });
   assert.equal(run.status, 0, run.stdout + run.stderr);
 });
@@ -53,7 +53,7 @@ test('macOS accepts the actual notarized pkgutil output and rejects altered trus
       { name: 'failed pkgutil', text: original, status: 1, accepted: false }
     ];
     for (const item of cases) {
-      const source = `source ${quote(resolve('public/guides/inf1003/scripts/start-aws-local.sh'))}\npkgutil() { printf '%s' '${Buffer.from(item.text).toString('base64')}' | base64 -d; return ${item.status || 0}; }\nif verify_aws_installer 'mock.pkg' ${quote(join(root, 'signature.txt'))}; then accepted=yes; else accepted=no; fi\n[ "$accepted" = '${item.accepted ? 'yes' : 'no'}' ]`;
+      const source = `source ${quote(resolve('frontend/public/guides/inf1003/scripts/start-aws-local.sh'))}\npkgutil() { printf '%s' '${Buffer.from(item.text).toString('base64')}' | base64 -d; return ${item.status || 0}; }\nif verify_aws_installer 'mock.pkg' ${quote(join(root, 'signature.txt'))}; then accepted=yes; else accepted=no; fi\n[ "$accepted" = '${item.accepted ? 'yes' : 'no'}' ]`;
       const output = spawnSync(bash, ['-s'], { input: source, encoding: 'utf8', windowsHide: true });
       assert.equal(output.status, 0, `${item.name}: ${output.stdout}${output.stderr}`);
     }
@@ -67,7 +67,7 @@ test("macOS pipeline installs when necessary and stops on login errors (AWS and 
     const payload = "#!/bin/bash\nprintf 'run-lab\\n' >> \"$BDU_TEST_LOG\"\n";
     const checksum = createHash("sha256").update(payload).digest("hex");
     const harness = join(root, "harness.sh");
-    writeFileSync(harness, `source ${shellPath(resolve("public/guides/inf1003/scripts/start-aws-local.sh"))}
+    writeFileSync(harness, `source ${shellPath(resolve("frontend/public/guides/inf1003/scripts/start-aws-local.sh"))}
 uname() { printf 'Darwin\\n'; }
 BDU_TEST_AWS_INSTALLED=0
 command() {
@@ -173,7 +173,7 @@ fi
 test("local result only prints its token and leaves two PEM files; CloudShell keeps recovery files", { skip: !bash }, () => {
   const root = mkdtempSync(join(tmpdir(), "bdu-local-result-"));
   try {
-    const source = readFileSync("public/guides/inf1003/scripts/01-start-cloudshell.sh", "utf8");
+    const source = readFileSync("frontend/public/guides/inf1003/scripts/01-start-cloudshell.sh", "utf8");
     const resourceIds = Object.fromEntries(['VPC_ID', 'FE_SUBNET_ID', 'BE_SUBNET_ID', 'DB_SUBNET_ID', 'IGW_ID', 'RT_ID', 'EIP_ALLOC', 'NAT_ID', 'BE_RT_ID', 'DB_RT_ID', 'FE_SG_ID', 'BE_SG_ID', 'DB_SG_ID', 'FE_INSTANCE_ID', 'BE_INSTANCE_ID'].map(name => [name, 'test-id']));
     for (const mode of ['LOCAL', 'CLOUDSHELL']) {
       const directory = join(root, mode);
@@ -239,7 +239,7 @@ if ($env:AWS_ACCESS_KEY_ID -ne 'TEST-INHERITED') { throw 'environment was not re
     for (const scenario of ["existing-tools", "missing-tools", "login-fails", "bad-hash", "tailscale", "custom-region"]) {
       const log = join(root, scenario + ".log");
       const run = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", harness], {
-        env: { ...process.env, PSModulePath: join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "Modules"), BDU_TEST_CASE: scenario, BDU_TEST_ROOT: root, BDU_TEST_LOG: log, BDU_TEST_LAB: lab, BDU_TEST_SOURCE: resolve("public/guides/inf1003/scripts/start-aws-local.ps1"), BDU_TEST_REGION: scenario === "custom-region" ? "ap-northeast-1" : "", BDU_EXPECT_REGION: scenario === "custom-region" ? "ap-northeast-1" : "ap-southeast-1", AWS_ACCESS_KEY_ID: "TEST-INHERITED", ASSUME_YES: "1" },
+        env: { ...process.env, PSModulePath: join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "Modules"), BDU_TEST_CASE: scenario, BDU_TEST_ROOT: root, BDU_TEST_LOG: log, BDU_TEST_LAB: lab, BDU_TEST_SOURCE: resolve("frontend/public/guides/inf1003/scripts/start-aws-local.ps1"), BDU_TEST_REGION: scenario === "custom-region" ? "ap-northeast-1" : "", BDU_EXPECT_REGION: scenario === "custom-region" ? "ap-northeast-1" : "ap-southeast-1", AWS_ACCESS_KEY_ID: "TEST-INHERITED", ASSUME_YES: "1" },
         encoding: "utf8", timeout: 30000, windowsHide: true
       });
       const output = existsSync(log) ? readFileSync(log, "utf8") : "";

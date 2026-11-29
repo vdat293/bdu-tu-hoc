@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { EnrollmentService, EnrollmentBduError, classifyRegisterResult } from '../src/modules/enrollment/enrollment.service.js';
+import { EnrollmentService, EnrollmentBduError, classifyRegisterResult } from '../backend/src/modules/enrollment/enrollment.service.js';
 
 const BASE = 'https://sv.bdu.edu.vn/dkmh/api';
 const TOKEN = 'test-token';
@@ -360,7 +360,7 @@ await section('login treats a 5xx JSON response as transient, not a wrong passwo
 
 await section('the OTP seam is gone from the service', async () => {
   assert.equal(typeof EnrollmentService.prototype.verifyOtp, 'undefined');
-  const source = readFileSync(new URL('../src/modules/enrollment/enrollment.service.js', import.meta.url), 'utf8');
+  const source = readFileSync(new URL('../backend/src/modules/enrollment/enrollment.service.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /OtpUnavailableError|ENROLLMENT_OTP_VERIFY_URL/);
 });
 

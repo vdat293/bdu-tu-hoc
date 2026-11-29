@@ -11,14 +11,14 @@ const mocks = vi.hoisted(() => ({
   getMyAcademicRanking: vi.fn(() => Promise.resolve({}))
 }));
 
-vi.mock('../../client/src/app/providers.jsx', () => ({
+vi.mock('../../frontend/src/app/providers.jsx', () => ({
   useAuth: () => ({ token: 'test-token', status: 'authenticated', user: { name: 'Sinh viên kiểm thử', mssv: 'TEST0001', idsv: '1' } }),
   useRealtimeRoom: () => {},
   useRealtimeStatus: () => 'ready',
   useToasts: () => ({ notify: vi.fn() })
 }));
 
-vi.mock('../../client/src/api/community.js', () => ({
+vi.mock('../../frontend/src/api/community.js', () => ({
   addCommunityPostComment: vi.fn(),
   createCommunityPost: vi.fn(),
   deleteCommunityPost: vi.fn(),
@@ -28,19 +28,19 @@ vi.mock('../../client/src/api/community.js', () => ({
   updateCommunityPost: vi.fn()
 }));
 
-vi.mock('../../client/src/api/identity.js', () => ({
+vi.mock('../../frontend/src/api/identity.js', () => ({
   getIdentityFrames: mocks.getIdentityFrames,
   getMyIdentityPresentation: mocks.getMyIdentityPresentation,
   updateMyEquippedFrame: vi.fn(),
   updateMyIdentityPresentation: vi.fn()
 }));
 
-vi.mock('../../client/src/api/academics.js', () => ({
+vi.mock('../../frontend/src/api/academics.js', () => ({
   getMyAcademicRanking: mocks.getMyAcademicRanking,
   getProfile: mocks.getProfile
 }));
 
-import ConfessionPage from '../../client/src/features/confession/ConfessionPage.jsx';
+import ConfessionPage from '../../frontend/src/features/confession/ConfessionPage.jsx';
 
 const post = {
   id: 21,

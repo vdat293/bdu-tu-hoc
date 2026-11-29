@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { LearningService } from '../src/services/learning.service.js';
-import { IdentityPresentationService } from '../src/services/identity-presentation.service.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { LearningService } from '../backend/src/services/learning.service.js';
+import { IdentityPresentationService } from '../backend/src/services/identity-presentation.service.js';
 
 if (!isDatabaseConfigured()) {
   console.log('Skipping test-learning-interactions: DATABASE_URL not configured.');

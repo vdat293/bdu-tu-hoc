@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import '../src/config/load-env.js';
-import { closeDatabase, isDatabaseConfigured, query } from '../src/db/database.js';
-import { MediaCleanupInternals, MediaCleanupService } from '../src/services/media-cleanup.service.js';
-import { MediaStorageService } from '../src/services/media-storage.service.js';
+import '../backend/src/config/load-env.js';
+import { closeDatabase, isDatabaseConfigured, query } from '../backend/src/db/database.js';
+import { MediaCleanupInternals, MediaCleanupService } from '../backend/src/services/media-cleanup.service.js';
+import { MediaStorageService } from '../backend/src/services/media-storage.service.js';
 
 // 1. Kiểm tra tầng mã nguồn: việc dò "còn tham chiếu" phải gom cả lô vào MỘT
 //    truy vấn thay vì một truy vấn cho mỗi object key (N+1, tối đa BATCH_SIZE).
-const source = fs.readFileSync('src/services/media-cleanup.service.js', 'utf8');
+const source = fs.readFileSync('backend/src/services/media-cleanup.service.js', 'utf8');
 assert.match(source, /referencedKeys/, 'Phải có helper dò tham chiếu theo lô');
 assert.match(source, /unnest\(\$1::text\[\]\)/, 'Truy vấn dò tham chiếu phải nhận cả mảng object key');
 assert.doesNotMatch(source, /isKeyStillReferenced/, 'Không còn helper 1 truy vấn cho 1 key');

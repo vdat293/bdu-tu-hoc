@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkboxState, registeredIdsFrom } from '../../client/src/features/enrollment/catalog-selection.js';
+import { checkboxState, registeredIdsFrom } from '../../frontend/src/features/enrollment/catalog-selection.js';
 
 describe('registeredIdsFrom', () => {
   it('locks normal registered rows but leaves withdrawn rows toggleable', () => {
