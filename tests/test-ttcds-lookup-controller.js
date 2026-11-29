@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { BduIdentityService } from '../src/services/bdu-identity.service.js';
-import { PermissionService } from '../src/services/permission.service.js';
-import { TtcdsStudentService } from '../src/services/ttcds-student.service.js';
-import { TtcdsController } from '../src/modules/ttcds/ttcds.controller.js';
+import { BduIdentityService } from '../backend/src/services/bdu-identity.service.js';
+import { PermissionService } from '../backend/src/services/permission.service.js';
+import { TtcdsStudentService } from '../backend/src/services/ttcds-student.service.js';
+import { TtcdsController } from '../backend/src/modules/ttcds/ttcds.controller.js';
 
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
 const originalCan = PermissionService.can;
