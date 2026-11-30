@@ -25,6 +25,7 @@ export default function PracticeRunner({
   error = null,
   filter = 'all',
   search = '',
+  sessionKey = 0,
   timeLimitSeconds = 0,
   submittingExam = false,
   checkingQuestionId = null,
@@ -33,6 +34,7 @@ export default function PracticeRunner({
   onAnswerQuestion,
   onToggleBookmark,
   onSubmitExam,
+  onRestartWrongSession,
   onAskConfirm,
   onExit
 }) {
@@ -42,10 +44,12 @@ export default function PracticeRunner({
   const [streak, setStreak] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [examSelections, setExamSelections] = useState({});
+  const [retryResults, setRetryResults] = useState({});
   const [remainingSeconds, setRemainingSeconds] = useState(timeLimitSeconds);
   const examSubmittedRef = useRef(false);
   const pendingAnswerRef = useRef(false);
   const startedAtRef = useRef(Date.now());
+  const isWrongRetryMode = mode === 'practice' && filter === 'wrong';
 
   useEffect(() => {
     startedAtRef.current = Date.now();
@@ -54,13 +58,18 @@ export default function PracticeRunner({
     setRemainingSeconds(timeLimitSeconds);
   }, [mode, timeLimitSeconds]);
 
+  useEffect(() => {
+    setRetryResults({});
+    setStreak(0);
+  }, [mode, filter, sessionKey]);
+
   const questionIdsKey = useMemo(() => questions.map((q) => String(q.id)).join(','), [questions]);
 
   useEffect(() => {
     const baseIds = questionIdsKey ? questionIdsKey.split(',') : [];
     setOrderIds(shuffled ? shuffleQuestions(baseIds) : baseIds);
     setCurrentIndex(0);
-  }, [questionIdsKey, shuffled]);
+  }, [questionIdsKey, shuffled, sessionKey]);
 
   const orderedQuestions = useMemo(() => {
     const map = new Map(questions.map((q) => [String(q.id), q]));
@@ -68,8 +77,36 @@ export default function PracticeRunner({
     return mapped.length === questions.length ? mapped : questions;
   }, [questions, orderIds]);
 
+  const getPracticeQuestionState = useCallback((question) => {
+    if (!question) {
+      return {
+        selectedAnswer: null,
+        isCorrect: null,
+        correctAnswer: null,
+        explanation: null
+      };
+    }
+    if (isWrongRetryMode) {
+      const attempt = retryResults[String(question.id)] || null;
+      return {
+        selectedAnswer: attempt?.selected_answer || null,
+        isCorrect: attempt ? Boolean(attempt.is_correct) : null,
+        correctAnswer: attempt?.correct_answer || null,
+        explanation: attempt?.explanation ?? null
+      };
+    }
+    const selectedAnswer = question.progress?.selected_answer || null;
+    return {
+      selectedAnswer,
+      isCorrect: selectedAnswer ? Boolean(question.progress?.is_correct) : null,
+      correctAnswer: selectedAnswer ? (question.correct_answer || null) : null,
+      explanation: selectedAnswer ? (question.explanation || '') : null
+    };
+  }, [isWrongRetryMode, retryResults]);
+
   const currentQuestion = orderedQuestions[currentIndex] || null;
-  const isPracticeAnswered = mode === 'practice' && Boolean(currentQuestion?.progress?.selected_answer);
+  const currentPracticeState = mode === 'practice' ? getPracticeQuestionState(currentQuestion) : null;
+  const isPracticeAnswered = mode === 'practice' && Boolean(currentPracticeState?.selectedAnswer);
 
   const triggerExamSubmit = useCallback((force = false) => {
     if (examSubmittedRef.current || submittingExam) return;
@@ -130,12 +167,15 @@ export default function PracticeRunner({
     try {
       const res = await onAnswerQuestion(currentQuestion.id, letter);
       if (res) {
+        if (isWrongRetryMode) {
+          setRetryResults((prev) => ({ ...prev, [String(currentQuestion.id)]: res }));
+        }
         setStreak((prev) => (res.is_correct ? prev + 1 : 0));
       }
     } finally {
       pendingAnswerRef.current = false;
     }
-  }, [currentQuestion, mode, submittingExam, isPracticeAnswered, checkingQuestionId, onAnswerQuestion]);
+  }, [currentQuestion, mode, isWrongRetryMode, submittingExam, isPracticeAnswered, checkingQuestionId, onAnswerQuestion]);
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -182,6 +222,21 @@ export default function PracticeRunner({
     [orderedQuestions, examSelections]
   );
 
+  const retryStats = useMemo(() => {
+    if (!isWrongRetryMode) return { answered: 0, correct: 0, wrong: 0 };
+    let answered = 0;
+    let correct = 0;
+    let wrong = 0;
+    for (const q of orderedQuestions) {
+      const attempt = retryResults[String(q.id)];
+      if (!attempt?.selected_answer) continue;
+      answered += 1;
+      if (attempt.is_correct) correct += 1;
+      else wrong += 1;
+    }
+    return { answered, correct, wrong };
+  }, [isWrongRetryMode, orderedQuestions, retryResults]);
+
   return (
     <>
       {/* Thanh điều khiển phía trên */}
@@ -200,6 +255,11 @@ export default function PracticeRunner({
         <div className="clay-pb-runner-bar-right">
           {mode === 'practice' ? (
             <>
+              {isWrongRetryMode && orderedQuestions.length > 0 && (
+                <span className="clay-pb-pill-badge">
+                  Đã sửa đúng {retryStats.correct}/{orderedQuestions.length}
+                </span>
+              )}
               {streak >= 2 && (
                 <span className="clay-pb-pill-badge is-streak" aria-label={`Chuỗi đúng ${streak} câu`}>
                   🔥 Chuỗi {streak}
@@ -293,8 +353,12 @@ export default function PracticeRunner({
         </div>
       ) : !currentQuestion ? (
         <div className="clay-pb-state-card">
-          <h2>Không có câu hỏi nào khớp bộ lọc</h2>
-          <p>Hãy chuyển sang bộ lọc "Tất cả" hoặc xóa từ khóa tìm kiếm để tiếp tục ôn tập.</p>
+          <h2>{isWrongRetryMode && !search ? 'Không còn câu làm sai nào' : 'Không có câu hỏi nào khớp bộ lọc'}</h2>
+          <p>
+            {isWrongRetryMode && !search
+              ? 'Tuyệt vời! Bạn đã xử lý hết các câu sai trong phạm vi này.'
+              : 'Hãy chuyển sang bộ lọc "Tất cả" hoặc xóa từ khóa tìm kiếm để tiếp tục ôn tập.'}
+          </p>
           {mode === 'practice' && (
             <button
               type="button"
@@ -318,6 +382,11 @@ export default function PracticeRunner({
                 <span className="clay-pb-qnum-pill">
                   Câu {currentIndex + 1}/{orderedQuestions.length} · Mã #{currentQuestion.external_id}
                 </span>
+                {isWrongRetryMode && (currentQuestion.progress?.wrong_count || 0) > 0 && (
+                  <span className="clay-pb-qnum-pill">
+                    Từng sai {currentQuestion.progress.wrong_count} lần
+                  </span>
+                )}
               </div>
 
               {mode === 'practice' && (
@@ -341,9 +410,9 @@ export default function PracticeRunner({
 
                 const isPractice = mode === 'practice';
                 const selectedAnswer = isPractice
-                  ? currentQuestion.progress?.selected_answer
+                  ? currentPracticeState.selectedAnswer
                   : examSelections[currentQuestion.id];
-                const correctAnswer = isPractice ? currentQuestion.correct_answer : null;
+                const correctAnswer = isPractice ? currentPracticeState.correctAnswer : null;
                 const isSelected = selectedAnswer === letter;
                 const hasResult = isPractice && Boolean(selectedAnswer && correctAnswer);
 
@@ -375,22 +444,22 @@ export default function PracticeRunner({
             </div>
 
             {/* Giải thích chi tiết ngay sau khi trả lời (chế độ ôn tập) */}
-            {mode === 'practice' && currentQuestion.progress?.selected_answer && (
+            {mode === 'practice' && currentPracticeState?.selectedAnswer && (
               <div
-                className={`clay-pb-explanation ${currentQuestion.progress.is_correct ? 'is-correct' : 'is-wrong'}`}
+                className={`clay-pb-explanation ${currentPracticeState.isCorrect ? 'is-correct' : 'is-wrong'}`}
                 role="status"
               >
                 <div className="clay-pb-explanation-head">
-                  {currentQuestion.progress.is_correct ? (
-                    <span>✅ Chính xác! Đáp án đúng là {currentQuestion.correct_answer}.</span>
+                  {currentPracticeState.isCorrect ? (
+                    <span>✅ Chính xác! Đáp án đúng là {currentPracticeState.correctAnswer}.</span>
                   ) : (
                     <span>
-                      ❌ Bạn chọn {currentQuestion.progress.selected_answer} — Đáp án đúng là {currentQuestion.correct_answer}.
+                      ❌ Bạn chọn {currentPracticeState.selectedAnswer} — Đáp án đúng là {currentPracticeState.correctAnswer}.
                     </span>
                   )}
                 </div>
-                {currentQuestion.explanation && (
-                  <p className="clay-pb-explanation-body">{currentQuestion.explanation}</p>
+                {currentPracticeState.explanation && (
+                  <p className="clay-pb-explanation-body">{currentPracticeState.explanation}</p>
                 )}
               </div>
             )}
@@ -426,6 +495,23 @@ export default function PracticeRunner({
                 >
                   Nộp bài thi →
                 </button>
+              ) : isWrongRetryMode && retryStats.wrong > 0 && onRestartWrongSession ? (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="clay-pb-btn clay-pb-btn-coral clay-pb-btn-sm"
+                    onClick={onRestartWrongSession}
+                  >
+                    Làm lại {retryStats.wrong} câu còn sai
+                  </button>
+                  <button
+                    type="button"
+                    className="clay-pb-btn clay-pb-btn-mint clay-pb-btn-sm"
+                    onClick={onExit}
+                  >
+                    Hoàn tất phiên ôn ✓
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"
@@ -451,8 +537,9 @@ export default function PracticeRunner({
               {orderedQuestions.map((q, idx) => {
                 let statusClass = '';
                 if (mode === 'practice') {
-                  if (q.progress?.selected_answer) {
-                    statusClass = q.progress.is_correct ? 'is-correct' : 'is-wrong';
+                  const qState = getPracticeQuestionState(q);
+                  if (qState.selectedAnswer) {
+                    statusClass = qState.isCorrect ? 'is-correct' : 'is-wrong';
                   }
                   if (q.progress?.is_bookmarked) statusClass += ' is-bookmarked';
                 } else if (examSelections[q.id]) {

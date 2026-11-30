@@ -408,4 +408,334 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     expect(screen.getByText(/Phân tích theo từng chương/)).toBeInTheDocument();
     expect(screen.getByText('Giải thích câu 2')).toBeInTheDocument();
   });
+
+  it('lets users redo wrong questions from a clean state and restart remaining wrong questions', async () => {
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+    mocks.getPracticeBankQuestions
+      .mockResolvedValueOnce({
+        bank: { id: '1', course_code: 'INF0983', title: 'KHDL', question_count: 300 },
+        questions: [
+          {
+            id: '201',
+            external_id: 11,
+            chapter_index: 1,
+            chapter_title: 'Chương 1',
+            question_text: 'Câu sai số 1?',
+            options: { A: 'Đáp A1', B: 'Đáp B1', C: 'Đáp C1', D: 'Đáp D1' },
+            correct_answer: null,
+            explanation: null,
+            progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 1, wrong_count: 1 }
+          },
+          {
+            id: '202',
+            external_id: 22,
+            chapter_index: 2,
+            chapter_title: 'Chương 2',
+            question_text: 'Câu sai số 2?',
+            options: { A: 'Đáp A2', B: 'Đáp B2', C: 'Đáp C2', D: 'Đáp D2' },
+            // Stale payload simulation to verify frontend defense-in-depth
+            correct_answer: 'C',
+            explanation: 'Giải thích cũ không được lộ.',
+            progress: { selected_answer: 'B', is_correct: false, is_bookmarked: false, attempts: 2, wrong_count: 2 }
+          }
+        ]
+      })
+      .mockResolvedValueOnce({
+        bank: { id: '1', course_code: 'INF0983', title: 'KHDL', question_count: 300 },
+        questions: [
+          {
+            id: '202',
+            external_id: 22,
+            chapter_index: 2,
+            chapter_title: 'Chương 2',
+            question_text: 'Câu sai số 2?',
+            options: { A: 'Đáp A2', B: 'Đáp B2', C: 'Đáp C2', D: 'Đáp D2' },
+            correct_answer: null,
+            explanation: null,
+            progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 3, wrong_count: 3 }
+          }
+        ]
+      });
+
+    mocks.answerPracticeQuestion
+      .mockResolvedValueOnce({
+        question_id: '201',
+        external_id: 11,
+        selected_answer: 'A',
+        is_correct: true,
+        correct_answer: 'A',
+        explanation: 'Chính xác cho câu 201.',
+        attempts: 2,
+        wrong_count: 1,
+        is_bookmarked: false
+      })
+      .mockResolvedValueOnce({
+        question_id: '202',
+        external_id: 22,
+        selected_answer: 'D',
+        is_correct: false,
+        correct_answer: 'C',
+        explanation: 'Đáp án đúng câu 202 là C.',
+        attempts: 3,
+        wrong_count: 3,
+        is_bookmarked: false
+      });
+
+    renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    const retryBtn = await screen.findByRole('button', { name: /Làm lại 9 câu sai/i });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(mocks.getPracticeBankQuestions).toHaveBeenCalledWith(
+        'test-token',
+        'INF0983',
+        expect.objectContaining({ chapter: 'all', filter: 'wrong', search: '' })
+      );
+    });
+
+    expect(await screen.findByText('Câu sai số 1?')).toBeInTheDocument();
+    expect(screen.getByText('Từng sai 1 lần')).toBeInTheDocument();
+    expect(screen.getByText('Đã sửa đúng 0/2')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /A.*Đáp A1/ })).not.toBeDisabled();
+    expect(screen.queryByText(/Đáp án đúng là/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: /A.*Đáp A1/ }));
+    expect(await screen.findByText(/Chính xác! Đáp án đúng là A/)).toBeInTheDocument();
+    expect(screen.getByText('Đã sửa đúng 1/2')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /B.*Đáp B1/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Câu tiếp/i }));
+    expect(await screen.findByText('Câu sai số 2?')).toBeInTheDocument();
+    expect(screen.getByText('Từng sai 2 lần')).toBeInTheDocument();
+    expect(screen.queryByText('Giải thích cũ không được lộ.')).toBeNull();
+    expect(screen.getByRole('radio', { name: /B.*Đáp B2/ })).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('radio', { name: /D.*Đáp D2/ }));
+    expect(await screen.findByText(/Bạn chọn D — Đáp án đúng là C/)).toBeInTheDocument();
+
+    const restartWrongBtn = screen.getByRole('button', { name: /Làm lại 1 câu còn sai/i });
+    fireEvent.click(restartWrongBtn);
+
+    await waitFor(() => {
+      expect(mocks.getPracticeBankQuestions).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText('Câu sai số 2?')).toBeInTheDocument();
+    expect(screen.getByText('Từng sai 3 lần')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /C.*Đáp C2/ })).not.toBeDisabled();
+    expect(screen.queryByText(/Đáp án đúng là C/)).toBeNull();
+  });
+
+  it('fetches fresh wrong questions and allows re-answering when switching to the Làm sai tab inside PracticeRunner', async () => {
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+    mocks.getPracticeBankQuestions
+      .mockResolvedValueOnce({
+        bank: { id: '1', course_code: 'INF0983', title: 'KHDL', question_count: 300 },
+        questions: [
+          {
+            id: '101',
+            external_id: 1,
+            chapter_index: 1,
+            chapter_title: 'Chương 1',
+            question_text: 'Câu ở tab Tất cả?',
+            options: { A: 'Đáp A', B: 'Đáp B', C: 'Đáp C', D: 'Đáp D' },
+            correct_answer: 'A',
+            explanation: 'Đã làm sai ở tab tất cả.',
+            progress: { selected_answer: 'B', is_correct: false, is_bookmarked: false, attempts: 1, wrong_count: 1 }
+          }
+        ]
+      })
+      .mockResolvedValueOnce({
+        bank: { id: '1', course_code: 'INF0983', title: 'KHDL', question_count: 300 },
+        questions: [
+          {
+            id: '101',
+            external_id: 1,
+            chapter_index: 1,
+            chapter_title: 'Chương 1',
+            question_text: 'Câu ở tab Tất cả?',
+            options: { A: 'Đáp A', B: 'Đáp B', C: 'Đáp C', D: 'Đáp D' },
+            correct_answer: null,
+            explanation: null,
+            progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 1, wrong_count: 1 }
+          }
+        ]
+      });
+
+    mocks.answerPracticeQuestion.mockResolvedValueOnce({
+      question_id: '101',
+      external_id: 1,
+      selected_answer: 'A',
+      is_correct: true,
+      correct_answer: 'A',
+      explanation: 'Đã sửa đúng!',
+      attempts: 2,
+      wrong_count: 1,
+      is_bookmarked: false
+    });
+
+    renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    expect(await screen.findByText(/Ôn tập theo chương \(6 chương\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ôn chương 1/i }));
+
+    expect(await screen.findByText('Câu ở tab Tất cả?')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /A.*Đáp A/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Làm sai' }));
+
+    await waitFor(() => {
+      expect(mocks.getPracticeBankQuestions).toHaveBeenLastCalledWith(
+        'test-token',
+        'INF0983',
+        expect.objectContaining({ chapter: 1, filter: 'wrong', search: '' })
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /A.*Đáp A/ })).not.toBeDisabled();
+    });
+    expect(screen.queryByText('Đã làm sai ở tab tất cả.')).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: /A.*Đáp A/ }));
+    expect(await screen.findByText('Đã sửa đúng!')).toBeInTheDocument();
+  });
+
+  it('always runs mock exams against the primary bank even when browsing ?bank=supplementary', async () => {
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary({
+      bank: {
+        id: '2',
+        course_code: 'INF0983',
+        bank_key: 'supplementary',
+        is_primary: false,
+        title: 'Ngân hàng ôn tập phụ 300 câu',
+        description: 'Ôn tập bổ sung.',
+        question_count: 300
+      },
+      banks: [
+        { id: '1', bank_key: 'primary', is_primary: true, title: 'Bộ trọng tâm', question_count: 300, chapter_count: 6 },
+        { id: '2', bank_key: 'supplementary', is_primary: false, title: 'Ôn tập phụ', question_count: 300, chapter_count: 6 }
+      ]
+    }));
+
+    mocks.startPracticeMockExam.mockResolvedValue({
+      bank_id: '1',
+      bank_key: 'primary',
+      course_code: 'INF0983',
+      chapter_index: null,
+      total_questions: 1,
+      time_limit_seconds: 300,
+      questions: [
+        {
+          id: '101',
+          external_id: 1,
+          chapter_index: 1,
+          chapter_title: 'Chương 1',
+          question_text: 'Câu thi thử bộ trọng tâm?',
+          options: { A: 'Đáp A', B: 'Đáp B', C: 'Đáp C', D: 'Đáp D' }
+        }
+      ]
+    });
+
+    mocks.submitPracticeMockExam.mockResolvedValue({
+      attempt_id: '77',
+      total_questions: 1,
+      correct_count: 0,
+      wrong_count: 1,
+      skipped_count: 0,
+      score_percent: 0,
+      duration_seconds: 12,
+      chapter_breakdown: [
+        { chapter_index: 1, chapter_title: 'Chương 1', total: 1, correct: 0, wrong: 1, skipped: 0, accuracy_percent: 0 }
+      ],
+      results: [
+        {
+          question_id: '101',
+          external_id: 1,
+          chapter_index: 1,
+          chapter_title: 'Chương 1',
+          question_text: 'Câu thi thử bộ trọng tâm?',
+          options: { A: 'Đáp A', B: 'Đáp B', C: 'Đáp C', D: 'Đáp D' },
+          selected_answer: 'B',
+          correct_answer: 'A',
+          is_correct: false,
+          explanation: 'Giải thích từ bộ trọng tâm.'
+        }
+      ]
+    });
+
+    mocks.getPracticeBankQuestions.mockResolvedValue({
+      bank: { id: '1', course_code: 'INF0983', title: 'Bộ trọng tâm', question_count: 300 },
+      questions: [
+        {
+          id: '101',
+          external_id: 1,
+          chapter_index: 1,
+          chapter_title: 'Chương 1',
+          question_text: 'Câu thi thử bộ trọng tâm?',
+          options: { A: 'Đáp A', B: 'Đáp B', C: 'Đáp C', D: 'Đáp D' },
+          correct_answer: null,
+          explanation: null,
+          progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 1, wrong_count: 1 }
+        }
+      ]
+    });
+
+    renderWithRouter(
+      <Routes>
+        <Route
+          path="/learning/:courseCode/practice"
+          element={
+            <>
+              <PracticeBankPage />
+              <LocationProbe />
+            </>
+          }
+        />
+      </Routes>,
+      ['/learning/INF0983/practice?bank=supplementary']
+    );
+
+    expect(await screen.findByText(/chỉ lấy câu hỏi từ Bộ trọng tâm \(6 chương\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu thi 50 câu · 25p/i }));
+    await waitFor(() => {
+      expect(mocks.startPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF0983', { count: 50, chapters: undefined });
+    });
+
+    expect(await screen.findByText(/Thi thử tổng hợp · Bộ trọng tâm \(1 câu\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: /B.*Đáp B/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Nộp bài thi/i })[0]);
+
+    await waitFor(() => {
+      expect(mocks.submitPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF0983', {
+        answers: [{ questionId: '101', selectedAnswer: 'B' }],
+        durationSeconds: expect.any(Number),
+        chapterIndex: null
+      });
+    });
+
+    expect(await screen.findByText(/Hoàn thành bài thi thử/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ôn ngay câu làm sai/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location')).toHaveTextContent('/learning/INF0983/practice');
+      expect(screen.getByTestId('location')).not.toHaveTextContent('bank=supplementary');
+      expect(mocks.getPracticeBankQuestions).toHaveBeenCalledWith(
+        'test-token',
+        'INF0983',
+        expect.objectContaining({ bank: undefined, chapter: 'all', filter: 'wrong', search: '' })
+      );
+    });
+  });
 });

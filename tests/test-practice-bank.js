@@ -110,6 +110,60 @@ assert.equal(graded.score_percent, 50);
 assert.equal(graded.chapter_breakdown.length, 1);
 assert.equal(graded.chapter_breakdown[0].accuracy_percent, 50);
 
+// 3b. Verify mapQuestionRow anti-spoiler behavior for normal vs wrong-retry mode.
+const answeredWrongRow = {
+  id: 99,
+  external_id: 12,
+  chapter_index: 2,
+  chapter_title: 'Chương 2',
+  question_text: 'Câu hỏi từng làm sai?',
+  options: { A: 'Đáp A', B: 'Đáp B', C: 'Đáp C', D: 'Đáp D' },
+  correct_answer: 'C',
+  explanation: 'Giải thích đáp án C.',
+  selected_answer: 'B',
+  is_correct: false,
+  is_bookmarked: true,
+  attempts: 3,
+  wrong_count: 2,
+  last_answered_at: '2026-11-30T10:00:00.000Z'
+};
+
+const normalMapped = PracticeBankInternals.mapQuestionRow(answeredWrongRow);
+assert.equal(normalMapped.correct_answer, 'C');
+assert.equal(normalMapped.explanation, 'Giải thích đáp án C.');
+assert.equal(normalMapped.progress.selected_answer, 'B');
+assert.equal(normalMapped.progress.is_correct, false);
+
+const hiddenMapped = PracticeBankInternals.mapQuestionRow(answeredWrongRow, { hideAnswer: true });
+assert.equal(hiddenMapped.correct_answer, null);
+assert.equal(hiddenMapped.explanation, null);
+assert.equal(hiddenMapped.progress.selected_answer, null);
+assert.equal(hiddenMapped.progress.is_correct, null);
+assert.equal(hiddenMapped.progress.is_bookmarked, true);
+assert.equal(hiddenMapped.progress.attempts, 3);
+assert.equal(hiddenMapped.progress.wrong_count, 2);
+
+// 3c. Verify selectBankForRequest restricts mock exam to primary bank only.
+const primaryBank = { id: 1, bank_key: 'primary', is_primary: true };
+const supplementaryBank = { id: 2, bank_key: 'supplementary', is_primary: false };
+assert.equal(
+  PracticeBankInternals.selectBankForRequest([primaryBank, supplementaryBank], {
+    bankKey: 'supplementary',
+    primaryOnly: true
+  }),
+  primaryBank
+);
+assert.equal(
+  PracticeBankInternals.selectBankForRequest([supplementaryBank], { primaryOnly: true }),
+  null
+);
+assert.equal(
+  PracticeBankInternals.selectBankForRequest([primaryBank, supplementaryBank], {
+    bankKey: 'supplementary'
+  }),
+  supplementaryBank
+);
+
 // 4. Verify migration 077 & learning routes isolation.
 const migrationSql = fs.readFileSync(path.join(ROOT, 'database', 'migrations', '077_course_practice_bank.sql'), 'utf8');
 assert.match(migrationSql, /CREATE TABLE IF NOT EXISTS course_practice_banks/);
@@ -131,6 +185,8 @@ assert.match(routesSrc, /\/learning\/courses\/:courseCode\/practice-bank\/exam\/
 const originalResolve = BduIdentityService.resolveVerifiedMssv;
 const originalGetSummary = PracticeBankService.getSummary;
 const originalAnswerQuestion = PracticeBankService.answerQuestion;
+const originalStartMockExam = PracticeBankService.startMockExam;
+const originalSubmitMockExam = PracticeBankService.submitMockExam;
 
 try {
   BduIdentityService.resolveVerifiedMssv = async () => '24050001';
@@ -183,10 +239,45 @@ try {
   );
   assert.equal(ansRes.state.statusCode, 200);
   assert.equal(ansRes.state.body.data.is_correct, true);
+
+  PracticeBankService.startMockExam = async (_mssv, _courseCode, opts = {}) => {
+    assert.equal('bankKey' in opts, false, 'startMockExam không được nhận bankKey từ request');
+    return { bank_id: '1', bank_key: 'primary', total_questions: 50, questions: [] };
+  };
+  const examStartRes = fakeResponse();
+  await PracticeBankController.startPracticeMockExam(
+    {
+      headers: { authorization: 'Bearer ok' },
+      params: { courseCode: 'INF0983' },
+      query: { bank: 'supplementary' },
+      body: { count: 50, bank: 'supplementary' }
+    },
+    examStartRes.res
+  );
+  assert.equal(examStartRes.state.statusCode, 200);
+  assert.equal(examStartRes.state.body.data.bank_key, 'primary');
+
+  PracticeBankService.submitMockExam = async (_mssv, _courseCode, opts = {}) => {
+    assert.equal('bankKey' in opts, false, 'submitMockExam không được nhận bankKey từ request');
+    return { total_questions: 1, correct_count: 1 };
+  };
+  const examSubmitRes = fakeResponse();
+  await PracticeBankController.submitPracticeMockExam(
+    {
+      headers: { authorization: 'Bearer ok' },
+      params: { courseCode: 'INF0983' },
+      query: { bank: 'supplementary' },
+      body: { answers: [{ questionId: '1', selectedAnswer: 'A' }], durationSeconds: 30, bank: 'supplementary' }
+    },
+    examSubmitRes.res
+  );
+  assert.equal(examSubmitRes.state.statusCode, 200);
 } finally {
   BduIdentityService.resolveVerifiedMssv = originalResolve;
   PracticeBankService.getSummary = originalGetSummary;
   PracticeBankService.answerQuestion = originalAnswerQuestion;
+  PracticeBankService.startMockExam = originalStartMockExam;
+  PracticeBankService.submitMockExam = originalSubmitMockExam;
 }
 
 console.log('✅ Practice bank parser, helpers, migration isolation & controller tests passed.');

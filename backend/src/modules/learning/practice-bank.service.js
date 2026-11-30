@@ -203,23 +203,38 @@ async function loadEnabledBanks(courseCode, db = { query }) {
   return result.rows;
 }
 
-async function resolveCourseAndBank(mssv, courseCode, { requireBank = true, bankKey = null, db = { query } } = {}) {
+function selectBankForRequest(banks, { bankKey = null, primaryOnly = false } = {}) {
+  const list = Array.isArray(banks) ? banks : [];
+  const primaryBank = list.find((item) => Boolean(item?.is_primary)) || null;
+  if (primaryOnly) {
+    return primaryBank;
+  }
+  const cleanBankKey = normalizeBankKey(bankKey);
+  if (cleanBankKey) {
+    return list.find((item) => String(item.bank_key || 'primary').toLowerCase() === cleanBankKey) || null;
+  }
+  return primaryBank || list[0] || null;
+}
+
+async function resolveCourseAndBank(
+  mssv,
+  courseCode,
+  { requireBank = true, bankKey = null, primaryOnly = false, db = { query } } = {}
+) {
   const cleanMssv = normalizeMssv(mssv);
   const course = await findAccessibleCourse(cleanMssv, courseCode, db);
   const normalizedCode = normalizeCourseCode(course.normalized_code || courseCode);
   const banks = await loadEnabledBanks(normalizedCode, db);
-  const cleanBankKey = normalizeBankKey(bankKey);
-  const bank = cleanBankKey
-    ? banks.find((item) => String(item.bank_key || 'primary').toLowerCase() === cleanBankKey) || null
-    : banks[0] || null;
+  const bank = selectBankForRequest(banks, { bankKey, primaryOnly });
   if (requireBank && !bank) {
     throw httpError('Môn học này chưa có phòng ôn tập trắc nghiệm riêng.', 404, 'PRACTICE_BANK_NOT_FOUND');
   }
   return { cleanMssv, course, normalizedCode, bank, banks };
 }
 
-function mapQuestionRow(row) {
-  const isAnswered = row.selected_answer !== null && row.selected_answer !== undefined;
+function mapQuestionRow(row, { hideAnswer = false } = {}) {
+  const hasProgress = row.selected_answer !== null && row.selected_answer !== undefined;
+  const showAnswer = hasProgress && !hideAnswer;
   return {
     id: String(row.id),
     external_id: Number(row.external_id),
@@ -227,12 +242,12 @@ function mapQuestionRow(row) {
     chapter_title: row.chapter_title,
     question_text: row.question_text,
     options: row.options || {},
-    // Anti-spoiler: chỉ trả lời giải & đáp án khi câu hỏi đã được trả lời.
-    correct_answer: isAnswered ? row.correct_answer : null,
-    explanation: isAnswered ? (row.explanation || '') : null,
+    // Anti-spoiler: chỉ trả lời giải & đáp án khi câu hỏi đã được trả lời (và không phải chế độ làm lại câu sai).
+    correct_answer: showAnswer ? row.correct_answer : null,
+    explanation: showAnswer ? (row.explanation || '') : null,
     progress: {
-      selected_answer: isAnswered ? row.selected_answer : null,
-      is_correct: isAnswered ? Boolean(row.is_correct) : null,
+      selected_answer: showAnswer ? row.selected_answer : null,
+      is_correct: showAnswer ? Boolean(row.is_correct) : null,
       is_bookmarked: Boolean(row.is_bookmarked),
       attempts: Number(row.attempts || 0),
       wrong_count: Number(row.wrong_count || 0),
@@ -398,6 +413,8 @@ export const PracticeBankService = {
       params
     );
 
+    const hideAnswer = cleanFilter === 'wrong';
+
     return {
       bank: {
         id: String(bank.id),
@@ -405,7 +422,7 @@ export const PracticeBankService = {
         title: bank.title,
         question_count: Number(bank.question_count)
       },
-      questions: result.rows.map(mapQuestionRow)
+      questions: result.rows.map((row) => mapQuestionRow(row, { hideAnswer }))
     };
   },
 
@@ -508,9 +525,10 @@ export const PracticeBankService = {
     });
   },
 
-  async startMockExam(mssv, courseCode, { count = DEFAULT_MOCK_EXAM_COUNT, chapters = [], bankKey = null } = {}) {
+  async startMockExam(mssv, courseCode, { count = DEFAULT_MOCK_EXAM_COUNT, chapters = [] } = {}) {
     requireDatabase();
-    const { bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey });
+    // Thi thử tổng hợp luôn chỉ lấy câu hỏi từ Bộ trọng tâm (is_primary = TRUE).
+    const { bank } = await resolveCourseAndBank(mssv, courseCode, { primaryOnly: true });
 
     const parsedCount = Number(count ?? DEFAULT_MOCK_EXAM_COUNT);
     if (!Number.isFinite(parsedCount)) {
@@ -546,6 +564,7 @@ export const PracticeBankService = {
 
     return {
       bank_id: String(bank.id),
+      bank_key: bank.bank_key || 'primary',
       course_code: bank.course_code,
       chapter_index: cleanChapters.length === 1 ? cleanChapters[0] : null,
       total_questions: selected.length,
@@ -561,7 +580,7 @@ export const PracticeBankService = {
     };
   },
 
-  async submitMockExam(mssv, courseCode, { answers = [], durationSeconds = 0, chapterIndex = null, bankKey = null } = {}) {
+  async submitMockExam(mssv, courseCode, { answers = [], durationSeconds = 0, chapterIndex = null } = {}) {
     requireDatabase();
     if (!Array.isArray(answers) || answers.length === 0 || answers.length > 150) {
       throw httpError('Danh sách câu trả lời thi thử không hợp lệ.', 400, 'PRACTICE_EXAM_ANSWERS_INVALID');
@@ -582,7 +601,8 @@ export const PracticeBankService = {
     const cleanChapter = normalizeChapterFilter(chapterIndex);
 
     return transaction(async (client) => {
-      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { bankKey, db: client });
+      // Chấm thi thử và lưu câu sai luôn gắn với Bộ trọng tâm (is_primary = TRUE).
+      const { cleanMssv, bank } = await resolveCourseAndBank(mssv, courseCode, { primaryOnly: true, db: client });
       const ids = normalizedAnswers.map((a) => a.questionId);
       const qRes = await client.query(
         `SELECT id, external_id, chapter_index, chapter_title, question_text, options, correct_answer, explanation
@@ -700,5 +720,7 @@ export const PracticeBankInternals = {
   selectBalancedExamQuestions,
   computeChapterBreakdown,
   gradeExamSubmission,
-  escapeLikePattern
+  escapeLikePattern,
+  mapQuestionRow,
+  selectBankForRequest
 };

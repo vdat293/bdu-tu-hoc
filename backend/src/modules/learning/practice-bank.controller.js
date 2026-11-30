@@ -102,8 +102,7 @@ export const PracticeBankController = {
       const body = req.body || {};
       const data = await PracticeBankService.startMockExam(mssv, req.params.courseCode, {
         count: body.count,
-        chapters: body.chapters,
-        bankKey: req.query?.bank ?? body.bank
+        chapters: body.chapters
       });
       return res.json({ result: true, data });
     } catch (err) {
@@ -122,8 +121,7 @@ export const PracticeBankController = {
       const data = await PracticeBankService.submitMockExam(mssv, req.params.courseCode, {
         answers: body.answers,
         durationSeconds: body.durationSeconds,
-        chapterIndex: body.chapterIndex,
-        bankKey: req.query?.bank ?? body.bank
+        chapterIndex: body.chapterIndex
       });
       return res.json({ result: true, data });
     } catch (err) {

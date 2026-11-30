@@ -74,6 +74,7 @@ export default function PracticeBankPage() {
   }));
   const [checkingKey, setCheckingKey] = useState(null);
   const [resettingTarget, setResettingTarget] = useState(null);
+  const [wrongSessionNonce, setWrongSessionNonce] = useState(0);
   const [examSession, setExamSession] = useState(null);
   const [examSummary, setExamSummary] = useState(null);
 
@@ -131,7 +132,8 @@ export default function PracticeBankPage() {
       bankParam,
       practiceScope.chapter,
       practiceScope.filter,
-      practiceScope.search
+      practiceScope.search,
+      practiceScope.filter === 'wrong' ? wrongSessionNonce : 0
     ],
     queryFn: ({ signal }) => getPracticeBankQuestions(auth.token, courseCode, {
       bank: activeBankKey,
@@ -140,6 +142,7 @@ export default function PracticeBankPage() {
       search: practiceScope.search,
       signal
     }),
+    staleTime: practiceScope.filter === 'wrong' ? 0 : undefined,
     enabled: Boolean(auth.token && courseCode && view === 'practice')
   });
 
@@ -218,7 +221,7 @@ export default function PracticeBankPage() {
     mutationFn: ({ count, chapters }) => startPracticeMockExam(
       auth.token,
       courseCode,
-      activeBankKey ? { count, chapters, bank: activeBankKey } : { count, chapters }
+      { count, chapters }
     ),
     onSuccess: (data) => {
       setExamSession(data);
@@ -232,8 +235,7 @@ export default function PracticeBankPage() {
     mutationFn: ({ answers, durationSeconds }) => submitPracticeMockExam(auth.token, courseCode, {
       answers,
       durationSeconds,
-      chapterIndex: examSession?.chapter_index ?? null,
-      ...(activeBankKey ? { bank: activeBankKey } : {})
+      chapterIndex: examSession?.chapter_index ?? null
     }),
     onSuccess: (data) => {
       setExamSummary(data);
@@ -260,8 +262,15 @@ export default function PracticeBankPage() {
   });
 
   const handleStartPractice = useCallback(({ chapter = 'all', filter = 'all', title = 'Ôn tập trắc nghiệm' }) => {
+    if (filter === 'wrong') {
+      setWrongSessionNonce((n) => n + 1);
+    }
     setPracticeScope({ chapter, filter, search: '', title });
     setView('practice');
+  }, []);
+
+  const handleRestartWrongSession = useCallback(() => {
+    setWrongSessionNonce((n) => n + 1);
   }, []);
 
   const handleResetChapter = useCallback(async (chapter, label) => {
@@ -452,11 +461,18 @@ export default function PracticeBankPage() {
           error={questionsQuery.error}
           filter={practiceScope.filter}
           search={practiceScope.search}
+          sessionKey={practiceScope.filter === 'wrong' ? wrongSessionNonce : 0}
           checkingQuestionId={checkingKey}
-          onFilterChange={(nextFilter) => setPracticeScope((prev) => ({ ...prev, filter: nextFilter }))}
+          onFilterChange={(nextFilter) => {
+            if (nextFilter === 'wrong') {
+              setWrongSessionNonce((n) => n + 1);
+            }
+            setPracticeScope((prev) => ({ ...prev, filter: nextFilter }));
+          }}
           onSearchChange={(nextSearch) => setPracticeScope((prev) => ({ ...prev, search: nextSearch }))}
           onAnswerQuestion={handleAnswer}
           onToggleBookmark={(questionId, bookmarked) => bookmarkMutation.mutate({ questionId, bookmarked })}
+          onRestartWrongSession={handleRestartWrongSession}
           onExit={handleExitToHub}
         />
       )}
@@ -464,7 +480,9 @@ export default function PracticeBankPage() {
       {view === 'exam' && examSession && (
         <PracticeRunner
           mode="exam"
-          title={`Thi thử tổng hợp (${examSession.total_questions} câu)`}
+          title={(summaryQuery.data?.banks?.length || 0) > 1
+            ? `Thi thử tổng hợp · Bộ trọng tâm (${examSession.total_questions} câu)`
+            : `Thi thử tổng hợp (${examSession.total_questions} câu)`}
           questions={examSession.questions || []}
           timeLimitSeconds={examSession.time_limit_seconds}
           submittingExam={submitExamMutation.isPending}
@@ -477,7 +495,14 @@ export default function PracticeBankPage() {
       {view === 'exam-summary' && examSummary && (
         <PracticeExamSummary
           result={examSummary}
-          onReviewWrong={() => handleStartPractice({ chapter: 'all', filter: 'wrong', title: 'Ôn lại câu làm sai' })}
+          onReviewWrong={() => {
+            if (bankParam) {
+              const next = new URLSearchParams(searchParams);
+              next.delete('bank');
+              setSearchParams(next, { replace: true });
+            }
+            handleStartPractice({ chapter: 'all', filter: 'wrong', title: 'Ôn lại câu làm sai' });
+          }}
           onRetakeExam={() => startExamMutation.mutate({ count: examSummary.total_questions })}
           onBackToHub={handleExitToHub}
         />

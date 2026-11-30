@@ -26,6 +26,8 @@ export default function PracticeChapterGrid({
   const wrong = Number(stats.wrong_count || 0);
   const bookmarked = Number(stats.bookmarked_count || 0);
   const completion = Number(stats.completion_percent || 0);
+  const primaryBank = banks.find((b) => b.is_primary) || bank;
+  const examChapterCount = Number(primaryBank?.chapter_count || chapters.length || 6);
   const bankBadge = banks.length > 1
     ? (bank.is_primary === false ? '📚 Bộ Ôn Tập Phụ' : '✨ Bộ Ôn Tập Trọng Tâm')
     : '🧩 Phòng Ôn Tập Tham Khảo';
@@ -103,7 +105,7 @@ export default function PracticeChapterGrid({
             <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>Ôn câu làm sai</h2>
             <p className="clay-pb-mode-desc">
               {wrong > 0
-                ? `Tập trung xử lý ${wrong} câu bạn từng chọn nhầm để nắm chắc kiến thức.`
+                ? `Làm lại ${wrong} câu bạn từng chọn sai để sửa lỗi và nắm chắc kiến thức.`
                 : 'Tuyệt vời! Hiện chưa có câu nào bị làm sai.'}
             </p>
           </div>
@@ -113,7 +115,7 @@ export default function PracticeChapterGrid({
             disabled={wrong === 0}
             onClick={() => onStartPractice({ chapter: 'all', filter: 'wrong', title: 'Ôn lại câu làm sai' })}
           >
-            Ôn {wrong} câu sai
+            Làm lại {wrong} câu sai
           </button>
         </article>
 
@@ -145,7 +147,9 @@ export default function PracticeChapterGrid({
             <div className="clay-pb-mode-icon" aria-hidden="true">⏱️</div>
             <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>Thi thử tổng hợp</h2>
             <p className="clay-pb-mode-desc">
-              Mô phỏng 50 câu · 25 phút, chọn ngẫu nhiên đều khắp {chapters.length || 6} chương &amp; phân tích chương yếu.
+              {banks.length > 1
+                ? `Mô phỏng 50 câu · 25 phút, chỉ lấy câu hỏi từ Bộ trọng tâm (${examChapterCount} chương) & phân tích chương yếu.`
+                : `Mô phỏng 50 câu · 25 phút, chọn ngẫu nhiên đều khắp ${chapters.length || 6} chương & phân tích chương yếu.`}
             </p>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
