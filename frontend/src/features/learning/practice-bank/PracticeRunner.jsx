@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { OPTION_KEYS, chapterTone, formatDuration } from './practice-bank.utils.js';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { OPTION_KEYS, chapterTone, formatDuration, shuffleList } from './practice-bank.utils.js';
 
 const FILTER_OPTIONS = [
   { id: 'all', label: 'Tất cả' },
@@ -7,15 +7,6 @@ const FILTER_OPTIONS = [
   { id: 'wrong', label: 'Làm sai' },
   { id: 'bookmarked', label: 'Đã đánh dấu' }
 ];
-
-function shuffleQuestions(list) {
-  const copy = [...list];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 export default function PracticeRunner({
   mode = 'practice',
@@ -25,6 +16,7 @@ export default function PracticeRunner({
   error = null,
   filter = 'all',
   search = '',
+  alwaysShuffle = false,
   sessionKey = 0,
   timeLimitSeconds = 0,
   submittingExam = false,
@@ -40,6 +32,7 @@ export default function PracticeRunner({
 }) {
   const [shuffled, setShuffled] = useState(false);
   const [orderIds, setOrderIds] = useState([]);
+  const [optionOrderById, setOptionOrderById] = useState({});
   const [currentIndex, setCurrentIndex] = useState(0);
   const [streak, setStreak] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -50,6 +43,8 @@ export default function PracticeRunner({
   const pendingAnswerRef = useRef(false);
   const startedAtRef = useRef(Date.now());
   const isWrongRetryMode = mode === 'practice' && filter === 'wrong';
+  const shouldShuffleQuestions = mode === 'practice' && (alwaysShuffle || shuffled);
+  const shouldShuffleOptions = mode === 'practice' && alwaysShuffle;
 
   useEffect(() => {
     startedAtRef.current = Date.now();
@@ -64,12 +59,33 @@ export default function PracticeRunner({
   }, [mode, filter, sessionKey]);
 
   const questionIdsKey = useMemo(() => questions.map((q) => String(q.id)).join(','), [questions]);
+  const questionOptionSignature = useMemo(
+    () => questions
+      .map((q) => `${q.id}:${OPTION_KEYS.filter((k) => Boolean(q.options?.[k])).join('')}`)
+      .join(','),
+    [questions]
+  );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const baseIds = questionIdsKey ? questionIdsKey.split(',') : [];
-    setOrderIds(shuffled ? shuffleQuestions(baseIds) : baseIds);
+    setOrderIds(shouldShuffleQuestions ? shuffleList(baseIds) : baseIds);
     setCurrentIndex(0);
-  }, [questionIdsKey, shuffled, sessionKey]);
+  }, [questionIdsKey, shouldShuffleQuestions, sessionKey]);
+
+  useLayoutEffect(() => {
+    if (!shouldShuffleOptions || !questionOptionSignature) {
+      setOptionOrderById({});
+      return;
+    }
+    const nextOrder = {};
+    for (const entry of questionOptionSignature.split(',')) {
+      if (!entry) continue;
+      const [id, keysStr] = entry.split(':');
+      const keys = keysStr ? keysStr.split('') : [];
+      nextOrder[id] = shuffleList(keys);
+    }
+    setOptionOrderById(nextOrder);
+  }, [questionOptionSignature, shouldShuffleOptions, sessionKey]);
 
   const orderedQuestions = useMemo(() => {
     const map = new Map(questions.map((q) => [String(q.id), q]));
@@ -107,6 +123,30 @@ export default function PracticeRunner({
   const currentQuestion = orderedQuestions[currentIndex] || null;
   const currentPracticeState = mode === 'practice' ? getPracticeQuestionState(currentQuestion) : null;
   const isPracticeAnswered = mode === 'practice' && Boolean(currentPracticeState?.selectedAnswer);
+
+  const currentDisplayOptions = useMemo(() => {
+    if (!currentQuestion) return [];
+    const availableKeys = OPTION_KEYS.filter((k) => Boolean(currentQuestion.options?.[k]));
+    const shuffledKeys = shouldShuffleOptions ? optionOrderById[String(currentQuestion.id)] : null;
+    const canonicalKeys = Array.isArray(shuffledKeys) && shuffledKeys.length === availableKeys.length
+      ? shuffledKeys
+      : availableKeys;
+    return canonicalKeys.map((canonicalKey, index) => ({
+      displayKey: OPTION_KEYS[index] || canonicalKey,
+      canonicalKey,
+      text: currentQuestion.options[canonicalKey]
+    }));
+  }, [currentQuestion, shouldShuffleOptions, optionOrderById]);
+
+  const canonicalToDisplay = useMemo(
+    () => new Map(currentDisplayOptions.map((opt) => [opt.canonicalKey, opt.displayKey])),
+    [currentDisplayOptions]
+  );
+
+  const currentDisplayOptionsRef = useRef(currentDisplayOptions);
+  useLayoutEffect(() => {
+    currentDisplayOptionsRef.current = currentDisplayOptions;
+  }, [currentDisplayOptions]);
 
   const triggerExamSubmit = useCallback((force = false) => {
     if (examSubmittedRef.current || submittingExam) return;
@@ -191,11 +231,13 @@ export default function PracticeRunner({
       if (['1', '2', '3', '4'].includes(key)) {
         if (isPracticeAnswered) return;
         event.preventDefault();
-        handleSelectOption(OPTION_KEYS[Number(key) - 1]);
+        const picked = currentDisplayOptionsRef.current[Number(key) - 1];
+        if (picked) handleSelectOption(picked.canonicalKey);
       } else if (['a', 'b', 'c', 'd'].includes(lower) && mode === 'practice') {
         if (isPracticeAnswered) return;
         event.preventDefault();
-        handleSelectOption(lower.toUpperCase());
+        const picked = currentDisplayOptionsRef.current.find((opt) => opt.displayKey === lower.toUpperCase());
+        if (picked) handleSelectOption(picked.canonicalKey);
       } else if (lower === 's' && mode === 'practice') {
         event.preventDefault();
         onToggleBookmark?.(currentQuestion.id, !currentQuestion.progress?.is_bookmarked);
@@ -215,7 +257,14 @@ export default function PracticeRunner({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentQuestion, mode, isPracticeAnswered, orderedQuestions.length, handleSelectOption, onToggleBookmark]);
+  }, [
+    currentQuestion,
+    mode,
+    isPracticeAnswered,
+    orderedQuestions.length,
+    handleSelectOption,
+    onToggleBookmark
+  ]);
 
   const examAnsweredCount = useMemo(
     () => orderedQuestions.filter((q) => Boolean(examSelections[q.id])).length,
@@ -265,13 +314,19 @@ export default function PracticeRunner({
                   🔥 Chuỗi {streak}
                 </span>
               )}
-              <button
-                type="button"
-                className={`clay-pb-btn clay-pb-btn-sm ${shuffled ? 'clay-pb-btn-primary' : 'clay-pb-btn-secondary'}`}
-                onClick={() => setShuffled((v) => !v)}
-              >
-                {shuffled ? '🔀 Đang trộn' : '🔀 Trộn câu'}
-              </button>
+              {alwaysShuffle ? (
+                <span className="clay-pb-pill-badge">
+                  🔀 Đang trộn câu &amp; đáp án
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={`clay-pb-btn clay-pb-btn-sm ${shuffled ? 'clay-pb-btn-primary' : 'clay-pb-btn-secondary'}`}
+                  onClick={() => setShuffled((v) => !v)}
+                >
+                  {shuffled ? '🔀 Đang trộn' : '🔀 Trộn câu'}
+                </button>
+              )}
             </>
           ) : (
             <>
@@ -404,65 +459,68 @@ export default function PracticeRunner({
             <p className="clay-pb-question-text">{currentQuestion.question_text}</p>
 
             <div className="clay-pb-options-list" role="radiogroup" aria-label="Các phương án trả lời">
-              {OPTION_KEYS.map((letter) => {
-                const optionText = currentQuestion.options?.[letter];
-                if (!optionText) return null;
-
+              {currentDisplayOptions.map(({ displayKey, canonicalKey, text }) => {
                 const isPractice = mode === 'practice';
                 const selectedAnswer = isPractice
                   ? currentPracticeState.selectedAnswer
                   : examSelections[currentQuestion.id];
                 const correctAnswer = isPractice ? currentPracticeState.correctAnswer : null;
-                const isSelected = selectedAnswer === letter;
+                const isSelected = selectedAnswer === canonicalKey;
                 const hasResult = isPractice && Boolean(selectedAnswer && correctAnswer);
 
                 let stateClass = '';
                 if (hasResult) {
-                  if (letter === correctAnswer) stateClass = 'is-correct';
+                  if (canonicalKey === correctAnswer) stateClass = 'is-correct';
                   else if (isSelected) stateClass = 'is-wrong';
                 } else if (isSelected) {
                   stateClass = 'is-selected';
                 }
 
-                const isChecking = isPractice && checkingQuestionId === `${currentQuestion.id}:${letter}`;
+                const isChecking = isPractice && checkingQuestionId === `${currentQuestion.id}:${canonicalKey}`;
 
                 return (
                   <button
-                    key={letter}
+                    key={canonicalKey}
                     type="button"
                     role="radio"
                     aria-checked={isSelected}
                     disabled={Boolean(checkingQuestionId) || isPracticeAnswered || (mode === 'exam' && submittingExam)}
                     className={`clay-pb-option ${stateClass} ${isChecking ? 'is-checking' : ''}`}
-                    onClick={() => handleSelectOption(letter)}
+                    onClick={() => handleSelectOption(canonicalKey)}
                   >
-                    <span className="clay-pb-option-key">{letter}</span>
-                    <span>{optionText}</span>
+                    <span className="clay-pb-option-key">{displayKey}</span>
+                    <span>{text}</span>
                   </button>
                 );
               })}
             </div>
 
             {/* Giải thích chi tiết ngay sau khi trả lời (chế độ ôn tập) */}
-            {mode === 'practice' && currentPracticeState?.selectedAnswer && (
-              <div
-                className={`clay-pb-explanation ${currentPracticeState.isCorrect ? 'is-correct' : 'is-wrong'}`}
-                role="status"
-              >
-                <div className="clay-pb-explanation-head">
-                  {currentPracticeState.isCorrect ? (
-                    <span>✅ Chính xác! Đáp án đúng là {currentPracticeState.correctAnswer}.</span>
-                  ) : (
-                    <span>
-                      ❌ Bạn chọn {currentPracticeState.selectedAnswer} — Đáp án đúng là {currentPracticeState.correctAnswer}.
-                    </span>
+            {mode === 'practice' && currentPracticeState?.selectedAnswer && (() => {
+              const displaySelectedAnswer = canonicalToDisplay.get(currentPracticeState.selectedAnswer)
+                || currentPracticeState.selectedAnswer;
+              const displayCorrectAnswer = canonicalToDisplay.get(currentPracticeState.correctAnswer)
+                || currentPracticeState.correctAnswer;
+              return (
+                <div
+                  className={`clay-pb-explanation ${currentPracticeState.isCorrect ? 'is-correct' : 'is-wrong'}`}
+                  role="status"
+                >
+                  <div className="clay-pb-explanation-head">
+                    {currentPracticeState.isCorrect ? (
+                      <span>✅ Chính xác! Đáp án đúng là {displayCorrectAnswer}.</span>
+                    ) : (
+                      <span>
+                        ❌ Bạn chọn {displaySelectedAnswer} — Đáp án đúng là {displayCorrectAnswer}.
+                      </span>
+                    )}
+                  </div>
+                  {currentPracticeState.explanation && (
+                    <p className="clay-pb-explanation-body">{currentPracticeState.explanation}</p>
                   )}
                 </div>
-                {currentPracticeState.explanation && (
-                  <p className="clay-pb-explanation-body">{currentPracticeState.explanation}</p>
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             <div className="clay-pb-question-footer">
               <button

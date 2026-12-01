@@ -89,6 +89,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -239,18 +240,21 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
 
     expect(await screen.findByText('Khoa học dữ liệu gồm những trụ cột nào?')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('radio', { name: /D.*Toán & Thống kê/ }));
+    const targetRadio = screen.getByRole('radio', { name: /Toán & Thống kê/ });
+    const expectedDisplayLetter = targetRadio.querySelector('.clay-pb-option-key')?.textContent;
+    fireEvent.click(targetRadio);
 
-    expect(await screen.findByText(/Chính xác! Đáp án đúng là D/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Chính xác! Đáp án đúng là ${expectedDisplayLetter}`))).toBeInTheDocument();
     expect(screen.getByText('Theo biểu đồ Venn của Drew Conway.')).toBeInTheDocument();
 
     // Sau khi đã chọn đáp án ở chế độ ôn tập, bàn phím (1-4 / A-D) và click không được phép chọn lại
     expect(mocks.answerPracticeQuestion).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('radio', { name: /A.*Phương án A/ })).toBeDisabled();
+    expect(mocks.answerPracticeQuestion).toHaveBeenCalledWith('test-token', 'INF0983', '101', 'D');
+    expect(screen.getByRole('radio', { name: /Phương án A/ })).toBeDisabled();
     fireEvent.keyDown(window, { key: '1' });
     fireEvent.keyDown(window, { key: 'a' });
     fireEvent.keyDown(window, { key: 'c' });
-    fireEvent.click(screen.getByRole('radio', { name: /A.*Phương án A/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Phương án A/ }));
     expect(mocks.answerPracticeQuestion).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole('button', { name: /Đánh dấu/ }));
@@ -275,16 +279,19 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
         }
       ]
     });
-    mocks.answerPracticeQuestion.mockResolvedValue({
-      question_id: '101',
-      external_id: 1,
-      selected_answer: 'C',
-      is_correct: false,
-      correct_answer: 'A',
-      explanation: 'Đáp án đúng là A.',
-      attempts: 1,
-      wrong_count: 1,
-      is_bookmarked: false
+    mocks.answerPracticeQuestion.mockImplementation(async (_token, _courseCode, questionId, selectedAnswer) => {
+      const correct = selectedAnswer === 'A' ? 'B' : 'A';
+      return {
+        question_id: questionId,
+        external_id: 1,
+        selected_answer: selectedAnswer,
+        is_correct: false,
+        correct_answer: correct,
+        explanation: 'Giải thích kiểm tra.',
+        attempts: 1,
+        wrong_count: 1,
+        is_bookmarked: false
+      };
     });
 
     renderWithRouter(
@@ -303,9 +310,18 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     fireEvent.keyDown(window, { key: 'c', metaKey: true });
     expect(mocks.answerPracticeQuestion).not.toHaveBeenCalled();
 
+    const radios = screen.getAllByRole('radio');
+    const cSlotRadio = radios.find((el) => el.querySelector('.clay-pb-option-key')?.textContent === 'C');
+    const cSlotCanonicalMatch = cSlotRadio.textContent.match(/Đáp ([ABCD])/);
+    const expectedCanonical = cSlotCanonicalMatch[1];
+    const expectedCorrectCanonical = expectedCanonical === 'A' ? 'B' : 'A';
+    const correctSlotRadio = screen.getByRole('radio', { name: new RegExp(`Đáp ${expectedCorrectCanonical}`) });
+    const expectedCorrectDisplay = correctSlotRadio.querySelector('.clay-pb-option-key')?.textContent;
+
     // Chọn C bằng phím tắt -> khóa không cho đổi sang đáp án khác bằng phím số hoặc chữ
     fireEvent.keyDown(window, { key: 'c' });
-    expect(await screen.findByText(/Bạn chọn C — Đáp án đúng là A/)).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Bạn chọn C — Đáp án đúng là ${expectedCorrectDisplay}`))).toBeInTheDocument();
+    expect(mocks.answerPracticeQuestion).toHaveBeenCalledWith('test-token', 'INF0983', '101', expectedCanonical);
 
     fireEvent.keyDown(window, { key: '1' });
     fireEvent.keyDown(window, { key: 'a' });
@@ -590,7 +606,7 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ôn chương 1/i }));
 
     expect(await screen.findByText('Câu ở tab Tất cả?')).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /A.*Đáp A/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Đáp A/ })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Làm sai' }));
 
@@ -603,11 +619,11 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole('radio', { name: /A.*Đáp A/ })).not.toBeDisabled();
+      expect(screen.getByRole('radio', { name: /Đáp A/ })).not.toBeDisabled();
     });
     expect(screen.queryByText('Đã làm sai ở tab tất cả.')).toBeNull();
 
-    fireEvent.click(screen.getByRole('radio', { name: /A.*Đáp A/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Đáp A/ }));
     expect(await screen.findByText('Đã sửa đúng!')).toBeInTheDocument();
   });
 
@@ -737,5 +753,121 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
         expect.objectContaining({ bank: undefined, chapter: 'all', filter: 'wrong', search: '' })
       );
     });
+  });
+
+  it('always shuffles questions and answer options in specific chapter practice without reshuffling on answer', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+    mocks.getPracticeBankQuestions.mockResolvedValue({
+      bank: { id: '1', course_code: 'INF0983', title: 'KHDL', question_count: 300 },
+      questions: [
+        {
+          id: '101',
+          external_id: 1,
+          chapter_index: 1,
+          chapter_title: 'Chương 1',
+          question_text: 'Câu hỏi gốc số 1?',
+          options: { A: 'Gốc 1A', B: 'Gốc 1B', C: 'Gốc 1C', D: 'Gốc 1D' },
+          correct_answer: null,
+          explanation: null,
+          progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 0, wrong_count: 0 }
+        },
+        {
+          id: '102',
+          external_id: 2,
+          chapter_index: 1,
+          chapter_title: 'Chương 1',
+          question_text: 'Câu hỏi gốc số 2?',
+          options: { A: 'Gốc 2A', B: 'Gốc 2B', C: 'Gốc 2C', D: 'Gốc 2D' },
+          correct_answer: null,
+          explanation: null,
+          progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 0, wrong_count: 0 }
+        },
+        {
+          id: '103',
+          external_id: 3,
+          chapter_index: 1,
+          chapter_title: 'Chương 1',
+          question_text: 'Câu hỏi gốc số 3?',
+          options: { A: 'Gốc 3A', B: 'Gốc 3B', C: 'Gốc 3C', D: 'Gốc 3D' },
+          correct_answer: null,
+          explanation: null,
+          progress: { selected_answer: null, is_correct: null, is_bookmarked: false, attempts: 0, wrong_count: 0 }
+        }
+      ]
+    });
+    mocks.answerPracticeQuestion.mockResolvedValue({
+      question_id: '102',
+      external_id: 2,
+      selected_answer: 'B',
+      is_correct: true,
+      correct_answer: 'B',
+      explanation: 'Giải thích câu 2.',
+      attempts: 1,
+      wrong_count: 0,
+      is_bookmarked: false
+    });
+
+    const firstView = renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    expect(await screen.findByText(/Ôn tập theo chương \(6 chương\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ôn chương 1/i }));
+
+    // Câu hỏi được trộn (Math.random()=0 đẩy [101,102,103] -> [102,103,101])
+    expect(await screen.findByText('Câu hỏi gốc số 2?')).toBeInTheDocument();
+    expect(screen.getByText(/Đang trộn câu & đáp án/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Trộn câu/ })).toBeNull();
+
+    // Đáp án được trộn ([A,B,C,D] -> [B,C,D,A]): slot A hiển thị 'Gốc 2B', slot D hiển thị 'Gốc 2A'
+    const radiosBefore = screen.getAllByRole('radio');
+    expect(radiosBefore.map((r) => r.textContent)).toEqual([
+      'AGốc 2B',
+      'BGốc 2C',
+      'CGốc 2D',
+      'DGốc 2A'
+    ]);
+
+    // Bấm phím '1' (slot A = canonical 'B') -> gửi canonical 'B' và giải thích dùng chữ hiển thị 'A'
+    fireEvent.keyDown(window, { key: '1' });
+    await waitFor(() => {
+      expect(mocks.answerPracticeQuestion).toHaveBeenCalledWith('test-token', 'INF0983', '102', 'B');
+    });
+    expect(await screen.findByText(/Chính xác! Đáp án đúng là A/)).toBeInTheDocument();
+
+    // Thứ tự đáp án không bị trộn lại sau khi nhận response
+    const radiosAfter = screen.getAllByRole('radio');
+    expect(radiosAfter.map((r) => r.textContent)).toEqual([
+      'AGốc 2B',
+      'BGốc 2C',
+      'CGốc 2D',
+      'DGốc 2A'
+    ]);
+
+    firstView.unmount();
+
+    // Ôn toàn bộ 300 câu (chapter: 'all') vẫn giữ thứ tự tuần tự mặc định và có nút bật/tắt Trộn câu
+    renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    expect(await screen.findByText(/Ôn toàn bộ 300 câu/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu ôn/i }));
+
+    expect(await screen.findByText('Câu hỏi gốc số 1?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Trộn câu/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      'AGốc 1A',
+      'BGốc 1B',
+      'CGốc 1C',
+      'DGốc 1D'
+    ]);
   });
 });

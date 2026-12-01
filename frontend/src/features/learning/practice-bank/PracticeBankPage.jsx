@@ -75,6 +75,7 @@ export default function PracticeBankPage() {
   const [checkingKey, setCheckingKey] = useState(null);
   const [resettingTarget, setResettingTarget] = useState(null);
   const [wrongSessionNonce, setWrongSessionNonce] = useState(0);
+  const [practiceSessionNonce, setPracticeSessionNonce] = useState(0);
   const [examSession, setExamSession] = useState(null);
   const [examSummary, setExamSummary] = useState(null);
 
@@ -262,6 +263,7 @@ export default function PracticeBankPage() {
   });
 
   const handleStartPractice = useCallback(({ chapter = 'all', filter = 'all', title = 'Ôn tập trắc nghiệm' }) => {
+    setPracticeSessionNonce((n) => n + 1);
     if (filter === 'wrong') {
       setWrongSessionNonce((n) => n + 1);
     }
@@ -313,6 +315,11 @@ export default function PracticeBankPage() {
     }
     setSearchParams(next, { replace: true });
   }, [setSearchParams]);
+
+  const isSpecificChapterPractice = practiceScope.chapter !== 'all'
+    && practiceScope.chapter !== null
+    && practiceScope.chapter !== undefined
+    && String(practiceScope.chapter).trim() !== '';
 
   const breadcrumb = (
     <nav className="clay-pb-breadcrumb" aria-label="Đường dẫn phòng ôn tập">
@@ -461,7 +468,8 @@ export default function PracticeBankPage() {
           error={questionsQuery.error}
           filter={practiceScope.filter}
           search={practiceScope.search}
-          sessionKey={practiceScope.filter === 'wrong' ? wrongSessionNonce : 0}
+          alwaysShuffle={isSpecificChapterPractice}
+          sessionKey={practiceScope.filter === 'wrong' ? wrongSessionNonce : practiceSessionNonce}
           checkingQuestionId={checkingKey}
           onFilterChange={(nextFilter) => {
             if (nextFilter === 'wrong') {
