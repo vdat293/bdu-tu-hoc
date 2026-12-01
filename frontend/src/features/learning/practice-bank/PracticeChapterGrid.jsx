@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { chapterTone, formatDuration } from './practice-bank.utils.js';
 
 const EXAM_COUNTS = [20, 50, 60];
@@ -11,6 +12,7 @@ function examDurationMinutes(count) {
 
 export default function PracticeChapterGrid({
   summary,
+  simulationPath,
   initialExamMode = false,
   startingExam = false,
   resettingChapter = null,
@@ -28,6 +30,9 @@ export default function PracticeChapterGrid({
   const completion = Number(stats.completion_percent || 0);
   const primaryBank = banks.find((b) => b.is_primary) || bank;
   const examChapterCount = Number(primaryBank?.chapter_count || chapters.length || 6);
+  const mockExamDescription = banks.length > 1
+    ? `Mô phỏng 50 câu · 25 phút, chỉ lấy câu hỏi từ Bộ trọng tâm (${examChapterCount} chương) & phân tích chương yếu.`
+    : `Mô phỏng 50 câu · 25 phút, chọn ngẫu nhiên đều khắp ${chapters.length || 6} chương & phân tích chương yếu.`;
   const bankBadge = banks.length > 1
     ? (bank.is_primary === false ? '📚 Bộ Ôn Tập Phụ' : '✨ Bộ Ôn Tập Trọng Tâm')
     : '🧩 Phòng Ôn Tập Tham Khảo';
@@ -145,35 +150,41 @@ export default function PracticeChapterGrid({
         >
           <div>
             <div className="clay-pb-mode-icon" aria-hidden="true">⏱️</div>
-            <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>Thi thử tổng hợp</h2>
+            <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>
+              {simulationPath ? 'Mô phỏng thi thật' : 'Thi thử tổng hợp'}
+            </h2>
             <p className="clay-pb-mode-desc">
-              {banks.length > 1
-                ? `Mô phỏng 50 câu · 25 phút, chỉ lấy câu hỏi từ Bộ trọng tâm (${examChapterCount} chương) & phân tích chương yếu.`
-                : `Mô phỏng 50 câu · 25 phút, chọn ngẫu nhiên đều khắp ${chapters.length || 6} chương & phân tích chương yếu.`}
+              {simulationPath ? '50 câu · 25 phút. Đề ngẫu nhiên từ cả hai ngân hàng câu hỏi.' : mockExamDescription}
             </p>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div className="clay-pb-exam-pills" role="group" aria-label="Số câu thi thử">
-              {EXAM_COUNTS.map((count) => (
-                <button
-                  key={count}
-                  type="button"
-                  className={`clay-pb-count-pill ${examCount === count ? 'is-active' : ''}`}
-                  onClick={() => setExamCount(count)}
-                >
-                  {count} câu · {examDurationMinutes(count)}p
-                </button>
-              ))}
+          {simulationPath ? (
+            <Link to={simulationPath} reloadDocument className="clay-pb-btn clay-pb-btn-mint clay-pb-btn-sm">
+              Vào phòng thi →
+            </Link>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="clay-pb-exam-pills" role="group" aria-label="Số câu thi thử">
+                {EXAM_COUNTS.map((count) => (
+                  <button
+                    key={count}
+                    type="button"
+                    className={`clay-pb-count-pill ${examCount === count ? 'is-active' : ''}`}
+                    onClick={() => setExamCount(count)}
+                  >
+                    {count} câu · {examDurationMinutes(count)}p
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="clay-pb-btn clay-pb-btn-mint clay-pb-btn-sm"
+                disabled={startingExam}
+                onClick={() => onStartExam({ count: examCount })}
+              >
+                {startingExam ? 'Đang tạo đề...' : `Bắt đầu thi ${examCount} câu · ${examDurationMinutes(examCount)}p →`}
+              </button>
             </div>
-            <button
-              type="button"
-              className="clay-pb-btn clay-pb-btn-mint clay-pb-btn-sm"
-              disabled={startingExam}
-              onClick={() => onStartExam({ count: examCount })}
-            >
-              {startingExam ? 'Đang tạo đề...' : `Bắt đầu thi ${examCount} câu · ${examDurationMinutes(examCount)}p →`}
-            </button>
-          </div>
+          )}
         </article>
       </section>
 

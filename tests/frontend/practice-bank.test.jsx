@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -187,6 +187,23 @@ describe('PracticeBankPage first-time reference disclaimer dialog', () => {
 describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
   beforeEach(() => {
     window.localStorage.setItem(buildPracticeDisclaimerKey('24050001', 'INF0983'), '1');
+    window.localStorage.setItem(buildPracticeDisclaimerKey('24050001', 'INF1003'), '1');
+  });
+
+  it('replaces the INF0983 mock-exam card with a link to the standalone exam', async () => {
+    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+    renderWithRouter(
+      <Routes>
+        <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+      </Routes>,
+      ['/learning/INF0983/practice']
+    );
+
+    const modes = await screen.findByRole('region', { name: 'Chế độ ôn tập nhanh' });
+    expect(within(modes).getByRole('heading', { name: 'Mô phỏng thi thật' })).toBeInTheDocument();
+    expect(within(modes).getByRole('link', { name: /Vào phòng thi/ })).toHaveAttribute('href', '/learning/INF0983/mo-phong');
+    expect(within(modes).queryByRole('group', { name: 'Số câu thi thử' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Tổng quan ngân hàng ôn tập' })).queryByRole('link')).not.toBeInTheDocument();
   });
 
   it('displays 6 chapters, enters chapter practice, answers a question with explanation, and toggles bookmark', async () => {
@@ -331,10 +348,12 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
   });
 
   it('starts and submits a mock exam and renders chapter breakdown summary', async () => {
-    mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
+    const summary = makeSummary();
+    summary.bank.course_code = 'INF1003';
+    mocks.getPracticeBankSummary.mockResolvedValue(summary);
     mocks.startPracticeMockExam.mockResolvedValue({
       bank_id: '1',
-      course_code: 'INF0983',
+      course_code: 'INF1003',
       chapter_index: null,
       total_questions: 2,
       time_limit_seconds: 900,
@@ -401,14 +420,14 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
       <Routes>
         <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
       </Routes>,
-      ['/learning/INF0983/practice']
+      ['/learning/INF1003/practice']
     );
 
     expect(await screen.findByText(/Thi thử tổng hợp/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '50 câu · 25p' })).toHaveClass('is-active');
     fireEvent.click(screen.getByRole('button', { name: /Bắt đầu thi 50 câu · 25p/i }));
     await waitFor(() => {
-      expect(mocks.startPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF0983', { count: 50, chapters: undefined });
+      expect(mocks.startPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF1003', { count: 50, chapters: undefined });
     });
 
     expect(await screen.findByText('Câu thi thử 1?')).toBeInTheDocument();
@@ -631,7 +650,7 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     mocks.getPracticeBankSummary.mockResolvedValue(makeSummary({
       bank: {
         id: '2',
-        course_code: 'INF0983',
+        course_code: 'INF1003',
         bank_key: 'supplementary',
         is_primary: false,
         title: 'Ngân hàng ôn tập phụ 300 câu',
@@ -647,7 +666,7 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     mocks.startPracticeMockExam.mockResolvedValue({
       bank_id: '1',
       bank_key: 'primary',
-      course_code: 'INF0983',
+      course_code: 'INF1003',
       chapter_index: null,
       total_questions: 1,
       time_limit_seconds: 300,
@@ -691,7 +710,7 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     });
 
     mocks.getPracticeBankQuestions.mockResolvedValue({
-      bank: { id: '1', course_code: 'INF0983', title: 'Bộ trọng tâm', question_count: 300 },
+      bank: { id: '1', course_code: 'INF1003', title: 'Bộ trọng tâm', question_count: 300 },
       questions: [
         {
           id: '101',
@@ -719,14 +738,14 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
           }
         />
       </Routes>,
-      ['/learning/INF0983/practice?bank=supplementary']
+      ['/learning/INF1003/practice?bank=supplementary']
     );
 
     expect(await screen.findByText(/chỉ lấy câu hỏi từ Bộ trọng tâm \(6 chương\)/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Bắt đầu thi 50 câu · 25p/i }));
     await waitFor(() => {
-      expect(mocks.startPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF0983', { count: 50, chapters: undefined });
+      expect(mocks.startPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF1003', { count: 50, chapters: undefined });
     });
 
     expect(await screen.findByText(/Thi thử tổng hợp · Bộ trọng tâm \(1 câu\)/)).toBeInTheDocument();
@@ -734,7 +753,7 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Nộp bài thi/i })[0]);
 
     await waitFor(() => {
-      expect(mocks.submitPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF0983', {
+      expect(mocks.submitPracticeMockExam).toHaveBeenCalledWith('test-token', 'INF1003', {
         answers: [{ questionId: '101', selectedAnswer: 'B' }],
         durationSeconds: expect.any(Number),
         chapterIndex: null
@@ -745,11 +764,11 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ôn ngay câu làm sai/i }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('location')).toHaveTextContent('/learning/INF0983/practice');
+      expect(screen.getByTestId('location')).toHaveTextContent('/learning/INF1003/practice');
       expect(screen.getByTestId('location')).not.toHaveTextContent('bank=supplementary');
       expect(mocks.getPracticeBankQuestions).toHaveBeenCalledWith(
         'test-token',
-        'INF0983',
+        'INF1003',
         expect.objectContaining({ bank: undefined, chapter: 'all', filter: 'wrong', search: '' })
       );
     });

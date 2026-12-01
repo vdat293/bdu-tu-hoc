@@ -1,3 +1,64 @@
+.course-exam-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  margin-bottom: 24px;
+  padding: clamp(20px, 3vw, 30px);
+  border: 1px solid #5574e3;
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 90% 0%, rgb(108 139 255 / 30%), transparent 62%),
+    linear-gradient(115deg, #172569, #2142ae 68%, #21388c);
+  box-shadow: 0 8px 22px rgb(20 37 107 / 22%);
+}
+
+.course-exam-banner-copy { flex: 1 1 320px; min-width: 0; }
+
+.course-exam-banner h2 {
+  margin: 0 0 8px;
+  color: #fff;
+  font-size: clamp(1.45rem, 2.6vw, 2rem);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.course-exam-banner p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  margin: 0;
+  color: #e3ebff;
+  font-size: .94rem;
+}
+
+.course-exam-banner p strong { color: #ffde75; }
+
+.course-exam-banner .course-exam-banner-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  background: #ffda61;
+  color: #16265a;
+  box-shadow: 0 3px 0 #d8a52c, 0 8px 16px rgb(14 25 77 / 28%);
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.course-exam-banner .course-exam-banner-link:hover { background: #ffe489; }
+.course-exam-banner-link:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+
+@media (max-width: 560px) {
+  .course-exam-banner { border-radius: 20px; }
+  .course-exam-banner-link { width: 100%; }
+}
+
 .quiz-composer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 /* Theme-aware: these controls are rendered inside the app composer modal. */
 .quiz-file-btn {

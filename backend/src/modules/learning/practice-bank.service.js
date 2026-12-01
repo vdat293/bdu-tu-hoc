@@ -72,7 +72,7 @@ function escapeLikePattern(value) {
   return String(value).replace(/[\\%_]/g, '\\$&');
 }
 
-function shuffleArray(items, rng = Math.random) {
+export function shuffleArray(items, rng = Math.random) {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
@@ -84,7 +84,7 @@ function shuffleArray(items, rng = Math.random) {
 /**
  * Chọn đề thi thử phân bổ đều theo các chương có trong danh sách câu hỏi.
  */
-function selectBalancedExamQuestions(rows, requestedCount, rng = Math.random) {
+export function selectBalancedExamQuestions(rows, requestedCount, rng = Math.random) {
   const totalAvailable = rows.length;
   const targetCount = Math.min(totalAvailable, Math.max(1, requestedCount));
   if (targetCount === 0) return [];

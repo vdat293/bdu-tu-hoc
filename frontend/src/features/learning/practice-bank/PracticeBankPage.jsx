@@ -449,6 +449,7 @@ export default function PracticeBankPage() {
           )}
           <PracticeChapterGrid
             summary={summaryQuery.data}
+            simulationPath={courseCode?.toUpperCase() === 'INF0983' ? `${courseUrl}/mo-phong` : undefined}
             initialExamMode={initialModeParam === 'exam'}
             startingExam={startExamMutation.isPending}
             resettingChapter={resettingTarget}

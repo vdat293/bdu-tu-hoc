@@ -6,6 +6,7 @@
  */
 import { ApiController } from './_shared/http-deps.js';
 import { Inf1003DeployController } from '../modules/learning/inf1003-deploy.controller.js';
+import { Inf0983ExamController } from '../modules/learning/inf0983-exam.controller.js';
 import { PracticeBankController } from '../modules/learning/practice-bank.controller.js';
 
 export function registerLearningRoutes(router, deps = {}) {
@@ -33,6 +34,12 @@ export function registerLearningRoutes(router, deps = {}) {
   router.post('/learning/courses/:courseCode/practice-bank/exam/start', PracticeBankController.startPracticeMockExam);
   router.post('/learning/courses/:courseCode/practice-bank/exam/submit', PracticeBankController.submitPracticeMockExam);
   router.delete('/learning/courses/:courseCode/practice-bank/progress', PracticeBankController.resetPracticeBankProgress);
+
+  router.get('/learning/courses/INF0983/exam-simulation', Inf0983ExamController.get);
+  router.post('/learning/courses/INF0983/exam-simulation', Inf0983ExamController.start);
+  router.post('/learning/courses/INF0983/exam-simulation/validate', Inf0983ExamController.validate);
+  router.post('/learning/courses/INF0983/exam-simulation/block', Inf0983ExamController.block);
+  router.post('/learning/courses/INF0983/exam-simulation/:attemptId', Inf0983ExamController.update);
 
   router.get('/learning/courses/:courseCode/guide', ApiController.getCourseGuide);
   router.get('/learning/courses/:courseCode/guides/:lessonId/progress', ApiController.getGuideProgress);

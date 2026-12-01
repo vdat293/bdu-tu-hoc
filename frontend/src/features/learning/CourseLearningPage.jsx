@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   createCoursePost,
   deleteCoursePost,
@@ -580,6 +580,18 @@ export default function CourseLearningPage() {
 
         {/* Phòng Ôn tập Trắc nghiệm riêng theo phong cách Claymorphism (tách biệt với Bộ đề cũ) */}
         <PracticeBankEntryCard courseCode={courseCode} />
+
+        {courseCode?.toUpperCase() === 'INF0983' && (
+          <section className="course-exam-banner" aria-labelledby="course-exam-title">
+            <div className="course-exam-banner-copy">
+              <h2 id="course-exam-title">Mô phỏng thi thật</h2>
+              <p><strong>50 câu · 25 phút</strong> <span>Đề ngẫu nhiên từ hai ngân hàng câu hỏi.</span></p>
+            </div>
+            <Link className="course-exam-banner-link" to="/learning/INF0983/mo-phong" reloadDocument>
+              Vào phòng thi <span aria-hidden="true">→</span>
+            </Link>
+          </section>
+        )}
 
         {/* Bộ đề trắc nghiệm riêng của môn học (thay quiz-post cũ) */}
         <QuizSetSection

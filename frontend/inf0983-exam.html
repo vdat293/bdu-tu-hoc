@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="vi">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kiểm tra trắc nghiệm</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #222;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: manipulation;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #ui-controls {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            z-index: 9999;
+            display: flex;
+            gap: 8px;
+        }
+
+        .ui-btn {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            color: white;
+            border-radius: 8px;
+            padding: 6px 10px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            user-select: none;
+            transition: all 0.2s;
+        }
+
+        .ui-btn:hover {
+            background: rgba(255, 255, 255, 0.4);
+            transform: scale(1.05);
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 960px;
+            height: 740px;
+            background: linear-gradient(135deg, #89f7fe 0%, #66a6ff 100%);
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #333;
+            /* Khung luôn thiết kế 960x740 rồi co/giãn cho vừa màn hình (xem hàm vuaManHinh) -> mọi máy cùng một bố cục */
+            flex: none;
+            transform: scale(var(--ti-le, 1));
+            transform-origin: center center;
+        }
+
+        #startScreen,
+        #gameScreen,
+        #resultScreen {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(5px);
+            padding: 20px;
+            box-sizing: border-box;
+            text-align: center;
+            transition: opacity 0.5s ease-in-out;
+        }
+
+        #gameScreen,
+        #resultScreen {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #startScreen.active,
+        #gameScreen.active,
+        #resultScreen.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .title-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            margin-bottom: 4px;
+        }
+
+        .title-logo {
+            height: 50px;
+            width: auto;
+        }
+
+        .title {
+            font-size: 34px;
+            font-weight: bold;
+            color: #007bff;
+            margin: 0;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .subtitle {
+            font-size: 28px;
+            color: #555;
+            margin-top: 4px;
+            margin-bottom: 12px;
+        }
+
+        .instruction {
+            font-size: 20px;
+            color: #555;
+            margin-top: 0;
+            margin-bottom: 12px;
+        }
+
+        input[type="text"],
+        select {
+            padding: 12px 20px;
+            margin: 6px 0;
+            border: 2px solid #007bff;
+            border-radius: 10px;
+            font-size: 24px;
+            width: 70%;
+            max-width: 300px;
+            box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1);
+            transition: all 0.3s ease;
+        }
+
+        input[type="text"]:focus,
+        select:focus {
+            border-color: #0056b3;
+            box-shadow: 0 0 8px rgba(0, 123, 255, 0.4);
+            outline: none;
+        }
+
+        .start-button,
+        .retry-button,
+        .check-button {
+            background: linear-gradient(45deg, #28a745, #218838);
+            color: white;
+            padding: 12px 25px;
+            border: none;
+            border-radius: 15px;
+            font-size: 24px;
+            font-weight: bold;
+            cursor: pointer;
+            margin: 6px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+            transition: all 0.3s ease;
+            text-transform: uppercase;
+        }
+
+        .check-button {
+            background: linear-gradient(45deg, #17a2b8, #138496);
+        }
+
+        .start-button:disabled,
+        .check-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .start-button:hover:not(:disabled),
+        .retry-button:hover,
+        .check-button:hover:not(:disabled) {
+            transform: translateY(-3px) scale(1.02);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Nút NỘP BÀI: xanh lá (xanh hy vọng), khác màu xanh dương của các ô đáp án */
+        #submitButton {
+            flex: none;
+            background: linear-gradient(45deg, #2ecc71, #1e9e57);
+            color: #fff;
+            padding: 8px 28px;
+            border: none;
+            border-radius: 12px;
+            font-size: 20px;
+            font-weight: bold;
+            letter-spacing: 1px;
+            cursor: pointer;
+            margin: 4px 0 6px;
+            box-shadow: 0 4px 12px rgba(30, 158, 87, 0.4);
+            transition: all 0.2s ease;
+        }
+
+        #submitButton::before {
+            content: "📤 ";
+        }
+
+        #submitButton:hover {
+            transform: translateY(-2px) scale(1.03);
+            box-shadow: 0 6px 16px rgba(30, 158, 87, 0.5);
+        }
+
+        #submitButton:active {
+            transform: translateY(1px) scale(0.98);
+        }
+
+        #validationMessage {
+            font-size: 18px;
+            margin-top: 6px;
+            min-height: 36px;
+            font-weight: bold;
+        }
+
+        .validation-success {
+            color: #28a745;
+        }
+
+        .validation-error {
+            color: #dc3545;
+        }
+
+        .cheating-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.95);
+            color: #ff4444;
+            font-size: 32px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+            text-align: center;
+            flex-direction: column;
+            gap: 30px;
+            backdrop-filter: blur(8px);
+        }
+
+        .cheating-overlay button {
+            padding: 15px 30px;
+            font-size: 24px;
+            background: #ff4444;
+            color: white;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .cheating-overlay button:hover {
+            background: #cc0000;
+            transform: scale(1.05);
+        }
+
+        .practice-return {
+            color: #0056b3;
+            font-size: 17px;
+            font-weight: bold;
+            text-underline-offset: 3px;
+        }
+
+        #startScreen .practice-return {
+            margin-top: 8px;
+        }
+
+        .cheating-actions {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .cheating-overlay .practice-return {
+            color: #fff;
+        }
+
+        /* Chừa chỗ cho hàng giờ (trên) và số câu (dưới); câu hỏi dài thì cuộn bên trong, không đè lên 2 hàng này */
+        #gameScreen {
+            padding-top: 80px;
+            padding-bottom: 80px;
+        }
+
+        #questionContainer {
+            width: 90%;
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
+            margin-bottom: 15px;
+            box-sizing: border-box;
+            flex: 0 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+        }
+
+        #questionContainer::-webkit-scrollbar {
+            width: 14px;
+        }
+
+        #questionContainer::-webkit-scrollbar-thumb {
+            background: #66a6ff;
+            border-radius: 7px;
+        }
+
+        #questionContainer::-webkit-scrollbar-track {
+            background: #e6f0ff;
+            border-radius: 7px;
+        }
+
+        #questionContainer.con-cuon::after {
+            content: "▼ Kéo xuống để xem hết các đáp án ▼";
+            position: sticky;
+            bottom: -20px;
+            display: block;
+            margin: 10px -20px -20px;
+            padding: 6px;
+            background: #fff3cd;
+            color: #b35900;
+            font-size: 18px;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        #questionText {
+            font-size: 34px;
+            font-weight: bold;
+            margin-top: 0;
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        #optionsContainer {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+
+        .option-button {
+            background: linear-gradient(135deg, #f0f8ff, #e0f2ff);
+            border: 2px solid #007bff;
+            border-radius: 12px;
+            padding: 15px;
+            font-size: 24px;
+            text-align: left;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            box-shadow: 0 3px 8px rgba(0, 0, 0, 0.1);
+            color: #333;
+            display: flex;
+            align-items: center;
+        }
+
+        .option-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 12px rgba(0, 0, 0, 0.2);
+            background: linear-gradient(135deg, #e0f2ff, #cce6ff);
+        }
+
+        .option-button.selected {
+            border-color: #ffc107;
+            background: #fff3cd;
+            box-shadow: 0 0 10px rgba(255, 193, 7, 0.5);
+        }
+
+        .option-button.correct {
+            background: linear-gradient(45deg, #28a745, #218838);
+            color: white;
+            border-color: #28a745;
+            animation: pulseGreen 0.5s forwards;
+        }
+
+        .option-button.wrong {
+            background: linear-gradient(45deg, #dc3545, #c82333);
+            color: white;
+            border-color: #dc3545;
+            animation: shakeRed 0.5s forwards;
+        }
+
+        .option-button.disabled {
+            pointer-events: none;
+            opacity: 0.7;
+        }
+
+        @keyframes pulseGreen {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.05);
+                box-shadow: 0 0 20px rgba(40, 167, 69, 0.8);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+
+        @keyframes shakeRed {
+
+            0%,
+            100% {
+                transform: translateX(0);
+            }
+
+            20%,
+            60% {
+                transform: translateX(-5px);
+            }
+
+            40%,
+            80% {
+                transform: translateX(5px);
+            }
+        }
+
+        .feedback {
+            font-size: 34px;
+            font-weight: bold;
+            margin-top: 10px;
+            min-height: 40px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .feedback.correct {
+            color: #28a745;
+        }
+
+        .feedback.wrong {
+            color: #dc3545;
+        }
+
+        #timer,
+        #scoreDisplay,
+        #questionCounter {
+            font-size: 34px;
+            font-weight: bold;
+            color: #007bff;
+            margin-bottom: 8px;
+            text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.1);
+        }
+
+        #timer {
+            position: absolute;
+            top: 15px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 8px 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        #scoreDisplay {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 8px 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        #questionCounter {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.7);
+            padding: 8px 15px;
+            border-radius: 10px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        #resultScreen h2 {
+            font-size: 40px;
+            color: #007bff;
+            margin-bottom: 12px;
+            text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.2);
+        }
+
+        #finalScore {
+            font-size: 48px;
+            font-weight: bold;
+            color: #28a745;
+            margin-bottom: 12px;
+        }
+
+        #resultMessage {
+            font-size: 30px;
+            color: #555;
+            margin-bottom: 20px;
+        }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background-color: #ffeb3b;
+            border-radius: 50%;
+            opacity: 0;
+            animation: confetti-fall 3s forwards;
+        }
+
+        @keyframes confetti-fall {
+            0% {
+                transform: translate(0, 0) rotate(0deg);
+                opacity: 1;
+            }
+
+            100% {
+                transform: translate(var(--x), var(--y)) rotate(var(--rot));
+                opacity: 0;
+            }
+        }
+
+        #examSelect {
+            padding: 12px 20px;
+            margin: 6px 0;
+            border: 2px solid #007bff;
+            border-radius: 10px;
+            font-size: 24px;
+            width: 70%;
+            max-width: 300px;
+        }
+
+        /* Tên môn: nhỏ hơn tiêu đề chính 3 cỡ, màu riêng */
+        #tenMonTieuDe {
+            font-size: 28px;
+            color: #d35400;
+        }
+
+        /* Nhãn bên trái + ô chọn môn */
+        .chon-mon {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            width: 100%;
+            margin: 6px 0;
+        }
+
+        .chon-mon #examSelect {
+            margin: 0;
+        }
+
+        .nhan-chon-mon {
+            font-size: 20px;
+            font-weight: bold;
+            color: #d35400;
+            white-space: nowrap;
+        }
+
+        .loading-message {
+            color: #007bff;
+            font-size: 20px;
+            margin-top: 10px;
+        }
+
+        .error-message {
+            color: #dc3545;
+            font-size: 18px;
+            margin-top: 8px;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+            width: 100%;
+            margin: 6px 0;
+        }
+
+        .input-group input,
+        .input-group select {
+            width: calc(50% - 20px);
+            min-width: 200px;
+        }
+
+        .button-group {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            margin-top: 8px;
+        }
+
+        @media (max-width: 700px) {
+            .input-group {
+                flex-direction: column;
+                align-items: center;
+            }
+
+            .input-group input,
+            .input-group select {
+                width: 80%;
+            }
+        }
+
+        /* Không cho bôi đen / nhấn giữ để sao chép, lưu hình, tra cứu */
+        #gameScreen,
+        #gameScreen * {
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
+        }
+
+        #questionImage {
+            display: none;
+            max-width: 100%;
+            max-height: 260px;
+            margin: 15px auto;
+            object-fit: contain;
+        }
+
+        /* Hình mờ MSSV - họ tên - giờ (truy vết ảnh chụp màn hình) */
+        #hinhMo {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 9000;
+            background-repeat: repeat;
+        }
+
+        /* Hộp xác nhận trong trang (thay cho confirm() vì hộp thoại hệ thống làm điện thoại mất focus) */
+        #bangMang {
+            position: fixed;
+            left: 50%;
+            top: 8px;
+            transform: translateX(-50%);
+            z-index: 9600;
+            max-width: min(92vw, 720px);
+            background: #fff3cd;
+            color: #7a4b00;
+            border: 2px solid #e0a800;
+            border-radius: 10px;
+            padding: 10px 14px;
+            font-size: 17px;
+            font-weight: bold;
+            text-align: center;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+            pointer-events: none;
+        }
+
+        #bangMang .practice-return {
+            display: inline-block;
+            padding: 4px 0;
+            pointer-events: auto;
+        }
+
+        .hop-xac-nhan {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.6);
+            z-index: 9500;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .hop-xac-nhan>div {
+            background: #fff;
+            border-radius: 14px;
+            padding: 20px;
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+            font-size: 20px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+        }
+
+        .hop-xac-nhan button {
+            font-size: 18px;
+            padding: 10px 22px;
+            margin: 14px 6px 0;
+            border: none;
+            border-radius: 10px;
+            color: #fff;
+            cursor: pointer;
+        }
+
+        .hop-xac-nhan .nut-dong-y {
+            background: #dc3545;
+        }
+
+        .hop-xac-nhan .nut-huy {
+            background: #6c757d;
+        }
+
+        .hop-xac-nhan .practice-return {
+            display: block;
+            margin-top: 8px;
+        }
+
+        /* ---------- ĐIỆN THOẠI / MÁY TÍNH BẢNG ---------- */
+        @media (max-width: 760px),
+        (pointer: coarse) {
+            body {
+                display: block;
+                height: auto;
+                min-height: 100vh;
+                overflow: auto;
+            }
+
+            #ui-controls {
+                display: none;
+            }
+
+            #gameContainer {
+                width: 100%;
+                height: auto;
+                min-height: 100vh;
+                min-height: 100dvh;
+                border-radius: 0;
+                box-shadow: none;
+                display: block;
+                transform: none;
+            }
+
+            #questionContainer {
+                overflow-y: visible;
+            }
+
+            #startScreen,
+            #gameScreen,
+            #resultScreen {
+                position: relative;
+                display: none;
+                min-height: 100vh;
+                min-height: 100dvh;
+                justify-content: flex-start;
+                padding: 16px 12px 24px;
+                backdrop-filter: none;
+            }
+
+            #startScreen.active,
+            #gameScreen.active,
+            #resultScreen.active {
+                display: flex;
+            }
+
+            #gameScreen {
+                padding-top: 64px;
+                padding-bottom: 72px;
+            }
+
+            .title-container {
+                flex-direction: column;
+                gap: 6px;
+            }
+
+            .title {
+                font-size: 20px;
+            }
+
+            #tenMonTieuDe {
+                font-size: 17px;
+            }
+
+            .chon-mon {
+                gap: 8px;
+            }
+
+            .chon-mon #examSelect {
+                width: auto;
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+
+            .nhan-chon-mon {
+                font-size: 15px;
+            }
+
+            .instruction {
+                font-size: 15px;
+            }
+
+            input[type="text"],
+            select,
+            #examSelect {
+                font-size: 17px;
+                padding: 10px 14px;
+                width: 90%;
+                max-width: none;
+            }
+
+            .input-group input,
+            .input-group select {
+                width: 90%;
+                min-width: 0;
+            }
+
+            .start-button,
+            .retry-button,
+            .check-button {
+                font-size: 17px;
+                padding: 10px 18px;
+            }
+
+            #validationMessage {
+                font-size: 15px;
+            }
+
+            .loading-message {
+                font-size: 15px;
+            }
+
+            #timer,
+            #scoreDisplay,
+            #questionCounter {
+                font-size: 18px;
+                padding: 6px 10px;
+            }
+
+            #timer {
+                top: 10px;
+                left: 10px;
+            }
+
+            #scoreDisplay {
+                top: 10px;
+                right: 10px;
+            }
+
+            #questionCounter {
+                bottom: 12px;
+            }
+
+            #questionContainer {
+                width: 100%;
+                padding: 12px;
+                box-sizing: border-box;
+            }
+
+            #questionText {
+                font-size: 18px !important;
+            }
+
+            #optionsContainer {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+
+            .option-button {
+                font-size: 16px;
+                padding: 12px;
+            }
+
+            .option-button:hover {
+                transform: none;
+            }
+
+            .feedback {
+                font-size: 20px;
+            }
+
+            #submitButton {
+                font-size: 17px;
+                padding: 10px 20px;
+            }
+
+            #resultScreen h2 {
+                font-size: 26px;
+            }
+
+            #finalScore {
+                font-size: 30px;
+            }
+
+            #resultMessage {
+                font-size: 20px;
+            }
+
+            .cheating-overlay {
+                font-size: 20px;
+                padding: 16px;
+                box-sizing: border-box;
+            }
+
+            .cheating-overlay button {
+                font-size: 18px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="ui-controls">
+        <button id="btnVolDown" class="ui-btn">🔉 -</button>
+        <button id="btnMute" class="ui-btn">🔊</button>
+        <button id="btnVolUp" class="ui-btn">🔊 +</button>
+    </div>
+
+    <div id="gameContainer">
+        <div id="startScreen" class="active">
+            <div class="title-container">
+                <img src="/assets/images/logo-bdu-2024.png" alt="Logo" class="title-logo">
+                <h1 class="title">HỆ THỐNG THI TRẮC NGHIỆM</h1>
+            </div>
+            <h1 class="title" id="tenMonTieuDe" style="margin-top: 0;">TÊN MÔN: </h1>
+            <p class="instruction">Nhập thông tin → kiểm tra → chọn môn → bắt đầu! (mỗi sinh viên nhận một đề ngẫu
+                nhiên)</p>
+            <div class="input-group">
+                <input type="text" id="playerName" placeholder="Họ và tên" maxlength="100">
+                <input type="text" id="studentId" placeholder="Mã số sinh viên" maxlength="20" autocomplete="off">
+            </div>
+            <select id="playerClass" autocomplete="off">
+                <option value="">Chọn Lớp</option>
+                <option value="26TH01">26TH01</option>
+                <option value="26TH02">26TH02</option>
+                <option value="26TH03">26TH03</option>
+                <option value="27TH01">27TH01</option>
+                <option value="27TH02">27TH02</option>
+                <option value="27TH03">27TH03</option>
+                <option value="28TH01">28TH01</option>
+                <option value="28TH02">28TH02</option>
+                <option value="28TH03">28TH03</option>
+                <option value="24TH01">24TH01</option>
+                <option value="24TH02">24TH02</option>
+                <option value="25TH01">25TH01</option>
+                <option value="25TH02">25TH02</option>
+                <option value="21TH01">21TH01</option>
+                <option value="23TH01">23TH01</option>
+
+            </select>
+            <div class="button-group">
+                <button id="checkInfoButton" class="check-button">KIỂM TRA</button>
+                <button id="startButton" class="start-button" disabled>BẮT ĐẦU</button>
+            </div>
+            <div id="validationMessage"></div>
+            <!-- Danh sách môn lấy từ thư mục mon_thi/ qua /api/mon_thi -->
+            <div class="chon-mon">
+                <span class="nhan-chon-mon">Hãy chọn môn thi ▶</span>
+                <select id="examSelect"></select>
+            </div>
+            <div id="loadingStatus" class="loading-message"></div>
+            <a class="practice-return" href="/learning/INF0983/practice">← Về trang ôn tập</a>
+        </div>
+
+        <div id="gameScreen" inert>
+            <div id="timer">⏰ 25:00</div>
+            <div id="scoreDisplay">📝 Đã làm: 0</div>
+            <!--          <img id="questionImage" style="display:none; max-width:700px; margin:15px auto;">
+          <div id="questionContainer"><p id="questionText" style="font-size: 34px;"></p><div id="optionsContainer"></div></div>
+-->
+            <div id="questionContainer">
+                <p id="questionText" style="font-size:24px;"></p>
+                <img id="questionImage" alt="" draggable="false">
+
+                <div id="optionsContainer"></div>
+
+            </div>
+
+            <div id="feedback" class="feedback"></div>
+            <div id="questionCounter">Câu: 1/??</div>
+            <button id="submitButton" onclick="handleSubmit()">NỘP BÀI</button>
+        </div>
+
+        <div id="resultScreen" inert>
+            <h2>KẾT QUẢ BÀI LÀM</h2>
+            <p id="finalScore">Tổng điểm: 0</p>
+            <p id="resultMessage"></p>
+            <a class="practice-return" href="/learning/INF0983/practice">← Về trang ôn tập</a>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas" style="display: none;"></canvas>
+    <script>
+        // Co/giãn khung 960x740 cho vừa cửa sổ (laptop nhỏ, Windows phóng to 125-150%...). Điện thoại dùng bố cục riêng (CSS đặt transform:none).
+        (function () {
+            const KHUNG_RONG = 960, KHUNG_CAO = 740, LE = 16;
+            function vuaManHinh() {
+                const tiLe = Math.min((window.innerWidth - LE) / KHUNG_RONG, (window.innerHeight - LE) / KHUNG_CAO, 2);
+                document.documentElement.style.setProperty('--ti-le', Math.max(tiLe, 0.3).toFixed(4));
+            }
+            vuaManHinh();
+            window.addEventListener('resize', vuaManHinh);
+        })();
+    </script>
+    <script type="module" src="/src/features/learning/inf0983-exam/inf0983-exam.js"></script>
+</body>
+
+</html>

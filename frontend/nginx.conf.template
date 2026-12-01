@@ -155,6 +155,12 @@ server {
         try_files $uri =404;
     }
 
+    # Phòng thi INF0983 có tài liệu HTML riêng.
+    location ~* ^/learning/INF0983/mo-phong/?$ {
+        add_header Cache-Control "no-store" always;
+        try_files /inf0983-exam.html =404;
+    }
+
     # 12. SPA fallback (HTML không bao giờ cache)
     location / {
         add_header Cache-Control "no-store" always;

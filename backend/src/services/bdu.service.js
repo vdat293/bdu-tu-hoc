@@ -377,7 +377,7 @@ function profileTimeoutSignal(timeoutOverride) {
     : undefined;
 }
 
-function profileRecordFromPayload(payload, depth = 0) {
+export function profileRecordFromPayload(payload, depth = 0) {
   if (payload === null || payload === undefined || depth > 8) return null;
   if (Array.isArray(payload)) {
     for (const item of payload) {

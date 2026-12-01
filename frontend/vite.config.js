@@ -54,9 +54,22 @@ function devStaticRewritePlugin() {
   };
 }
 
+function examRoutePlugin() {
+  function configure(server) {
+    server.middlewares.use((req, _res, next) => {
+      const [pathname, search] = (req.url || '').split('?');
+      if (/^\/learning\/INF0983\/mo-phong\/?$/i.test(pathname)) {
+        req.url = `/inf0983-exam.html${search ? `?${search}` : ''}`;
+      }
+      next();
+    });
+  }
+  return { name: 'bdu-exam-route', configureServer: configure, configurePreviewServer: configure };
+}
+
 export default defineConfig(({ command }) => ({
   root: currentDir,
-  plugins: [react(), buildMetaPlugin(), devStaticRewritePlugin()],
+  plugins: [react(), buildMetaPlugin(), devStaticRewritePlugin(), examRoutePlugin()],
   publicDir: 'public',
   define: { __BUILD_ID__: JSON.stringify(command === 'build' ? BUILD_ID : '') },
   build: {
@@ -67,7 +80,8 @@ export default defineConfig(({ command }) => ({
     rollupOptions: {
       input: {
         main: path.resolve(currentDir, 'index.html'),
-        admin: path.resolve(currentDir, 'admin.html')
+        admin: path.resolve(currentDir, 'admin.html'),
+        exam: path.resolve(currentDir, 'inf0983-exam.html')
       },
       output: {
         manualChunks: {
