@@ -2,13 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   downloadWordFmt,
   formatDocx,
-  previewDocxStructure
+  previewDocxStructure,
+  scanDocxCover
 } from '../../api/tools.js';
 import { useAuth, useToasts } from '../../app/providers.jsx';
 import { useConfirm } from '../../components/feedback/ConfirmDialog.jsx';
 import { getToolRun, startToolRun, subscribeToolRun } from '../../services/tool-runs.js';
 import DocxReviewWorkspace from './DocxReviewWorkspace.jsx';
 import AiSkillPanel from './AiSkillPanel.jsx';
+import CoverAutoFillDialog from './CoverAutoFillDialog.jsx';
+import {
+  TYPOGRAPHY_GROUP_LABELS,
+  applyFormatToAllRuns,
+  applyFormatToRange,
+  hasInlineRichFormatting,
+  normalizeRuns,
+  resolveBaseStyleForRole,
+  runsFromBlock,
+  runsToPlainText
+} from './rich-runs.js';
 import { ImpactButton, ImpactProgress } from '../../lib/bdu-vfx/index.js';
 import { trackAction } from '../../services/telemetry.js';
 import '../../styles/wordfmt-status.css';
@@ -30,6 +42,9 @@ const INITIAL_DOC_STATE = {
   roleOverrides: {},
   paragraphNotes: {},
   textEdits: {},
+  richEdits: {},
+  paragraphStyles: {},
+  typographyOverrides: {},
   deletedItems: [],
   insertedItems: []
 };
@@ -42,6 +57,13 @@ function buildParagraphMutationsPayload(docState) {
     const keyStr = String(k);
     if (!deletedSet.has(keyStr) && typeof val === 'string') {
       edits[keyStr] = val;
+    }
+  }
+  const richEdits = {};
+  for (const [k, runs] of Object.entries(docState.richEdits || {})) {
+    const keyStr = String(k);
+    if (!deletedSet.has(keyStr) && Array.isArray(runs) && runs.length > 0 && hasInlineRichFormatting(runs)) {
+      richEdits[keyStr] = normalizeRuns(runs);
     }
   }
   const inserts = (docState.insertedItems || [])
@@ -62,10 +84,16 @@ function buildParagraphMutationsPayload(docState) {
     .map(String)
     .filter((k) => /^\d+$/.test(k));
 
-  if (!Object.keys(edits).length && !inserts.length && !deletes.length) {
+  const hasRichEdits = Object.keys(richEdits).length > 0;
+  if (!Object.keys(edits).length && !inserts.length && !deletes.length && !hasRichEdits) {
     return null;
   }
-  return { edits, deletes, inserts };
+  return {
+    edits,
+    deletes,
+    inserts,
+    ...(hasRichEdits ? { richEdits } : {})
+  };
 }
 
 function asRecord(value) {
@@ -113,12 +141,14 @@ export function buildCompletionCards(result, choices) {
   const manualRoleOverrides = asCount(structure?.manualRoleOverrides);
   const manualNotes = asCount(structure?.manualNotes);
   const manualContentEdits = asCount(structure?.manualContentEdits);
-  if (manualRoleOverrides || manualNotes || manualContentEdits) {
+  const customStyledParagraphs = asCount(structure?.customStyledParagraphs ?? outputNormalization?.customStyledParagraphs);
+  if (manualRoleOverrides || manualNotes || manualContentEdits || customStyledParagraphs) {
     cards.push({
       tone: 'info',
       title: 'Chỉnh sửa từ bản xem trước',
       description: [
         manualContentEdits && `Đã áp dụng ${manualContentEdits} chỉnh sửa nội dung trực tiếp trên trang giấy.`,
+        customStyledParagraphs && `Đã giữ nguyên ${customStyledParagraphs} đoạn tùy chỉnh font/cỡ/kiểu chữ riêng.`,
         manualRoleOverrides && `Đã áp dụng ${manualRoleOverrides} đoạn đổi kiểu theo bạn chọn.`,
         manualNotes && `Đã chèn ${manualNotes} ghi chú dạng comment vào file Word.`
       ].filter(Boolean).join(' ')
@@ -260,12 +290,19 @@ export default function WordFmtPage() {
   const [topic, setTopic] = useState('');
   const [docTitle, setDocTitle] = useState('TIỂU LUẬN MÔN HỌC');
   const [institution, setInstitution] = useState('TRƯỜNG ĐẠI HỌC BÌNH DƯƠNG');
+  const [institute, setInstitute] = useState('');
   const [faculty, setFaculty] = useState('KHOA CÔNG NGHỆ THÔNG TIN, ROBOT VÀ TRÍ TUỆ NHÂN TẠO');
   const [course, setCourse] = useState('');
   const [location, setLocation] = useState('Thành phố Hồ Chí Minh');
   const [mode, setMode] = useState('digital_document');
   const [month, setMonth] = useState('');
   const [year, setYear] = useState('');
+
+  const [coverScanning, setCoverScanning] = useState(false);
+  const [detectedCover, setDetectedCover] = useState(null);
+  const [coverPromptOpen, setCoverPromptOpen] = useState(false);
+  const [coverApplied, setCoverApplied] = useState(false);
+  const scanRequestRef = useRef(0);
 
   const [includeCover, setIncludeCover] = useState(true);
   const [includeComments, setIncludeComments] = useState(true);
@@ -299,6 +336,9 @@ export default function WordFmtPage() {
     roleOverrides,
     paragraphNotes,
     textEdits,
+    richEdits,
+    paragraphStyles,
+    typographyOverrides,
     deletedItems,
     insertedItems
   } = editHistory.current;
@@ -324,6 +364,7 @@ export default function WordFmtPage() {
     documentType,
     documentMode: mode,
     institution,
+    institute,
     faculty,
     docTitle,
     topic,
@@ -336,7 +377,7 @@ export default function WordFmtPage() {
     month,
     year
   }), [
-    includeCover, documentType, mode, institution, faculty,
+    includeCover, documentType, mode, institution, institute, faculty,
     docTitle, topic, course, instructor, student, studentId,
     className, location, month, year
   ]);
@@ -345,6 +386,7 @@ export default function WordFmtPage() {
     const overridesMap = docState?.roleOverrides || {};
     const notesMap = docState?.paragraphNotes || {};
     const mutationsPayload = buildParagraphMutationsPayload(docState);
+    const deletedSet = new Set((docState?.deletedItems || []).map(String));
 
     const frontMatter = [
       includeCover && 'cover',
@@ -361,6 +403,7 @@ export default function WordFmtPage() {
     if (topic) body.append('topic', topic);
     if (docTitle) body.append('documentTitle', docTitle);
     if (institution) body.append('institution', institution);
+    if (institute) body.append('institute', institute);
     if (faculty) body.append('faculty', faculty);
     if (course) body.append('course', course);
     if (location) body.append('location', location);
@@ -388,10 +431,21 @@ export default function WordFmtPage() {
     if (mutationsPayload) {
       body.append('paragraphMutations', JSON.stringify(mutationsPayload));
     }
+    const cleanParagraphStyles = Object.fromEntries(
+      Object.entries(docState?.paragraphStyles || {})
+        .filter(([k, st]) => !deletedSet.has(String(k)) && st && Object.keys(st).length > 0)
+    );
+    if (Object.keys(cleanParagraphStyles).length) {
+      body.append('paragraphStyles', JSON.stringify(cleanParagraphStyles));
+    }
+    const typoOverrides = docState?.typographyOverrides || {};
+    if (Object.keys(typoOverrides).length) {
+      body.append('typographyOverrides', JSON.stringify(typoOverrides));
+    }
   }, [
     includeCover, includeComments, includeThanks, documentType, mode,
     instructor, student, studentId, className, topic, docTitle,
-    institution, faculty, course, location, month, year,
+    institution, institute, faculty, course, location, month, year,
     onlyExistingCaptions, skipProposal
   ]);
 
@@ -439,6 +493,47 @@ export default function WordFmtPage() {
     setPreviewLoading(false);
   }, [file]);
 
+  useEffect(() => {
+    const requestId = ++scanRequestRef.current;
+    setDetectedCover(null);
+    setCoverPromptOpen(false);
+    setCoverApplied(false);
+
+    if (!file || !auth.token || typeof scanDocxCover !== 'function') {
+      setCoverScanning(false);
+      return undefined;
+    }
+
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    setCoverScanning(true);
+
+    const body = new FormData();
+    body.append('document', file);
+
+    Promise.resolve(scanDocxCover(auth.token, body, controller ? { signal: controller.signal } : {}))
+      .then((cover) => {
+        if (requestId !== scanRequestRef.current || controller?.signal?.aborted) return;
+        if (cover?.hasCover && Number(cover.detectedCount) > 0) {
+          setDetectedCover(cover);
+          setCoverPromptOpen(true);
+        }
+      })
+      .catch(() => {
+        // Silent graceful fallback: scan errors never block manual entry or formatting.
+      })
+      .finally(() => {
+        if (requestId === scanRequestRef.current && !controller?.signal?.aborted) {
+          setCoverScanning(false);
+        }
+      });
+
+    return () => {
+      controller?.abort();
+    };
+  }, [file, auth.token]);
+
   const changeRole = useCallback((index, role) => {
     const keyStr = String(index);
     commitEdit((cur) => {
@@ -473,30 +568,370 @@ export default function WordFmtPage() {
     }, `note:${keyStr}`);
   }, [commitEdit]);
 
-  const changeText = useCallback((index, nextText) => {
+  const changeRichRuns = useCallback((index, nextRuns, plainText, opts = {}) => {
     const keyStr = String(index);
-    const val = String(nextText ?? '');
+    const norm = normalizeRuns(nextRuns);
+    const val = String(plainText ?? runsToPlainText(norm));
+    const hasRich = hasInlineRichFormatting(norm);
+    const formatOnly = Boolean(opts?.formatOnly);
+
     commitEdit((cur) => {
-      const nextEdits = { ...cur.textEdits, [keyStr]: val };
+      const nextRich = { ...(cur.richEdits || {}) };
+      if (hasRich) nextRich[keyStr] = norm;
+      else delete nextRich[keyStr];
+
+      const nextEdits = { ...cur.textEdits };
+      if (!formatOnly || Object.prototype.hasOwnProperty.call(cur.textEdits, keyStr) || keyStr.startsWith('ins_')) {
+        nextEdits[keyStr] = val;
+      }
+
       const nextInserts = keyStr.startsWith('ins_')
         ? cur.insertedItems.map((ins) => (String(ins.id) === keyStr ? { ...ins, text: val } : ins))
         : cur.insertedItems;
+
       return {
         ...cur,
         textEdits: nextEdits,
+        richEdits: nextRich,
         insertedItems: nextInserts
       };
-    }, `text:${keyStr}`);
+    }, formatOnly ? null : `text:${keyStr}`);
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const changeParagraphStyle = useCallback((index, patch) => {
+    const keyStr = String(index);
+    if (!patch || typeof patch !== 'object') return;
+    commitEdit((cur) => {
+      const prevStyle = cur.paragraphStyles?.[keyStr] || {};
+      const merged = { ...prevStyle };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === null || v === '') delete merged[k];
+        else merged[k] = v;
+      }
+      const nextStyles = { ...(cur.paragraphStyles || {}) };
+      if (Object.keys(merged).length) nextStyles[keyStr] = merged;
+      else delete nextStyles[keyStr];
+
+      let nextRich = cur.richEdits || {};
+      const existingRuns = cur.richEdits?.[keyStr];
+      if (Array.isArray(existingRuns) && existingRuns.length > 0) {
+        const clearPatch = {};
+        for (const k of Object.keys(patch)) {
+          if (['fontFamily', 'fontSizePt', 'bold', 'italic', 'underline', 'color'].includes(k)) {
+            clearPatch[k] = undefined;
+          }
+        }
+        if (Object.keys(clearPatch).length) {
+          const updatedRuns = applyFormatToAllRuns(existingRuns, clearPatch);
+          nextRich = { ...(cur.richEdits || {}) };
+          if (hasInlineRichFormatting(updatedRuns)) nextRich[keyStr] = updatedRuns;
+          else delete nextRich[keyStr];
+        }
+      }
+
+      return {
+        ...cur,
+        paragraphStyles: nextStyles,
+        richEdits: nextRich
+      };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const resetParagraphStyle = useCallback((index) => {
+    const keyStr = String(index);
+    commitEdit((cur) => {
+      const hasPStyle = Object.prototype.hasOwnProperty.call(cur.paragraphStyles || {}, keyStr);
+      const hasRich = Object.prototype.hasOwnProperty.call(cur.richEdits || {}, keyStr);
+      if (!hasPStyle && !hasRich) return cur;
+      const nextStyles = { ...(cur.paragraphStyles || {}) };
+      delete nextStyles[keyStr];
+      const nextRich = { ...(cur.richEdits || {}) };
+      delete nextRich[keyStr];
+      return {
+        ...cur,
+        paragraphStyles: nextStyles,
+        richEdits: nextRich
+      };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const applyStyleToRoleGroup = useCallback((index, groupKey) => {
+    if (!groupKey) return;
+    const keyStr = String(index);
+    commitEdit((cur) => {
+      const item = preview?.items?.find((it) => String(it.i) === keyStr)
+        || cur.insertedItems.find((ins) => String(ins.id) === keyStr);
+      const effectiveRoleName = cur.roleOverrides?.[keyStr] || cur.roleOverrides?.[index] || item?.role || 'body';
+      const pStyle = cur.paragraphStyles?.[keyStr] || {};
+      const resolved = resolveBaseStyleForRole(effectiveRoleName, cur.typographyOverrides, pStyle);
+      const groupPatch = {
+        fontFamily: resolved.fontFamily,
+        fontSizePt: resolved.fontSizePt,
+        bold: resolved.bold,
+        italic: resolved.italic,
+        underline: resolved.underline,
+        color: resolved.color,
+        align: resolved.align,
+        ...(groupKey === 'body' ? { lineSpacing: resolved.lineSpacing } : {})
+      };
+      const nextStyles = { ...(cur.paragraphStyles || {}) };
+      delete nextStyles[keyStr];
+      return {
+        ...cur,
+        paragraphStyles: nextStyles,
+        typographyOverrides: {
+          ...(cur.typographyOverrides || {}),
+          [groupKey]: groupPatch
+        }
+      };
+    });
+    setPreviewDirty(true);
+    notify(`Đã áp dụng kiểu định dạng cho toàn bộ nhóm ${TYPOGRAPHY_GROUP_LABELS[groupKey] || groupKey}.`, 'info');
+  }, [commitEdit, preview, notify]);
+
+  const changeTypographyOverride = useCallback((groupKey, patchOrValue) => {
+    commitEdit((cur) => {
+      const nextTypo = { ...(cur.typographyOverrides || {}) };
+      if (groupKey === 'defaultFont') {
+        if (patchOrValue) nextTypo.defaultFont = patchOrValue;
+        else delete nextTypo.defaultFont;
+      } else if (patchOrValue && typeof patchOrValue === 'object') {
+        const merged = { ...(nextTypo[groupKey] || {}) };
+        for (const [k, v] of Object.entries(patchOrValue)) {
+          if (v === undefined || v === null || v === '') delete merged[k];
+          else merged[k] = v;
+        }
+        if (Object.keys(merged).length) nextTypo[groupKey] = merged;
+        else delete nextTypo[groupKey];
+      }
+      return {
+        ...cur,
+        typographyOverrides: nextTypo
+      };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const resetAllTypographyToBdu = useCallback(() => {
+    commitEdit((cur) => {
+      if (!Object.keys(cur.typographyOverrides || {}).length) return cur;
+      return { ...cur, typographyOverrides: {} };
+    });
+    setPreviewDirty(true);
+    notify('Đã khôi phục kiểu chữ toàn tài liệu về 100% chuẩn BDU.', 'info');
+  }, [commitEdit, notify]);
+
+  const updateCoverField = useCallback((field, value) => {
+    const val = String(value ?? '');
+    if (field === 'topic') setTopic(val);
+    else if (field === 'instructor') setInstructor(val);
+    else if (field === 'student') setStudent(val);
+    else if (field === 'studentId') setStudentId(val);
+    else if (field === 'className') setClassName(val);
+    else if (field === 'institution') setInstitution(val);
+    else if (field === 'institute') setInstitute(val);
+    else if (field === 'faculty') setFaculty(val);
+    else if (field === 'docTitle') setDocTitle(val);
+    else if (field === 'course') setCourse(val.replace(/^\s*(?:học\s*phần|môn\s*học)\s*:\s*/iu, ''));
+    else if (field === 'location') setLocation(val);
+    else if (field === 'month') setMonth(val);
+    else if (field === 'year') setYear(val);
+    else if (field === 'date') {
+      const m = val.match(/^(.+?),\s*tháng\s*(\d{1,2})\s*năm\s*(\d{4})\s*$/iu);
+      if (m) {
+        setLocation(m[1].trim());
+        setMonth(m[2].trim());
+        setYear(m[3].trim());
+      } else {
+        const mOnly = val.match(/tháng\s*(\d{1,2})/iu);
+        const yOnly = val.match(/năm\s*(\d{4})/iu);
+        if (mOnly) setMonth(mOnly[1]);
+        if (yOnly) setYear(yOnly[1]);
+        const locPart = val.split(',')[0]?.trim();
+        if (locPart && !/tháng|năm/iu.test(locPart)) setLocation(locPart);
+      }
+    }
+    setPreviewDirty(true);
+  }, []);
+
+  const changeCoverSlotStyle = useCallback((slotKey, patch) => {
+    if (!slotKey || !patch || typeof patch !== 'object') return;
+    commitEdit((cur) => {
+      const prevCover = cur.typographyOverrides?.cover || {};
+      const prevSlots = prevCover.slots || {};
+      const merged = { ...(prevSlots[slotKey] || {}) };
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined || v === null || v === '') delete merged[k];
+        else merged[k] = v;
+      }
+      const nextSlots = { ...prevSlots };
+      if (Object.keys(merged).length) nextSlots[slotKey] = merged;
+      else delete nextSlots[slotKey];
+
+      const nextCover = { ...prevCover };
+      if (Object.keys(nextSlots).length) nextCover.slots = nextSlots;
+      else delete nextCover.slots;
+
+      const nextTypo = { ...(cur.typographyOverrides || {}) };
+      if (Object.keys(nextCover).length) nextTypo.cover = nextCover;
+      else delete nextTypo.cover;
+
+      return { ...cur, typographyOverrides: nextTypo };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const resetCoverSlotStyle = useCallback((slotKey) => {
+    if (!slotKey) return;
+    commitEdit((cur) => {
+      const prevCover = cur.typographyOverrides?.cover;
+      if (!prevCover?.slots?.[slotKey]) return cur;
+      const nextSlots = { ...prevCover.slots };
+      delete nextSlots[slotKey];
+      const nextCover = { ...prevCover };
+      if (Object.keys(nextSlots).length) nextCover.slots = nextSlots;
+      else delete nextCover.slots;
+      const nextTypo = { ...(cur.typographyOverrides || {}) };
+      if (Object.keys(nextCover).length) nextTypo.cover = nextCover;
+      else delete nextTypo.cover;
+      return { ...cur, typographyOverrides: nextTypo };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const batchRichFormat = useCallback((segments, patch) => {
+    if (!Array.isArray(segments) || !segments.length || !patch || typeof patch !== 'object') return;
+    commitEdit((cur) => {
+      const nextRich = { ...(cur.richEdits || {}) };
+      const nextStyles = { ...(cur.paragraphStyles || {}) };
+      const itemMap = new Map((preview?.items || []).map((it) => [String(it.i), it]));
+      for (const ins of cur.insertedItems || []) {
+        itemMap.set(String(ins.id), { i: ins.id, t: ins.text ?? '' });
+      }
+      const pageBlockMap = new Map();
+      for (const pg of preview?.document?.pages || []) {
+        for (const b of pg.blocks || []) {
+          if (b.sourceIndex !== undefined && b.sourceIndex !== null) {
+            pageBlockMap.set(String(b.sourceIndex), b);
+          }
+        }
+      }
+
+      for (const seg of segments) {
+        const keyStr = String(seg.key);
+        const blk = pageBlockMap.get(keyStr) || { text: itemMap.get(keyStr)?.t ?? '' };
+        const hasEdit = Object.prototype.hasOwnProperty.call(cur.textEdits || {}, keyStr);
+        const baseRuns = runsFromBlock(blk, hasEdit ? cur.textEdits[keyStr] : undefined, cur.richEdits?.[keyStr]);
+        const fullLen = runsToPlainText(baseRuns).length;
+
+        if (seg.start <= 0 && seg.end >= fullLen && fullLen > 0) {
+          // Whole paragraph covered by multi-paragraph drag -> apply as clean paragraphStyle + clear inline conflicts
+          const mergedStyle = { ...(nextStyles[keyStr] || {}), ...patch };
+          nextStyles[keyStr] = mergedStyle;
+          if (Array.isArray(nextRich[keyStr])) {
+            const clearPatch = Object.fromEntries(Object.keys(patch).map((k) => [k, undefined]));
+            const cleaned = applyFormatToAllRuns(nextRich[keyStr], clearPatch);
+            if (hasInlineRichFormatting(cleaned)) nextRich[keyStr] = cleaned;
+            else delete nextRich[keyStr];
+          }
+        } else if (seg.end > seg.start) {
+          const updated = applyFormatToRange(baseRuns, seg.start, seg.end, patch);
+          if (hasInlineRichFormatting(updated)) nextRich[keyStr] = updated;
+          else delete nextRich[keyStr];
+        }
+      }
+
+      return {
+        ...cur,
+        richEdits: nextRich,
+        paragraphStyles: nextStyles
+      };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit, preview]);
+
+  const batchParagraphStyle = useCallback((keys, patch) => {
+    if (!Array.isArray(keys) || !keys.length || !patch || typeof patch !== 'object') return;
+    commitEdit((cur) => {
+      const nextStyles = { ...(cur.paragraphStyles || {}) };
+      for (const rawKey of keys) {
+        const keyStr = String(rawKey);
+        const merged = { ...(nextStyles[keyStr] || {}) };
+        for (const [k, v] of Object.entries(patch)) {
+          if (v === undefined || v === null || v === '') delete merged[k];
+          else merged[k] = v;
+        }
+        if (Object.keys(merged).length) nextStyles[keyStr] = merged;
+        else delete nextStyles[keyStr];
+      }
+      return { ...cur, paragraphStyles: nextStyles };
+    });
+    setPreviewDirty(true);
+  }, [commitEdit]);
+
+  const replaceRangeWithMerged = useCallback((keepKey, mergedRuns, deletedKeys = []) => {
+    const keepStr = String(keepKey);
+    const norm = normalizeRuns(mergedRuns);
+    const plain = runsToPlainText(norm);
+    const hasRich = hasInlineRichFormatting(norm);
+    const delStrs = (deletedKeys || []).map(String).filter((k) => k && k !== keepStr);
+    const delSet = new Set(delStrs);
+
+    commitEdit((cur) => {
+      const nextEdits = { ...cur.textEdits, [keepStr]: plain };
+      const nextRich = { ...(cur.richEdits || {}) };
+      if (hasRich) nextRich[keepStr] = norm;
+      else delete nextRich[keepStr];
+
+      const nextStyles = { ...(cur.paragraphStyles || {}) };
+      const nextOverrides = { ...cur.roleOverrides };
+      const nextNotes = { ...cur.paragraphNotes };
+      const nextDeletes = [...cur.deletedItems];
+
+      for (const dk of delStrs) {
+        if (dk.startsWith('ins_')) {
+          delete nextEdits[dk];
+          delete nextRich[dk];
+          delete nextStyles[dk];
+          delete nextOverrides[dk];
+          delete nextNotes[dk];
+        } else if (!nextDeletes.includes(dk)) {
+          nextDeletes.push(dk);
+        }
+      }
+
+      const nextInserts = cur.insertedItems
+        .filter((ins) => !delSet.has(String(ins.id)))
+        .map((ins) => (String(ins.id) === keepStr ? { ...ins, text: plain } : ins));
+
+      return {
+        ...cur,
+        roleOverrides: nextOverrides,
+        paragraphNotes: nextNotes,
+        textEdits: nextEdits,
+        richEdits: nextRich,
+        paragraphStyles: nextStyles,
+        deletedItems: nextDeletes,
+        insertedItems: nextInserts
+      };
+    });
     setPreviewDirty(true);
   }, [commitEdit]);
 
   const revertTextEdit = useCallback((index) => {
     const keyStr = String(index);
     commitEdit((cur) => {
-      if (!Object.prototype.hasOwnProperty.call(cur.textEdits, keyStr)) return cur;
+      const hasEdit = Object.prototype.hasOwnProperty.call(cur.textEdits, keyStr);
+      const hasRich = Object.prototype.hasOwnProperty.call(cur.richEdits || {}, keyStr);
+      if (!hasEdit && !hasRich) return cur;
       const nextEdits = { ...cur.textEdits };
       delete nextEdits[keyStr];
-      return { ...cur, textEdits: nextEdits };
+      const nextRich = { ...(cur.richEdits || {}) };
+      delete nextRich[keyStr];
+      return { ...cur, textEdits: nextEdits, richEdits: nextRich };
     });
     setPreviewDirty(true);
   }, [commitEdit]);
@@ -519,19 +954,29 @@ export default function WordFmtPage() {
     return newId;
   }, [commitEdit]);
 
-  const splitOrInsertAfter = useCallback((anchorKey, beforeText, afterText) => {
+  const splitOrInsertAfter = useCallback((anchorKey, beforeText, afterText, beforeRuns = null, afterRuns = null) => {
     const newId = `ins_${++insertSeqRef.current}`;
     const anchorStr = String(anchorKey);
     const leftVal = String(beforeText ?? '');
     const rightVal = String(afterText ?? '');
     commitEdit((cur) => {
       const nextEdits = { ...cur.textEdits, [anchorStr]: leftVal };
+      const nextRich = { ...(cur.richEdits || {}) };
+      if (Array.isArray(beforeRuns) && hasInlineRichFormatting(beforeRuns)) {
+        nextRich[anchorStr] = normalizeRuns(beforeRuns);
+      } else {
+        delete nextRich[anchorStr];
+      }
+      if (Array.isArray(afterRuns) && hasInlineRichFormatting(afterRuns)) {
+        nextRich[newId] = normalizeRuns(afterRuns);
+      }
       const baseInserts = anchorStr.startsWith('ins_')
         ? cur.insertedItems.map((ins) => (String(ins.id) === anchorStr ? { ...ins, text: leftVal } : ins))
         : cur.insertedItems;
       return {
         ...cur,
         textEdits: nextEdits,
+        richEdits: nextRich,
         insertedItems: [
           ...baseInserts,
           { id: newId, afterKey: anchorStr, beforeKey: '', text: rightVal, role: 'body' }
@@ -561,6 +1006,10 @@ export default function WordFmtPage() {
           });
         const nextEdits = { ...cur.textEdits };
         delete nextEdits[keyStr];
+        const nextRich = { ...(cur.richEdits || {}) };
+        delete nextRich[keyStr];
+        const nextStyles = { ...(cur.paragraphStyles || {}) };
+        delete nextStyles[keyStr];
         const nextOverrides = { ...cur.roleOverrides };
         delete nextOverrides[keyStr];
         const nextNotes = { ...cur.paragraphNotes };
@@ -569,9 +1018,12 @@ export default function WordFmtPage() {
           ? [...cur.deletedItems, keyStr]
           : cur.deletedItems;
         return {
+          ...cur,
           roleOverrides: nextOverrides,
           paragraphNotes: nextNotes,
           textEdits: nextEdits,
+          richEdits: nextRich,
+          paragraphStyles: nextStyles,
           deletedItems: nextDeletes,
           insertedItems: relinkedInserts
         };
@@ -668,7 +1120,7 @@ export default function WordFmtPage() {
     }
   };
 
-  const changeDocumentType = (nextType) => {
+  const changeDocumentType = useCallback((nextType) => {
     if (nextType === 'do_an_tot_nghiep') {
       courseworkOptionsRef.current = { docTitle, includeCover, includeComments };
       setDocumentType(nextType);
@@ -685,7 +1137,39 @@ export default function WordFmtPage() {
     setIncludeCover(previous?.includeCover ?? true);
     setIncludeComments(previous?.includeComments ?? true);
     setPreviewDirty(true);
-  };
+  }, [docTitle, includeCover, includeComments]);
+
+  const applyDetectedCover = useCallback((cover) => {
+    const fields = cover?.fields;
+    if (!fields) return;
+
+    if (fields.documentType === 'do_an_tot_nghiep') {
+      changeDocumentType('do_an_tot_nghiep');
+    } else if (fields.documentType === 'tieu_luan') {
+      changeDocumentType('tieu_luan');
+      if (fields.documentTitle) setDocTitle(fields.documentTitle);
+    } else if (fields.documentTitle && documentType !== 'do_an_tot_nghiep') {
+      setDocTitle(fields.documentTitle);
+    }
+
+    if (fields.instructor) setInstructor(fields.instructor);
+    if (fields.student) setStudent(fields.student);
+    if (fields.studentId) setStudentId(fields.studentId);
+    if (fields.className) setClassName(fields.className);
+    if (fields.topic) setTopic(fields.topic);
+    if (fields.institution) setInstitution(fields.institution);
+    if (fields.institute) setInstitute(fields.institute);
+    if (fields.faculty) setFaculty(fields.faculty);
+    if (fields.course) setCourse(fields.course);
+    if (fields.location) setLocation(fields.location);
+    if (fields.month) setMonth(fields.month);
+    if (fields.year) setYear(fields.year);
+
+    setPreviewDirty(true);
+    setCoverApplied(true);
+    setCoverPromptOpen(false);
+    notify('Đã tự động điền thông tin từ trang bìa vào biểu mẫu!', 'success');
+  }, [changeDocumentType, documentType, notify]);
 
   const openGoogleDocsReview = () => {
     if (!file) return;
@@ -852,6 +1336,9 @@ export default function WordFmtPage() {
           overrides={roleOverrides}
           notes={paragraphNotes}
           textEdits={textEdits}
+          richEdits={richEdits}
+          paragraphStyles={paragraphStyles}
+          typographyOverrides={typographyOverrides}
           deletedItems={deletedItems}
           insertedItems={insertedItems}
           canUndo={canUndo}
@@ -860,8 +1347,19 @@ export default function WordFmtPage() {
           onRedo={redo}
           onRoleChange={changeRole}
           onNoteChange={changeNote}
-          onTextChange={changeText}
+          onRichChange={changeRichRuns}
+          onBatchRichFormat={batchRichFormat}
+          onParagraphStyleChange={changeParagraphStyle}
+          onBatchParagraphStyle={batchParagraphStyle}
+          onResetParagraphStyle={resetParagraphStyle}
+          onChangeCoverSlotStyle={changeCoverSlotStyle}
+          onResetCoverSlotStyle={resetCoverSlotStyle}
+          onApplyStyleToRoleGroup={applyStyleToRoleGroup}
+          onChangeTypographyOverride={changeTypographyOverride}
+          onResetAllTypography={resetAllTypographyToBdu}
+          onUpdateCoverField={updateCoverField}
           onSplitOrInsertAfter={splitOrInsertAfter}
+          onReplaceRangeWithMerged={replaceRangeWithMerged}
           onInsertParagraph={insertParagraph}
           onDeleteParagraph={deleteParagraph}
           onUndeleteParagraph={undeleteParagraph}
@@ -993,6 +1491,7 @@ export default function WordFmtPage() {
                           onClick={(e) => {
                             e.stopPropagation();
                             setFile(null);
+                            if (inputRef.current) inputRef.current.value = '';
                           }}
                         >
                           ✕
@@ -1000,6 +1499,30 @@ export default function WordFmtPage() {
                       </div>
                     )}
                   </div>
+                  {file && (coverScanning || detectedCover?.hasCover) ? (
+                    <div className="wf-cover-scan-bar" role="status" aria-live="polite">
+                      {coverScanning ? (
+                        <span className="wf-cover-scan-pill is-scanning">
+                          🔍 Đang quét trang bìa có sẵn trong file…
+                        </span>
+                      ) : detectedCover?.hasCover ? (
+                        <>
+                          <span className={`wf-cover-scan-pill${coverApplied ? ' is-applied' : ''}`}>
+                            {coverApplied
+                              ? '✓ Đã tự điền thông tin từ trang bìa gốc'
+                              : `✨ Phát hiện ${detectedCover.coverPageCount > 1 ? `${detectedCover.coverPageCount} trang bìa` : 'trang bìa'} có sẵn (${detectedCover.detectedCount} thông tin)`}
+                          </span>
+                          <button
+                            type="button"
+                            className="wf-cover-scan-action"
+                            onClick={() => setCoverPromptOpen(true)}
+                          >
+                            {coverApplied ? 'Xem lại / Điền lại' : 'Xem & điền từ bìa'}
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="form-row-2">
@@ -1180,7 +1703,7 @@ export default function WordFmtPage() {
                         />
                       </div>
                       <div className="form-group">
-                        <label htmlFor="wf-faculty" className="form-label">Khoa / Viện:</label>
+                        <label htmlFor="wf-faculty" className="form-label">Khoa:</label>
                         <input
                           type="text"
                           id="wf-faculty"
@@ -1189,6 +1712,18 @@ export default function WordFmtPage() {
                           onChange={(e) => { setFaculty(e.target.value); setPreviewDirty(true); }}
                         />
                       </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="wf-institute" className="form-label">Viện (nếu có):</label>
+                      <input
+                        type="text"
+                        id="wf-institute"
+                        className="form-input"
+                        placeholder="Tự động điền VIỆN TRÍ TUỆ NHÂN TẠO VÀ CHUYỂN ĐỔI SỐ cho Khoa CNTT BDU nếu để trống"
+                        value={institute}
+                        onChange={(e) => { setInstitute(e.target.value); setPreviewDirty(true); }}
+                      />
                     </div>
 
                     <div className="form-row-2">
@@ -1352,6 +1887,14 @@ export default function WordFmtPage() {
           </div>
         </div>
       )}
+
+      <CoverAutoFillDialog
+        open={coverPromptOpen}
+        fileName={file?.name}
+        cover={detectedCover}
+        onConfirm={() => applyDetectedCover(detectedCover)}
+        onCancel={() => setCoverPromptOpen(false)}
+      />
 
       {confirmUI}
     </section>

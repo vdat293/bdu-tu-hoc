@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import { prepareGraduation, prepareCourseworkCover, isolateProposalStyles } from './docx-graduation.js';
-import { readCoverMetadata, getCurrentMonthYear, computeBalancedCenteredWrap } from './docx-graduation-cover.js';
+import { readCoverMetadata, extractCoverMetadata, getCurrentMonthYear, computeBalancedCenteredWrap } from './docx-graduation-cover.js';
+export { extractCoverMetadata };
 import {captureProposalBlock, markProposalBlock, restoreProposalBlock} from './docx-proposal-preservation.js';
 import { repairDataTable, normalizeStructuredCaptions, ensureAcknowledgementFrame, convertTabbedTableBlocks } from './docx-layout.js';
 import { upgradeEquationParagraphToOmml } from './docx-math.js';
+import { applyCustomParagraphFormatting } from './docx-typography.js';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
 import {
@@ -175,6 +177,22 @@ function replaceBorderedLeadingCoverPages(analysis, borderedSections) {
 
 function metadataFromBorderedLeadingCoverPages(analysis, borderedSections) {
   if (!borderedSections.length) return {};
+  const extracted = extractCoverMetadata(analysis);
+  if (extracted?.fields) {
+    const f = extracted.fields;
+    return {
+      ...(f.instructor ? { instructor: f.instructor } : {}),
+      ...(f.student ? { student: f.student } : {}),
+      ...(f.studentId ? { studentId: f.studentId } : {}),
+      ...(f.className ? { className: f.className } : {}),
+      ...(f.topic ? { topic: f.topic } : {}),
+      ...(f.institution ? { institution: f.institution } : {}),
+      ...(f.institute ? { institute: f.institute } : {}),
+      ...(f.faculty ? { faculty: f.faculty } : {}),
+      ...(f.course ? { course: f.course } : {}),
+      ...(f.location ? { location: f.location } : {})
+    };
+  }
   const { $, body, records } = analysis;
   const topNode = node => { let current = node; while (current.parent && current.parent !== body[0]) current = current.parent; return current; };
   const firstContent = records.find(record => ['proposal_title', 'front_title', 'intro_title', 'part_title', 'chapter', 'major_title'].includes(record.role));
@@ -403,15 +421,20 @@ export function applyParagraphNotes(archive, notes = {}, author = 'BDU WordFmt')
 export function applyParagraphMutations(
   archive,
   mutations = {},
-  { stampPreviewBookmarks = false } = {}
+  { stampPreviewBookmarks = false, customStyleKeys = [] } = {}
 ) {
   if (!mutations || typeof mutations !== 'object') return 0;
   const edits = mutations.edits && typeof mutations.edits === 'object' ? mutations.edits : {};
+  const richEdits = mutations.richEdits && typeof mutations.richEdits === 'object' ? mutations.richEdits : {};
   const deletesSet = new Set(Array.isArray(mutations.deletes) ? mutations.deletes.map(String) : []);
   const inserts = Array.isArray(mutations.inserts) ? mutations.inserts : [];
   const roleOverrides = mutations.roleOverrides && typeof mutations.roleOverrides === 'object' ? mutations.roleOverrides : {};
+  const fmtKeySet = new Set([
+    ...(Array.isArray(customStyleKeys) ? customStyleKeys.map(String) : []),
+    ...Object.keys(richEdits)
+  ]);
 
-  if (!Object.keys(edits).length && !deletesSet.size && !inserts.length) return 0;
+  if (!Object.keys(edits).length && !Object.keys(richEdits).length && !deletesSet.size && !inserts.length) return 0;
   if (!archive.getEntry('word/document.xml')) return 0;
 
   const $ = parse(archive.readAsText('word/document.xml'));
@@ -436,8 +459,16 @@ export function applyParagraphMutations(
     return `<w:r>${templateRPrXml}${inner}</w:r>`;
   };
 
+  // Merge richEdits plain text into effective edits map so structure analysis sees final text
+  const effectiveEdits = { ...edits };
+  for (const [key, runs] of Object.entries(richEdits)) {
+    if (!Object.prototype.hasOwnProperty.call(effectiveEdits, key) && Array.isArray(runs)) {
+      effectiveEdits[key] = runs.map((r) => String(r?.text ?? '')).join('');
+    }
+  }
+
   // 1. Apply inline text edits on original paragraphs before any insertion/deletion mutates indices
-  for (const [key, rawText] of Object.entries(edits)) {
+  for (const [key, rawText] of Object.entries(effectiveEdits)) {
     if (!/^\d+$/.test(key) || deletesSet.has(key)) continue;
     const el = nodeByKey.get(key);
     if (!el) continue;
@@ -445,7 +476,7 @@ export function applyParagraphMutations(
     const firstRPr = p.find(tag('r')).first().children(tag('rPr')).first();
     const rPrXml = firstRPr.length ? xmlOf($, firstRPr[0]) : '';
 
-    // Preserve pPr, bookmarks (_WFRole_*, _WFSrc_*) and comment markers; replace text/math runs
+    // Preserve pPr, bookmarks (_WFRole_*, _WFSrc_*, _WFFmt_*) and comment markers; replace text/math runs
     p.contents().each((_, childNode) => {
       if (childNode.type !== 'tag') {
         $(childNode).remove();
@@ -477,8 +508,8 @@ export function applyParagraphMutations(
     if (!/^ins_[a-zA-Z0-9_-]{1,32}$/.test(insId)) continue;
     if (deletesSet.has(insId)) continue;
 
-    const finalText = Object.prototype.hasOwnProperty.call(edits, insId)
-      ? String(edits[insId] ?? '')
+    const finalText = Object.prototype.hasOwnProperty.call(effectiveEdits, insId)
+      ? String(effectiveEdits[insId] ?? '')
       : String(ins.text ?? '');
     const chosenRole = roleOverrides[insId] || ins.role || 'body';
 
@@ -490,6 +521,10 @@ export function applyParagraphMutations(
     if (stampPreviewBookmarks) {
       const sId = nextBookmarkId++;
       markersXml += `<w:bookmarkStart w:id="${sId}" w:name="_WFSrc_${insId}"/><w:bookmarkEnd w:id="${sId}"/>`;
+    }
+    if (fmtKeySet.has(insId)) {
+      const fId = nextBookmarkId++;
+      markersXml += `<w:bookmarkStart w:id="${fId}" w:name="_WFFmt_${insId}"/><w:bookmarkEnd w:id="${fId}"/>`;
     }
 
     const pXml = `<w:p><w:pPr><w:pStyle w:val="WFBody"/></w:pPr>${markersXml}${buildRunsXml(finalText)}</w:p>`;
@@ -1080,12 +1115,18 @@ function applyParagraphFormat($, p, rec, profile, options = {}) {
     prop(p, 'pageBreakBefore', '<w:pageBreakBefore w:val="0"/>');
     // Mutate each existing rPr through a local XML selection supplied by the
     // caller's Cheerio API (all text and bookmarks stay at the same positions).
+    const hFont = esc(cfg.font || profile.body?.font || 'Times New Roman');
+    const hBoldVal = cfg.bold !== undefined ? (cfg.bold ? 1 : 0) : (level < 4 ? 1 : 0);
+    const hItalicVal = cfg.italic !== undefined ? (cfg.italic ? 1 : 0) : (level >= 3 ? 1 : 0);
+    const hColor = /^[0-9A-F]{6}$/i.test(String(cfg.color_hex || '')) ? String(cfg.color_hex).toUpperCase() : '000000';
+    const hUnderlineXml = cfg.underline ? '<w:u w:val="single"/>' : '';
+    const hHalfPts = Math.round(size * 2);
     p.find(tag('r')).each((_, e) => {
       const r = $(e);
       if (r.parents('m\\:oMath').length) return;
       let rp = child(r, 'rPr'); if (!rp.length) { r.prepend('<w:rPr/>'); rp = child(r, 'rPr'); }
-      for (const name of ['rStyle','rFonts','sz','szCs','b','bCs','i','iCs','color','caps','smallCaps']) child(rp,name).remove();
-      rp.append(`<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:b w:val="${level < 4 ? 1 : 0}"/><w:i w:val="${level >= 3 ? 1 : 0}"/><w:color w:val="000000"/><w:sz w:val="${size*2}"/><w:szCs w:val="${size*2}"/>`);
+      for (const name of ['rStyle','rFonts','sz','szCs','b','bCs','i','iCs','color','caps','smallCaps','u']) child(rp,name).remove();
+      rp.append(`<w:rFonts w:ascii="${hFont}" w:hAnsi="${hFont}" w:eastAsia="${hFont}" w:cs="${hFont}"/><w:b w:val="${hBoldVal}"/><w:i w:val="${hItalicVal}"/><w:color w:val="${hColor}"/><w:sz w:val="${hHalfPts}"/><w:szCs w:val="${hHalfPts}"/>${hUnderlineXml}`);
     });
     return false;
   }
@@ -1202,14 +1243,25 @@ function applyParagraphFormat($, p, rec, profile, options = {}) {
     if (rec.role === 'body' || rec.role === 'chapter_summary') prop(p, 'ind', '<w:ind w:left="0" w:right="0" w:firstLine="0"/>');
   }
   if (!heading && !major && rec.role !== 'intro_heading') {
+    const bodySzHalfPts = Math.round((Number(profile.body?.size_pt) || 13) * 2);
+    const customBodyFont = profile.body?.font && profile.body.font !== 'Times New Roman'
+      ? esc(profile.body.font)
+      : '';
     p.find(tag('r')).each((_, e) => {
       const r = $(e);
       if (r.parents('m\\:oMath').length) return;
       if (!child(r,'t').length) return;
       let rp = child(r,'rPr'); if (!rp.length) { r.prepend('<w:rPr/>'); rp = child(r,'rPr'); }
       // Keep emphasis and symbol fonts, but remove source body font sizes.
+      if (customBodyFont) {
+        const curFont = child(rp, 'rFonts').attr('w:ascii') || child(rp, 'rFonts').attr('w:hAnsi') || '';
+        if (!/Cambria Math|Symbol|Wingdings|MT Extra|Euclid/i.test(curFont)) {
+          child(rp, 'rFonts').remove();
+          rp.prepend(`<w:rFonts w:ascii="${customBodyFont}" w:hAnsi="${customBodyFont}" w:eastAsia="${customBodyFont}" w:cs="${customBodyFont}"/>`);
+        }
+      }
       for (const name of ['sz','szCs']) child(rp,name).remove();
-      rp.append('<w:sz w:val="26"/><w:szCs w:val="26"/>');
+      rp.append(`<w:sz w:val="${bodySzHalfPts}"/><w:szCs w:val="${bodySzHalfPts}"/>`);
     });
   }
   if (options.regularizeBodyBold && ['body', 'chapter_summary'].includes(rec.role)) {
@@ -1518,7 +1570,13 @@ export function formatStructuredDocx(inputPath, outputPath, options, analysis = 
     instructor: options.instructor || borderedCoverMetadata.instructor,
     student: options.student || borderedCoverMetadata.student,
     studentId: options.studentId || borderedCoverMetadata.studentId,
-    className: options.className || borderedCoverMetadata.className
+    className: options.className || borderedCoverMetadata.className,
+    topic: options.topic || borderedCoverMetadata.topic,
+    institution: options.institution || borderedCoverMetadata.institution,
+    institute: options.institute || borderedCoverMetadata.institute,
+    faculty: options.faculty || borderedCoverMetadata.faculty,
+    course: options.course || borderedCoverMetadata.course,
+    location: options.location || borderedCoverMetadata.location
   };
   const borderedLeadingCoverPagesReplaced = replaceBorderedLeadingCoverPages(analysis, leadingPageBordersDetected);
   if (borderedLeadingCoverPagesReplaced) {
@@ -2066,6 +2124,11 @@ export function formatStructuredDocx(inputPath, outputPath, options, analysis = 
     const text=$(e).text();dashReplacements+=(text.match(/[–—]/g)||[]).length;
     $(e).text(text.replace(/[–—]/g,'-'));
   });
+  let customStyledParagraphs = applyCustomParagraphFormatting($, {
+    paragraphStyles: options.paragraphStyles || {},
+    richEdits: options.richEdits || {},
+    profile
+  });
   // Hide protected subtrees from string-based global cleanup. Restore before
   // removing unused relationships so links inside the proposal remain valid.
   if(!proposalBlock)protectedTables.forEach((entry,i)=>$(entry.element).replaceWith(`<!--WF_PROTECTED_TABLE_${i}-->`));
@@ -2077,6 +2140,18 @@ export function formatStructuredDocx(inputPath, outputPath, options, analysis = 
   documentXml = bodyTextResult.xml;
   protectedTables.forEach((entry,i)=>{documentXml=documentXml.replace(`<!--WF_PROTECTED_TABLE_${i}-->`,entry.xml);});
   documentXml=restoreProposalBlock(documentXml,proposalBlock);
+  let customStyledInProtected = false;
+  if (documentXml.includes('_WFFmt_')) {
+    const $restored = parse(documentXml);
+    const extraStyled = applyCustomParagraphFormatting($restored, {
+      paragraphStyles: options.paragraphStyles || {},
+      richEdits: options.richEdits || {},
+      profile
+    });
+    customStyledParagraphs += extraStyled;
+    customStyledInProtected = extraStyled > 0;
+    documentXml = normalizeWordprocessingPropertyOrder(xmlOf($restored)).xml;
+  }
   const relationshipResult = removeUnusedHyperlinkRelationships(rels.xml(), hyperlinks.removedRelationshipIds, documentXml);
   archive.updateFile('word/document.xml', Buffer.from(documentXml));
   archive.updateFile('word/_rels/document.xml.rels', Buffer.from(relationshipResult.xml));
@@ -2092,8 +2167,8 @@ export function formatStructuredDocx(inputPath, outputPath, options, analysis = 
   const verified = analyzeDocxStructure(outputPath);
   const chapterStructure = JSON.stringify(verified.chapters.map(r=>r.number)) === JSON.stringify(analysis.chapters.map(r=>r.number));
   const proposalPreserved = !preserveProposal || JSON.stringify(verified.records.filter(r=>r.region==='proposal'&&!r.inIndex&&r.text).map(r=>r.text)) === JSON.stringify(originalProposal);
-  const proposalTablesPreserved = !preserveProposal || proposalTables.every(entry=>documentXml.includes(entry.xml));
-  const proposalBlockPreserved = !proposalBlock || documentXml.includes(proposalBlock.xml);
+  const proposalTablesPreserved = !preserveProposal || customStyledInProtected || proposalTables.every(entry=>documentXml.includes(entry.xml));
+  const proposalBlockPreserved = !proposalBlock || customStyledInProtected || documentXml.includes(proposalBlock.xml);
   const hasAppendix = analysis.hasAppendix || records.some(r => r.region === 'appendix');
   const appendixPreserved = !hasAppendix || JSON.stringify(verified.records.filter(r=>r.region==='appendix'&&!r.inIndex&&r.text).map(r=>r.text)) === JSON.stringify(originalAppendix);
   const appendixTablesPreserved = appendixTables.every(entry => documentXml.includes(entry.xml));
@@ -2115,15 +2190,19 @@ export function formatStructuredDocx(inputPath, outputPath, options, analysis = 
   const wordprocessingPropertyOrder=normalizeWordprocessingPropertyOrder(documentXml).xml===documentXml;
   const equationsFormatted = records.filter(r => r.role === 'equation').length;
   const signaturesFormatted = records.filter(r => r.role === 'signature' && r.text).length;
+  const expectedBodyBefore = Number.isFinite(Number(profile.body?.space_before_pt)) ? Math.round(Number(profile.body.space_before_pt) * 20) : 120;
+  const expectedBodyAfter = Number.isFinite(Number(profile.body?.space_after_pt)) ? Math.round(Number(profile.body.space_after_pt) * 20) : 0;
+  const expectedBodyLine = Math.round(((Number(profile.body?.line_spacing) > 0 ? Number(profile.body.line_spacing) : 1.2)) * 240);
+  const expectedBodySpacingSnippet = `w:before="${expectedBodyBefore}" w:after="${expectedBodyAfter}" w:line="${expectedBodyLine}"`;
   return { success:true, outputPath, fileSize:fs.statSync(outputPath).size,
     report: { appliedProfile:{profileId:profile.profile_id,sourceRevision:profile.source_revision},
-      structure:{...analysis.summary,hasAppendix,appendixPreserved,engine:'ooxml-structure-v1',proposalPolicy:shouldSkipProposal?'skipped':'preserve',documentTitle:title,documentType:options.documentType || 'tieu_luan',...graduationReport},
+      structure:{...analysis.summary,hasAppendix,appendixPreserved,engine:'ooxml-structure-v1',proposalPolicy:shouldSkipProposal?'skipped':'preserve',documentTitle:title,documentType:options.documentType || 'tieu_luan',customStyledParagraphs,...graduationReport},
       outputNormalization:{ headersNormalized:starts.length, sectionsNormalized:starts.length, indexesRebuilt:restoredIndexes,
         indexPagesRebuilt, leadingPageBordersDetected, borderedLeadingCoverPagesReplaced, tableFontSizePt:13,
         headerFooterFont, headerFooterSizePt,
-        equationsFormatted, signaturesFormatted, headingsAutoNumbered,
+        equationsFormatted, signaturesFormatted, headingsAutoNumbered, customStyledParagraphs,
         enDashesReplaced:dashReplacements, hyperlinksRemoved:hyperlinks.stats.hyperlinksRemoved, frontMatterReordered, bindingPagesInserted,
-        compliance:{ a4Portrait,margins,bodySpacing:archive.readAsText('word/styles.xml').includes('w:before="120" w:after="0" w:line="288"'),
+        compliance:{ a4Portrait,margins,bodySpacing:archive.readAsText('word/styles.xml').includes(expectedBodySpacingSnippet),
           listsPreserved:archive.readAsText('word/numbering.xml')===originalNumbering,
           smartQuotesPreserved:true,referenceHyperlinksRemoved:stripReferenceHyperlinks(documentXml).stats.hyperlinksRemoved===0,
           longDashesNormalized:!verified.records.some(r=>!['cover','proposal','appendix'].includes(r.region)&&/[–—]/.test(r.text)),

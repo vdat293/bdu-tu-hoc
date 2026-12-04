@@ -28,6 +28,22 @@ function resolveWordFmtDownloadPath(filename) {
 }
 
 export const WordFmtController = {
+  // Tools: Lightweight scan of an uploaded DOCX to detect an existing cover page & extract fields
+  async scanDocxCover(req, res) {
+    if (!req.file) {
+      return res.status(400).json({ result: false, message: 'Vui lòng chọn file Word (.docx) để quét trang bìa.' });
+    }
+    try {
+      const cover = await WordFmtService.scanCover(req.file.path);
+      return res.json({ result: true, cover });
+    } catch (err) {
+      console.error('WordFmt cover scan error:', err.message);
+      return res.status(400).json({ result: false, message: err.message || 'Không thể quét trang bìa file DOCX.' });
+    } finally {
+      try { if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); } catch { /* best effort */ }
+    }
+  },
+
   // Tools: Preview DOCX structure & rendered A4 pages (for Google Docs-style review before formatting)
   async previewDocxStructure(req, res) {
     if (!req.file) {
@@ -42,6 +58,8 @@ export const WordFmtController = {
           roleOverrides: body.roleOverrides,
           paragraphNotes: body.paragraphNotes,
           paragraphMutations: body.paragraphMutations,
+          paragraphStyles: body.paragraphStyles,
+          typographyOverrides: body.typographyOverrides,
           documentType: body.documentType,
           documentMode: body.documentMode,
           instructor: body.instructor,
@@ -148,7 +166,9 @@ export const WordFmtController = {
         skipProposal: skipProposal === 'true' || skipProposal === true,
         roleOverrides: req.body.roleOverrides,
         paragraphNotes: req.body.paragraphNotes,
-        paragraphMutations: req.body.paragraphMutations
+        paragraphMutations: req.body.paragraphMutations,
+        paragraphStyles: req.body.paragraphStyles,
+        typographyOverrides: req.body.typographyOverrides
       });
 
       const downloadUrl = `/api/wordfmt/download/${encodeURIComponent(result.outputFile)}`;

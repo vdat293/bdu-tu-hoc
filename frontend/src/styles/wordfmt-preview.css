@@ -2114,3 +2114,618 @@ body.theme-dark #tab-wordfmt .wf-preview-dirty {
     padding: 10px 12px;
   }
 }
+
+/* ==========================================================================
+   Cover Auto-Scan Status Bar & Confirmation Dialog (Portal-safe)
+   ========================================================================== */
+
+#tab-wordfmt .wf-cover-scan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 2px solid var(--wf-border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--wf-surface-elevated);
+  font-size: 12.5px;
+}
+
+#tab-wordfmt .wf-cover-scan-pill {
+  font-weight: 700;
+  color: var(--wf-text);
+}
+
+#tab-wordfmt .wf-cover-scan-pill.is-scanning {
+  color: var(--wf-accent);
+}
+
+#tab-wordfmt .wf-cover-scan-pill.is-applied {
+  color: var(--color-emerald, #059669);
+}
+
+#tab-wordfmt .wf-cover-scan-action {
+  padding: 5px 12px;
+  border: 2px solid var(--wf-border);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--wf-accent);
+  color: #ffffff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--nb-shadow-color, #111111);
+  transition: transform 0.12s ease;
+}
+
+#tab-wordfmt .wf-cover-scan-action:hover {
+  transform: translate(-1px, -1px);
+}
+
+.wf-cover-dialog-panel {
+  width: min(540px, 100%);
+  max-height: min(86vh, 680px);
+  overflow-y: auto;
+}
+
+.wf-cover-dialog-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wf-cover-dialog-badge {
+  align-self: flex-start;
+  padding: 3px 9px;
+  border: 2px solid var(--border-color, #111111);
+  border-radius: 999px;
+  background: var(--bdu-secondary, #facc15);
+  color: #111111;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.wf-cover-dialog-list {
+  margin: 0;
+  padding: 10px 12px;
+  border: 2px solid var(--border-color, #111111);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-surface-alt, #f4efe0);
+  display: grid;
+  gap: 7px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.wf-cover-dialog-row {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed rgba(128, 128, 128, 0.28);
+}
+
+.wf-cover-dialog-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.wf-cover-dialog-row dt {
+  font-weight: 800;
+  color: var(--text-muted, #52525b);
+}
+
+.wf-cover-dialog-row dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-main, #111111);
+  word-break: break-word;
+}
+
+.wf-cover-dialog-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 4px solid var(--bdu-primary, #1d4ed8);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--nb-tint-blue, rgba(29, 78, 216, 0.09));
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-main, #111111);
+}
+
+@media (max-width: 520px) {
+  .wf-cover-dialog-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+/* ==========================================================================
+   8. GOOGLE DOCS STUDIO RICH FORMATTING RIBBON, DRAWERS & WYSIWYG EDITOR
+   ========================================================================== */
+
+#tab-wordfmt .wf-gdoc-format-dock {
+  flex: none;
+  border-bottom: 1px solid var(--wf-border);
+  background: var(--wf-surface-elevated);
+}
+
+#tab-wordfmt .wf-gdoc-format-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+}
+
+#tab-wordfmt .wf-toolbar-select--role {
+  max-width: 158px;
+}
+
+#tab-wordfmt .wf-toolbar-select--font {
+  max-width: 185px;
+}
+
+#tab-wordfmt .wf-toolbar-select--size {
+  width: 58px;
+  padding: 4px 5px;
+  text-align: center;
+}
+
+#tab-wordfmt .wf-toolbar-select--spacing {
+  max-width: 126px;
+}
+
+#tab-wordfmt .wf-size-stepper,
+#tab-wordfmt .wf-fmt-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+#tab-wordfmt .wf-fmt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--wf-border);
+  border-radius: 6px;
+  background: var(--wf-surface);
+  color: var(--wf-text);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+#tab-wordfmt .wf-fmt-btn:not(:disabled):hover {
+  border-color: var(--wf-accent);
+  background: var(--wf-accent-soft, rgba(37, 99, 235, 0.1));
+}
+
+#tab-wordfmt .wf-fmt-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+#tab-wordfmt .wf-fmt-btn.is-active {
+  border-color: var(--wf-accent);
+  background: var(--wf-accent);
+  color: #ffffff;
+}
+
+#tab-wordfmt .wf-fmt-btn--bold {
+  font-weight: 900;
+}
+
+#tab-wordfmt .wf-fmt-btn--italic {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-weight: 700;
+}
+
+#tab-wordfmt .wf-fmt-btn--underline {
+  text-decoration: underline;
+  font-weight: 700;
+}
+
+#tab-wordfmt .wf-fmt-btn--color {
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-weight: 800;
+}
+
+#tab-wordfmt .wf-color-bar {
+  display: block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+#tab-wordfmt .wf-color-picker-wrap {
+  position: relative;
+}
+
+#tab-wordfmt .wf-color-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 2px solid var(--wf-border);
+  border-radius: 10px;
+  background: var(--wf-surface-elevated);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.24);
+}
+
+#tab-wordfmt .wf-color-swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.28);
+  transition: transform 0.12s ease;
+}
+
+#tab-wordfmt .wf-color-swatch:hover,
+#tab-wordfmt .wf-color-swatch.is-active {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 2px var(--wf-accent);
+}
+
+#tab-wordfmt .wf-fmt-scope-pill {
+  padding: 3px 9px;
+  border: 1px solid var(--wf-border);
+  border-radius: 999px;
+  background: var(--wf-surface);
+  color: var(--wf-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#tab-wordfmt .wf-fmt-scope-pill.is-selection {
+  border-color: var(--wf-accent);
+  background: var(--wf-accent-soft, rgba(37, 99, 235, 0.14));
+  color: var(--wf-accent);
+}
+
+#tab-wordfmt .wf-gdoc-format-right {
+  margin-left: auto;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Expandable Global Styles & Quick Cover Drawers */
+#tab-wordfmt .wf-gdoc-drawer {
+  padding: 12px 16px 14px;
+  border-top: 1px dashed var(--wf-border);
+  background: var(--wf-surface);
+  display: grid;
+  gap: 12px;
+}
+
+#tab-wordfmt .wf-gdoc-drawer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+#tab-wordfmt .wf-gdoc-drawer-head strong {
+  display: block;
+  font-size: 13px;
+  color: var(--wf-text);
+}
+
+#tab-wordfmt .wf-gdoc-drawer-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--wf-muted);
+}
+
+#tab-wordfmt .wf-gdoc-drawer-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#tab-wordfmt .wf-global-font-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--wf-border);
+  border-radius: 10px;
+  background: var(--wf-surface-elevated);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--wf-text);
+}
+
+#tab-wordfmt .wf-global-styles-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 8px 12px;
+}
+
+#tab-wordfmt .wf-global-style-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--wf-border);
+  border-radius: 9px;
+  background: var(--wf-surface-elevated);
+}
+
+#tab-wordfmt .wf-global-style-label {
+  min-width: 148px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--wf-text);
+}
+
+#tab-wordfmt .wf-quick-cover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px 12px;
+}
+
+#tab-wordfmt .wf-quick-cover-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--wf-muted);
+}
+
+#tab-wordfmt .wf-quick-cover-date-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+/* WYSIWYG contentEditable Rich Paragraph Surface */
+#tab-wordfmt .wf-rich-editor-surface {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+#tab-wordfmt .wf-rich-editor-surface:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  font-style: italic;
+  font-weight: 400;
+  text-transform: none;
+  pointer-events: none;
+}
+
+#tab-wordfmt .wf-rich-editor-surface:focus {
+  outline: none;
+}
+
+@media (max-width: 900px) {
+  #tab-wordfmt .wf-gdoc-format-right {
+    margin-left: 0;
+  }
+  #tab-wordfmt .wf-global-styles-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   9. CONTINUOUS MICROSOFT WORD CANVAS, DIRECT COVER EDITING & COMPACT CHROME
+   ========================================================================== */
+
+#tab-wordfmt .wf-gdoc-topbar--compact {
+  padding: 6px 12px;
+  gap: 8px;
+  min-height: 44px;
+  flex-wrap: nowrap;
+}
+
+#tab-wordfmt .wf-gdoc-topbar--compact .wf-gdoc-docmeta {
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+#tab-wordfmt .wf-gdoc-topbar--compact .wf-gdoc-title-row {
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+
+#tab-wordfmt .wf-gdoc-topbar--compact .wf-gdoc-title {
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+#tab-wordfmt .wf-gdoc-topbar--compact .wf-gdoc-primary-actions {
+  flex: none;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+#tab-wordfmt .wf-gdoc-topbar--compact .btn {
+  padding: 5px 10px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+#tab-wordfmt .wf-topbar-chip {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--wf-surface);
+  border: 1px solid var(--wf-border);
+  font-size: 11.5px;
+  color: var(--wf-text);
+  white-space: nowrap;
+}
+
+#tab-wordfmt .wf-topbar-chip--muted {
+  color: var(--wf-muted);
+}
+
+#tab-wordfmt .wf-fmt-btn--text {
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+#tab-wordfmt .wf-tool-zoom-readout--compact {
+  min-width: 46px;
+  padding: 0 6px;
+  height: 28px;
+  font-size: 11.5px;
+}
+
+#tab-wordfmt .wf-gdoc-format-bar {
+  padding: 5px 12px;
+  gap: 5px;
+}
+
+/* Continuous Word Document Surface (Zero boxes, zero popup minibars, native cross-paragraph caret) */
+#tab-wordfmt .wf-word-flow {
+  outline: none;
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+  min-height: 18px;
+}
+
+#tab-wordfmt .wf-word-flow:focus {
+  outline: none;
+}
+
+#tab-wordfmt .wf-word-p {
+  position: relative;
+  margin: 0;
+  padding: 1px 0;
+  border-radius: 2px;
+  transition: background-color 0.1s ease;
+}
+
+#tab-wordfmt .wf-word-p.is-active {
+  background: rgba(37, 99, 235, 0.035);
+}
+
+#tab-wordfmt .wf-word-p.is-changed {
+  box-shadow: inset 2px 0 0 rgba(5, 150, 105, 0.55);
+  padding-left: 4px;
+  margin-left: -4px;
+}
+
+#tab-wordfmt .wf-word-p.is-suspect {
+  background: rgba(254, 243, 199, 0.45);
+  box-shadow: inset 2px 0 0 #f59e0b;
+  padding-left: 4px;
+  margin-left: -4px;
+}
+
+#tab-wordfmt .wf-word-p.is-flash-target {
+  animation: wf-target-pulse 1.35s ease-out;
+}
+
+#tab-wordfmt .wf-word-p.has-note::after {
+  content: '💬';
+  position: absolute;
+  top: 1px;
+  right: -18px;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+#tab-wordfmt .wf-word-p .wf-pv-text {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+#tab-wordfmt .wf-word-flow ::selection {
+  background: rgba(37, 99, 235, 0.24);
+  color: inherit;
+}
+
+/* Seamless borderless table cell editing (no box jump on click) */
+#tab-wordfmt .wf-a4-cell-p.is-cell-editable:hover {
+  background: rgba(37, 99, 235, 0.04);
+  outline: none;
+}
+
+#tab-wordfmt .wf-inline-cell-editor {
+  border: 0;
+  border-radius: 2px;
+  padding: 0;
+  background: rgba(37, 99, 235, 0.06);
+  min-height: 18px;
+}
+
+/* Direct On-Page Editable Cover Page Fields */
+#tab-wordfmt .wf-cover-editable {
+  outline: none;
+  cursor: text;
+  border-radius: 3px;
+  transition: background-color 0.12s ease, box-shadow 0.12s ease;
+  min-width: 24px;
+  min-height: 1em;
+}
+
+#tab-wordfmt .wf-cover-editable:hover {
+  background: rgba(37, 99, 235, 0.06);
+}
+
+#tab-wordfmt .wf-cover-editable:focus,
+#tab-wordfmt .wf-cover-editable.is-cover-slot-active {
+  background: rgba(37, 99, 235, 0.09);
+  box-shadow: 0 0 0 1.5px rgba(37, 99, 235, 0.45);
+}
+
+#tab-wordfmt .wf-cover-editable:empty::before {
+  content: attr(data-placeholder);
+  color: #94a3b8;
+  font-style: italic;
+  font-weight: 400;
+}
+
+@media (max-width: 1120px) {
+  #tab-wordfmt .wf-gdoc-topbar--compact {
+    flex-wrap: wrap;
+  }
+  #tab-wordfmt .wf-topbar-chip--muted {
+    display: none;
+  }
+}

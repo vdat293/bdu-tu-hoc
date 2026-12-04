@@ -5,6 +5,17 @@ export async function formatDocx(token, formData, { signal } = {}) {
   return data;
 }
 
+export async function scanDocxCover(token, formData, { signal } = {}) {
+  const data = await request('/api/wordfmt/scan-cover', {
+    method: 'POST',
+    token,
+    body: formData,
+    signal,
+    defaultMessage: 'Không thể quét trang bìa file Word.'
+  });
+  return data?.cover || null;
+}
+
 export async function previewDocxStructure(token, formData, { signal } = {}) {
   const data = await request('/api/wordfmt/preview', { method: 'POST', token, body: formData, signal, defaultMessage: 'Không thể phân tích cấu trúc file.' });
   return data?.preview || null;

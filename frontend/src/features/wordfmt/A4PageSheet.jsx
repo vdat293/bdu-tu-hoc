@@ -1,5 +1,16 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useState } from 'react';
 import { BDU_LOGO_WEB_PATH } from './AiSkillPanel.jsx';
+import CoverEditableField from './CoverEditableField.jsx';
+import RichParagraphEditor from './RichParagraphEditor.jsx';
+import WordDocumentFlow from './WordDocumentFlow.jsx';
+import {
+  ROLE_TO_TYPOGRAPHY_GROUP,
+  hasInlineRichFormatting,
+  resolveBaseStyleForRole,
+  resolveCoverSlotStyle,
+  runsFromBlock,
+  runsToPlainText
+} from './rich-runs.js';
 
 export const ROLE_OPTIONS = [
   { value: 'chapter', label: 'Heading 1 · Chương (CHƯƠNG n)', short: 'H1 · Chương' },
@@ -234,22 +245,43 @@ export function MathFormula({ ast, fallbackText, display = 'block' }) {
   );
 }
 
+function renderTextWithBreaks(text, keyPrefix) {
+  const str = String(text ?? '');
+  if (!str.includes('\n')) return str;
+  const parts = str.split('\n');
+  return parts.map((part, pIdx) => (
+    <span key={`${keyPrefix}-${pIdx}`}>
+      {pIdx > 0 ? <br /> : null}
+      {part}
+    </span>
+  ));
+}
+
 function renderInlineRuns(runs, marker, plainText, baseStyle = {}) {
   if (!Array.isArray(runs) || runs.length === 0) {
     return plainText || '';
   }
+  const baseFont = baseStyle.fontFamily || 'Times New Roman';
+  const baseSize = baseStyle.fontSizePt;
+  const baseColor = baseStyle.color || '000000';
+
   // Single plain text run matching paragraph defaults: emit direct string so
   // exact selector queries (e.g. `.wf-pv-text`) match cleanly.
+  const r0 = runs[0];
   if (
     !marker
     && runs.length === 1
-    && runs[0].type === 'text'
-    && Boolean(runs[0].bold) === Boolean(baseStyle.bold)
-    && Boolean(runs[0].italic) === Boolean(baseStyle.italic)
-    && !runs[0].underline
-    && !runs[0].vertAlign
+    && (!r0.type || r0.type === 'text')
+    && !String(r0.text ?? '').includes('\n')
+    && (!r0.fontFamily || r0.fontFamily === baseFont)
+    && (!r0.fontSizePt || (baseSize && Math.abs(r0.fontSizePt - baseSize) <= 0.1))
+    && (r0.bold === undefined || Boolean(r0.bold) === Boolean(baseStyle.bold))
+    && (r0.italic === undefined || Boolean(r0.italic) === Boolean(baseStyle.italic))
+    && (r0.underline === undefined || Boolean(r0.underline) === Boolean(baseStyle.underline))
+    && (!r0.color || r0.color === baseColor)
+    && !r0.vertAlign
   ) {
-    return runs[0].text;
+    return r0.text;
   }
 
   return (
@@ -273,14 +305,28 @@ function renderInlineRuns(runs, marker, plainText, baseStyle = {}) {
           );
         }
         const style = {};
-        if (run.bold && !baseStyle.bold) style.fontWeight = 700;
-        if (!run.bold && baseStyle.bold) style.fontWeight = 400;
-        if (run.italic && !baseStyle.italic) style.fontStyle = 'italic';
-        if (!run.italic && baseStyle.italic) style.fontStyle = 'normal';
-        if (run.underline) style.textDecoration = 'underline';
-        if (run.vertAlign === 'superscript') return <sup key={idx} style={style}>{run.text}</sup>;
-        if (run.vertAlign === 'subscript') return <sub key={idx} style={style}>{run.text}</sub>;
-        return Object.keys(style).length ? <span key={idx} style={style}>{run.text}</span> : run.text;
+        if (run.fontFamily && run.fontFamily !== baseFont) {
+          style.fontFamily = `'${run.fontFamily}', serif`;
+        }
+        if (run.fontSizePt && (!baseSize || Math.abs(run.fontSizePt - baseSize) > 0.1)) {
+          style.fontSize = `calc(${run.fontSizePt}pt * var(--wf-scale, 1))`;
+        }
+        if (run.bold !== undefined && Boolean(run.bold) !== Boolean(baseStyle.bold)) {
+          style.fontWeight = run.bold ? 700 : 400;
+        }
+        if (run.italic !== undefined && Boolean(run.italic) !== Boolean(baseStyle.italic)) {
+          style.fontStyle = run.italic ? 'italic' : 'normal';
+        }
+        if (run.underline !== undefined && Boolean(run.underline) !== Boolean(baseStyle.underline)) {
+          style.textDecoration = run.underline ? 'underline' : 'none';
+        }
+        if (run.color && run.color !== baseColor) {
+          style.color = `#${run.color}`;
+        }
+        const content = renderTextWithBreaks(run.text, `r-${idx}`);
+        if (run.vertAlign === 'superscript') return <sup key={idx} style={style}>{content}</sup>;
+        if (run.vertAlign === 'subscript') return <sub key={idx} style={style}>{content}</sub>;
+        return Object.keys(style).length ? <span key={idx} style={style}>{content}</span> : content;
       })}
     </>
   );
@@ -369,7 +415,7 @@ export function buildDraftCoverPageObj(coverInfo = {}, pageIndex = 0) {
   const isGrad = coverInfo.documentType === 'do_an_tot_nghiep';
   const institution = (coverInfo.institution || 'TRƯỜNG ĐẠI HỌC BÌNH DƯƠNG').trim();
   const faculty = (coverInfo.faculty || 'KHOA CÔNG NGHỆ THÔNG TIN, ROBOT VÀ TRÍ TUỆ NHÂN TẠO').trim();
-  const institute = inferInstitute(institution, faculty);
+  const institute = (coverInfo.institute || '').trim() || inferInstitute(institution, faculty);
   const docTitle = (coverInfo.docTitle || (isGrad ? 'ĐỒ ÁN TỐT NGHIỆP' : 'TIỂU LUẬN MÔN HỌC')).trim();
   const topic = (coverInfo.topic || '').trim();
   const coverDate = formatCoverDate(coverInfo);
@@ -399,123 +445,6 @@ export function buildDraftCoverPageObj(coverInfo = {}, pageIndex = 0) {
     },
     blocks: []
   };
-}
-
-function InlineDocEditor({
-  idx,
-  value,
-  role,
-  roleLabel,
-  hasTextEdit,
-  isInserted,
-  pStyle,
-  onTextChange,
-  onSplitOrInsertAfter,
-  onInsertParagraph,
-  onDeleteParagraph,
-  onRevertTextEdit,
-  onClose
-}) {
-  const textareaRef = useRef(null);
-
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(26, el.scrollHeight)}px`;
-  }, [value, role]);
-
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    // Focus inline editor unless user is already focused inside a form control in the right rail
-    const activeTag = document.activeElement?.tagName;
-    if (activeTag !== 'SELECT' && activeTag !== 'TEXTAREA' && activeTag !== 'INPUT') {
-      el.focus({ preventScroll: true });
-      const end = el.value.length;
-      try { el.setSelectionRange(end, end); } catch { /* ignore */ }
-    }
-  }, [idx]);
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      const el = e.currentTarget;
-      const start = el.selectionStart ?? value.length;
-      const end = el.selectionEnd ?? value.length;
-      const before = value.slice(0, start);
-      const after = value.slice(end);
-      onSplitOrInsertAfter?.(idx, before, after);
-      return;
-    }
-    if (e.key === 'Backspace' && value === '') {
-      e.preventDefault();
-      onDeleteParagraph?.(idx, { focusPrev: true });
-      return;
-    }
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose?.();
-    }
-  };
-
-  return (
-    <div className={`wf-inline-editor-shell wf-pv-${role}`}>
-      <div className="wf-inline-minibar" role="toolbar" aria-label="Công cụ đoạn văn trực tiếp">
-        <span className="wf-inline-role-pill">
-          {isInserted ? '➕ Mới · ' : ''}{roleLabel}
-        </span>
-        <div className="wf-inline-minibar-btns">
-          <button
-            type="button"
-            className="wf-mini-btn"
-            title="Chèn thêm 1 đoạn mới phía trên"
-            onClick={(e) => { e.stopPropagation(); onInsertParagraph?.(idx, 'before'); }}
-          >
-            + Chèn trên
-          </button>
-          <button
-            type="button"
-            className="wf-mini-btn"
-            title="Chèn thêm 1 đoạn mới phía dưới (hoặc nhấn phím Enter)"
-            onClick={(e) => { e.stopPropagation(); onInsertParagraph?.(idx, 'after'); }}
-          >
-            ↵ Thêm đoạn dưới
-          </button>
-          {hasTextEdit && !isInserted ? (
-            <button
-              type="button"
-              className="wf-mini-btn"
-              title="Khôi phục nội dung chữ ban đầu của đoạn này"
-              onClick={(e) => { e.stopPropagation(); onRevertTextEdit?.(idx); }}
-            >
-              ↩ Chữ gốc
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="wf-mini-btn is-danger"
-            title="Xóa đoạn văn này khỏi tài liệu"
-            onClick={(e) => { e.stopPropagation(); onDeleteParagraph?.(idx); }}
-          >
-            🗑 Xóa
-          </button>
-        </div>
-      </div>
-
-      <textarea
-        ref={textareaRef}
-        rows={1}
-        aria-label="Sửa nội dung đoạn trên trang giấy"
-        className="wf-inline-doc-editor wf-pv-text"
-        style={pStyle}
-        placeholder="Nhập nội dung đoạn văn (Enter để tách/xuống đoạn mới, Backspace khi trống để xóa)…"
-        value={value}
-        onChange={(e) => onTextChange?.(idx, e.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-    </div>
-  );
 }
 
 function expandBlocksWithMutations(blocks = [], pendingInserts = [], deletedSet = new Set()) {
@@ -565,21 +494,181 @@ function expandBlocksWithMutations(blocks = [], pendingInserts = [], deletedSet 
   return result;
 }
 
-function renderBlockContent(block, {
-  reviewMode,
+function isWordFlowBlock(block) {
+  if (!isEditableParagraph(block)) return false;
+  if (block.kind === 'equation' && block.mathAst) return false;
+  return block.kind === 'p' || block.kind === 'equation';
+}
+
+function groupBlocksForWordFlow(blocks = [], reviewMode = false, isCover = false) {
+  if (!reviewMode || isCover) {
+    return blocks.map((block, idx) => ({ type: 'block', key: block.blockId || block.sourceIndex || `b-${idx}`, block }));
+  }
+  const segments = [];
+  let currentFlow = [];
+  const flushFlow = () => {
+    if (!currentFlow.length) return;
+    segments.push({
+      type: 'flow',
+      key: `flow-${currentFlow[0].blockId || currentFlow[0].sourceIndex}`,
+      blocks: currentFlow
+    });
+    currentFlow = [];
+  };
+  blocks.forEach((block, idx) => {
+    if (isWordFlowBlock(block)) {
+      currentFlow.push(block);
+    } else {
+      flushFlow();
+      segments.push({ type: 'block', key: block.blockId || block.sourceIndex || `b-${idx}`, block });
+    }
+  });
+  flushFlow();
+  return segments;
+}
+
+function buildParagraphStyleAndRuns(block, {
   overrides,
   notes,
   textEdits,
+  richEdits,
+  paragraphStyles,
+  typographyOverrides,
+  dismissedSuspects,
+  activeIndex,
+  flashIndex
+}) {
+  const idx = block.sourceIndex;
+  const hasIdx = idx !== undefined && idx !== null;
+  const keyStr = hasIdx ? String(idx) : null;
+  const role = effectiveRole(block, overrides);
+  const changed = hasIdx && (keyStr in overrides || idx in overrides);
+  const hasTextEdit = Boolean(hasIdx && textEdits && Object.prototype.hasOwnProperty.call(textEdits, keyStr));
+  const richRunOverride = hasIdx && richEdits ? (richEdits[keyStr] ?? richEdits[idx]) : null;
+  const hasRichEdit = Array.isArray(richRunOverride) && richRunOverride.length > 0 && hasInlineRichFormatting(richRunOverride);
+  const pStyleOverride = hasIdx && paragraphStyles ? (paragraphStyles[keyStr] ?? paragraphStyles[idx]) : null;
+  const hasStyleOverride = Boolean((pStyleOverride && Object.keys(pStyleOverride).length > 0) || hasRichEdit);
+  const currentText = hasTextEdit
+    ? textEdits[keyStr]
+    : (Array.isArray(richRunOverride) && richRunOverride.length > 0 ? runsToPlainText(richRunOverride) : (block.text ?? ''));
+  const isInserted = Boolean(block.isInserted || (keyStr && keyStr.startsWith('ins_')));
+  const noteText = (hasIdx && (notes?.[keyStr] ?? notes?.[idx])) || block.note || '';
+  const isSuspect = Boolean(block.suspect) && !changed && !hasTextEdit && !(hasIdx && (dismissedSuspects?.has(idx) || dismissedSuspects?.has(keyStr)));
+  const isActive = hasIdx && String(activeIndex) === keyStr;
+  const isFlashing = hasIdx && String(flashIndex) === keyStr;
+
+  const roleGroupKey = ROLE_TO_TYPOGRAPHY_GROUP[role];
+  const hasGlobalTypography = Boolean(
+    typographyOverrides?.defaultFont || (roleGroupKey && typographyOverrides?.[roleGroupKey])
+  );
+  const resolvedBaseStyle = resolveBaseStyleForRole(role, typographyOverrides, pStyleOverride);
+
+  const pStyle = {};
+  if (!changed) {
+    if (block.beforePt) pStyle.marginTop = `${block.beforePt}pt`;
+    if (block.afterPt) pStyle.marginBottom = `${block.afterPt}pt`;
+    if (block.leftCm) pStyle.paddingLeft = `${Math.max(0, block.leftCm - (block.hangingCm || 0))}cm`;
+    if (block.rightCm) pStyle.paddingRight = `${block.rightCm}cm`;
+    if (block.firstLineCm) pStyle.textIndent = `${block.firstLineCm}cm`;
+  }
+
+  if (hasStyleOverride || hasGlobalTypography) {
+    pStyle.fontFamily = `'${resolvedBaseStyle.fontFamily}', serif`;
+    pStyle.fontSize = `calc(${resolvedBaseStyle.fontSizePt}pt * var(--wf-scale, 1))`;
+    pStyle.fontWeight = resolvedBaseStyle.bold ? 700 : 400;
+    pStyle.fontStyle = resolvedBaseStyle.italic ? 'italic' : 'normal';
+    if (resolvedBaseStyle.underline) pStyle.textDecoration = 'underline';
+    else if (pStyleOverride?.underline === false) pStyle.textDecoration = 'none';
+    if (resolvedBaseStyle.color) pStyle.color = `#${resolvedBaseStyle.color}`;
+    if (resolvedBaseStyle.align) pStyle.textAlign = resolvedBaseStyle.align;
+    if (resolvedBaseStyle.lineSpacing) pStyle.lineHeight = resolvedBaseStyle.lineSpacing;
+  } else if (block.fontSizePt && !changed) {
+    if (block.fontFamily) pStyle.fontFamily = `'${block.fontFamily}', serif`;
+    pStyle.fontSize = `calc(${block.fontSizePt}pt * var(--wf-scale, 1))`;
+    pStyle.textAlign = block.align || undefined;
+    pStyle.fontWeight = block.bold ? 700 : undefined;
+    pStyle.fontStyle = block.italic ? 'italic' : undefined;
+    if (block.color && block.color !== '000000') pStyle.color = `#${block.color}`;
+  }
+
+  const runs = runsFromBlock(block, hasTextEdit ? currentText : undefined, richRunOverride);
+  return {
+    idx,
+    hasIdx,
+    keyStr,
+    role,
+    changed,
+    hasTextEdit,
+    richRunOverride,
+    hasRichEdit,
+    hasStyleOverride,
+    hasGlobalTypography,
+    currentText,
+    isInserted,
+    noteText,
+    isSuspect,
+    isActive,
+    isFlashing,
+    resolvedBaseStyle,
+    pStyle,
+    runs
+  };
+}
+
+function liveCoverSlotValue(slot, coverInfo = {}, fallbackText = '') {
+  if (!coverInfo) return fallbackText;
+  switch (slot) {
+    case 'institution': return coverInfo.institution || fallbackText;
+    case 'institute': return coverInfo.institute || fallbackText;
+    case 'faculty': return coverInfo.faculty || fallbackText;
+    case 'docTitle': return coverInfo.docTitle || fallbackText;
+    case 'course': return coverInfo.course ? `Học phần: ${coverInfo.course}` : fallbackText;
+    case 'topic': return coverInfo.topic ? coverInfo.topic.toLocaleUpperCase('vi-VN') : fallbackText;
+    case 'instructor': return coverInfo.instructor ? formatCoverInstructor(coverInfo.instructor) : fallbackText;
+    case 'student': return coverInfo.student ? coverInfo.student.trim().toUpperCase() : fallbackText;
+    case 'studentId': return coverInfo.studentId || fallbackText;
+    case 'className': return coverInfo.className ? coverInfo.className.trim().toUpperCase() : fallbackText;
+    case 'date': return formatCoverDate(coverInfo);
+    default: return fallbackText;
+  }
+}
+
+function buildCoverSlotStyle(slot, typographyOverrides = {}, fallbackFontSizePt = null) {
+  const st = resolveCoverSlotStyle(slot, typographyOverrides, fallbackFontSizePt);
+  return {
+    fontFamily: `'${st.fontFamily}', serif`,
+    fontSize: `calc(${st.fontSizePt}pt * var(--wf-scale, 1))`,
+    fontWeight: st.bold ? 700 : 400,
+    fontStyle: st.italic ? 'italic' : 'normal',
+    textDecoration: st.underline ? 'underline' : 'none',
+    color: `#${st.color || '000000'}`,
+    textAlign: st.align || undefined
+  };
+}
+
+function renderBlockContent(block, {
+  reviewMode,
+  isCoverPage = false,
+  coverInfo = null,
+  activeCoverSlot = null,
+  overrides,
+  notes,
+  textEdits,
+  richEdits,
+  paragraphStyles,
+  typographyOverrides,
   deletedSet,
   dismissedSuspects,
   activeIndex,
   flashIndex,
+  formatRevision,
+  selectionRange,
   onSelectParagraph,
-  onTextChange,
-  onSplitOrInsertAfter,
-  onInsertParagraph,
-  onDeleteParagraph,
-  onRevertTextEdit,
+  onSelectCoverSlot,
+  onUpdateCoverField,
+  onRichChange,
+  onSelectionChange,
+  onShortcutFormat,
   onJumpToPage
 }) {
   if (block.kind === 'ornament') return WingdingsOrnamentSvg;
@@ -661,41 +750,62 @@ function renderBlockContent(block, {
                         const cbKey = cb.sourceIndex !== undefined && cb.sourceIndex !== null ? String(cb.sourceIndex) : null;
                         if (cbKey && deletedSet?.has(cbKey)) return null;
                         const hasCellEdit = Boolean(cbKey && textEdits && Object.prototype.hasOwnProperty.call(textEdits, cbKey));
+                        const cellRichOverride = cbKey && richEdits ? (richEdits[cbKey] ?? richEdits[cb.sourceIndex]) : null;
+                        const hasCellRich = Array.isArray(cellRichOverride) && cellRichOverride.length > 0 && hasInlineRichFormatting(cellRichOverride);
+                        const cellStyleOverride = cbKey && paragraphStyles ? (paragraphStyles[cbKey] ?? paragraphStyles[cb.sourceIndex]) : null;
+                        const hasCellStyle = Boolean((cellStyleOverride && Object.keys(cellStyleOverride).length > 0) || hasCellRich);
                         const cellText = hasCellEdit ? textEdits[cbKey] : cb.text;
                         const cellActive = reviewMode && cbKey !== null && String(activeIndex) === cbKey;
+                        const cellBaseStyle = {
+                          fontFamily: cellStyleOverride?.fontFamily || typographyOverrides?.defaultFont || cb.fontFamily || 'Times New Roman',
+                          fontSizePt: cellStyleOverride?.fontSizePt ?? cb.fontSizePt ?? 13,
+                          bold: cellStyleOverride?.bold !== undefined ? cellStyleOverride.bold : Boolean(cb.bold || row.isHeader),
+                          italic: cellStyleOverride?.italic !== undefined ? cellStyleOverride.italic : Boolean(cb.italic),
+                          underline: cellStyleOverride?.underline !== undefined ? cellStyleOverride.underline : Boolean(cb.underline),
+                          color: cellStyleOverride?.color || cb.color || '000000',
+                          align: cellStyleOverride?.align || cb.align || (row.isHeader ? 'center' : 'left'),
+                          lineSpacing: cellStyleOverride?.lineSpacing || 1.2
+                        };
                         const cellStyle = {
-                          textAlign: cb.align || (row.isHeader ? 'center' : 'left'),
-                          fontWeight: cb.bold || row.isHeader ? 700 : 400,
-                          fontStyle: cb.italic ? 'italic' : 'normal',
-                          fontSize: cb.fontSizePt ? `${cb.fontSizePt}pt` : '13pt'
+                          fontFamily: cellStyleOverride?.fontFamily || typographyOverrides?.defaultFont
+                            ? `'${cellBaseStyle.fontFamily}', serif`
+                            : undefined,
+                          textAlign: cellBaseStyle.align,
+                          fontWeight: cellBaseStyle.bold ? 700 : 400,
+                          fontStyle: cellBaseStyle.italic ? 'italic' : 'normal',
+                          textDecoration: cellBaseStyle.underline ? 'underline' : undefined,
+                          color: cellBaseStyle.color && cellBaseStyle.color !== '000000' ? `#${cellBaseStyle.color}` : undefined,
+                          fontSize: `calc(${cellBaseStyle.fontSizePt}pt * var(--wf-scale, 1))`,
+                          lineHeight: cellStyleOverride?.lineSpacing || undefined
                         };
                         if (cellActive && cb.kind !== 'image') {
+                          const cellRuns = runsFromBlock(cb, hasCellEdit ? cellText : undefined, cellRichOverride);
                           return (
-                            <textarea
+                            <RichParagraphEditor
                               key={cbIdx}
-                              rows={1}
-                              aria-label="Sửa nội dung ô bảng"
-                              className="wf-inline-cell-editor"
-                              style={cellStyle}
-                              value={cellText}
-                              onChange={(e) => onTextChange?.(cb.sourceIndex, e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
-                                  e.preventDefault();
-                                  onSelectParagraph?.(null);
-                                }
-                              }}
-                              autoFocus
+                              compact
+                              idx={cb.sourceIndex}
+                              runs={cellRuns}
+                              baseStyle={cellBaseStyle}
+                              role="table"
+                              roleLabel="Ô bảng"
+                              ariaLabel="Sửa nội dung ô bảng"
+                              formatRevision={formatRevision}
+                              selectionRange={selectionRange}
+                              onRichChange={onRichChange}
+                              onSelectionChange={onSelectionChange}
+                              onShortcutFormat={onShortcutFormat}
+                              onClose={() => onSelectParagraph?.(null)}
                             />
                           );
                         }
                         return (
                           <div
                             key={cbIdx}
-                            className={`wf-a4-cell-p${reviewMode && cbKey !== null ? ' is-cell-editable' : ''}${hasCellEdit ? ' is-cell-edited' : ''}`}
+                            className={`wf-a4-cell-p${reviewMode && cbKey !== null ? ' is-cell-editable' : ''}${hasCellEdit || hasCellStyle ? ' is-cell-edited' : ''}`}
                             style={cellStyle}
                             onClick={reviewMode && cbKey !== null ? () => onSelectParagraph?.(cb.sourceIndex) : undefined}
-                            title={reviewMode && cbKey !== null ? 'Bấm để sửa nội dung ô bảng' : undefined}
+                            title={reviewMode && cbKey !== null ? 'Bấm để sửa nội dung hoặc định dạng ô bảng' : undefined}
                           >
                             {cb.kind === 'image' ? (
                               cb.src ? (
@@ -703,10 +813,12 @@ function renderBlockContent(block, {
                               ) : (
                                 <span className="wf-pv-placeholder">🖼 Hình ảnh</span>
                               )
+                            ) : hasCellRich ? (
+                              renderInlineRuns(cellRichOverride, cb.marker, runsToPlainText(cellRichOverride), cellBaseStyle)
                             ) : hasCellEdit ? (
                               cellText
                             ) : (
-                              renderInlineRuns(cb.runs, cb.marker, cb.text, cb)
+                              renderInlineRuns(cb.runs, cb.marker, cb.text, hasCellStyle ? cellBaseStyle : cb)
                             )}
                           </div>
                         );
@@ -753,6 +865,43 @@ function renderBlockContent(block, {
   }
 
   if (block.kind === 'tab_pair') {
+    const coverSlot = isCoverPage ? block.coverSlot : null;
+    const slotStyle = coverSlot ? buildCoverSlotStyle(coverSlot, typographyOverrides, block.fontSizePt || 14) : null;
+    const labelText = (block.labelRuns || []).map((r) => r.text || '').join('');
+    const fallbackVal = (block.valueRuns || []).map((r) => r.text || '').join('');
+    if (coverSlot && reviewMode && onUpdateCoverField) {
+      return (
+        <div
+          className="wf-a4-tab-pair"
+          style={{
+            marginTop: block.beforePt ? `${block.beforePt}pt` : 0,
+            marginBottom: block.afterPt ? `${block.afterPt}pt` : 0,
+            paddingLeft: `${Math.min(5.2, block.startCm || 2.2)}cm`,
+            fontFamily: slotStyle.fontFamily,
+            fontSize: slotStyle.fontSize,
+            color: slotStyle.color,
+            fontStyle: slotStyle.fontStyle
+          }}
+        >
+          <span className="wf-a4-tab-label">{labelText}</span>
+          <CoverEditableField
+            slot={coverSlot}
+            tagName="span"
+            className="wf-a4-tab-value"
+            value={liveCoverSlotValue(coverSlot, coverInfo, fallbackVal)}
+            style={{
+              fontWeight: slotStyle.fontWeight,
+              fontStyle: slotStyle.fontStyle,
+              textDecoration: slotStyle.textDecoration,
+              color: slotStyle.color
+            }}
+            isActive={activeCoverSlot === coverSlot}
+            onSelectSlot={onSelectCoverSlot}
+            onChangeValue={onUpdateCoverField}
+          />
+        </div>
+      );
+    }
     return (
       <div
         className="wf-a4-tab-pair"
@@ -760,111 +909,89 @@ function renderBlockContent(block, {
           marginTop: block.beforePt ? `${block.beforePt}pt` : 0,
           marginBottom: block.afterPt ? `${block.afterPt}pt` : 0,
           paddingLeft: `${Math.min(5.2, block.startCm || 2.2)}cm`,
-          fontSize: `${block.fontSizePt || 14}pt`
+          fontFamily: slotStyle?.fontFamily,
+          fontSize: slotStyle?.fontSize || `calc(${block.fontSizePt || 14}pt * var(--wf-scale, 1))`,
+          color: slotStyle?.color
         }}
       >
         <span className="wf-a4-tab-label">{renderInlineRuns(block.labelRuns, '', '', {})}</span>
-        <span className="wf-a4-tab-value">{renderInlineRuns(block.valueRuns, '', '', {})}</span>
+        <span className="wf-a4-tab-value" style={slotStyle ? { fontWeight: slotStyle.fontWeight, fontStyle: slotStyle.fontStyle, textDecoration: slotStyle.textDecoration, color: slotStyle.color } : undefined}>
+          {coverSlot ? liveCoverSlotValue(coverSlot, coverInfo, fallbackVal) : renderInlineRuns(block.valueRuns, '', '', {})}
+        </span>
       </div>
     );
   }
 
-  // Interactive or static paragraph / equation
-  const idx = block.sourceIndex;
-  const hasIdx = idx !== undefined && idx !== null;
-  const keyStr = hasIdx ? String(idx) : null;
-  const role = effectiveRole(block, overrides);
-  const changed = hasIdx && (keyStr in overrides || idx in overrides);
-  const hasTextEdit = Boolean(hasIdx && textEdits && Object.prototype.hasOwnProperty.call(textEdits, keyStr));
-  const currentText = hasTextEdit ? textEdits[keyStr] : (block.text ?? '');
-  const isInserted = Boolean(block.isInserted || (keyStr && keyStr.startsWith('ins_')));
-  const noteText = (hasIdx && (notes?.[keyStr] ?? notes?.[idx])) || block.note || '';
-  const isSuspect = Boolean(block.suspect) && !changed && !hasTextEdit && !(hasIdx && (dismissedSuspects?.has(idx) || dismissedSuspects?.has(keyStr)));
-  const isActive = hasIdx && String(activeIndex) === keyStr;
-  const isFlashing = hasIdx && String(flashIndex) === keyStr;
-  const editable = reviewMode && isEditableParagraph(block);
-
-  const pStyle = {};
-  if (block.fontSizePt && !changed) {
-    pStyle.fontSize = `${block.fontSizePt}pt`;
-    pStyle.textAlign = block.align || undefined;
-    pStyle.fontWeight = block.bold ? 700 : undefined;
-    pStyle.fontStyle = block.italic ? 'italic' : undefined;
-    if (block.beforePt) pStyle.marginTop = `${block.beforePt}pt`;
-    if (block.afterPt) pStyle.marginBottom = `${block.afterPt}pt`;
-    if (block.leftCm) pStyle.paddingLeft = `${Math.max(0, block.leftCm - (block.hangingCm || 0))}cm`;
-    if (block.rightCm) pStyle.paddingRight = `${block.rightCm}cm`;
-    if (block.firstLineCm) pStyle.textIndent = `${block.firstLineCm}cm`;
+  // Direct on-page editable cover paragraph (Trường, Viện, Khoa, Tiêu đề bìa, Tên đề tài, Ngày tháng)
+  if (isCoverPage && block.coverSlot) {
+    const slotStyle = buildCoverSlotStyle(block.coverSlot, typographyOverrides, block.fontSizePt || 14);
+    const liveVal = liveCoverSlotValue(block.coverSlot, coverInfo, block.text || '');
+    const wrapStyle = {
+      marginTop: block.beforePt ? `${block.beforePt}pt` : undefined,
+      marginBottom: block.afterPt ? `${block.afterPt}pt` : undefined,
+      paddingLeft: block.leftCm ? `${Math.max(0, block.leftCm - (block.hangingCm || 0))}cm` : undefined,
+      paddingRight: block.rightCm ? `${block.rightCm}cm` : undefined
+    };
+    if (reviewMode && onUpdateCoverField) {
+      return (
+        <div className="wf-pv-block wf-pv-cover" style={wrapStyle}>
+          <CoverEditableField
+            slot={block.coverSlot}
+            value={liveVal}
+            className="wf-pv-text"
+            style={slotStyle}
+            isActive={activeCoverSlot === block.coverSlot}
+            onSelectSlot={onSelectCoverSlot}
+            onChangeValue={onUpdateCoverField}
+          />
+        </div>
+      );
+    }
+    return (
+      <div className="wf-pv-block wf-pv-cover" style={wrapStyle}>
+        <div className="wf-pv-static">
+          <span className="wf-pv-text" style={slotStyle}>{liveVal}</span>
+        </div>
+      </div>
+    );
   }
 
-  const innerContent = block.kind === 'equation' && !hasTextEdit ? (
+  // Standalone paragraph / OMML equation / locked block (non-flow)
+  const meta = buildParagraphStyleAndRuns(block, {
+    overrides,
+    notes,
+    textEdits,
+    richEdits,
+    paragraphStyles,
+    typographyOverrides,
+    dismissedSuspects,
+    activeIndex,
+    flashIndex
+  });
+
+  const innerContent = block.kind === 'equation' && !meta.hasTextEdit && !meta.hasRichEdit ? (
     <span className="wf-pv-text wf-a4-equation-wrap">
-      {block.mathAst ? <MathFormula ast={block.mathAst} fallbackText={currentText} /> : currentText}
+      {block.mathAst ? <MathFormula ast={block.mathAst} fallbackText={meta.currentText} /> : meta.currentText}
     </span>
   ) : (
-    <span className="wf-pv-text" style={pStyle}>
-      {hasTextEdit || isInserted
-        ? (currentText || <em className="wf-empty-p-placeholder">[Đoạn trống — bấm để nhập hoặc xóa]</em>)
-        : renderInlineRuns(block.runs, block.marker, block.text, block)}
+    <span className="wf-pv-text" style={meta.pStyle}>
+      {meta.hasRichEdit
+        ? (renderInlineRuns(meta.richRunOverride, block.marker, meta.currentText, meta.resolvedBaseStyle)
+          || <em className="wf-empty-p-placeholder">[Đoạn trống]</em>)
+        : (meta.hasTextEdit || meta.isInserted)
+          ? (meta.currentText || <em className="wf-empty-p-placeholder">[Đoạn trống]</em>)
+          : renderInlineRuns(block.runs, block.marker, block.text, meta.hasGlobalTypography || meta.hasStyleOverride ? meta.resolvedBaseStyle : block)}
     </span>
   );
 
-  if (!reviewMode || !hasIdx) {
-    return (
-      <div
-        id={hasIdx ? `wf-pv-${idx}` : block.blockId}
-        className={`wf-pv-block wf-pv-${role}${noteText ? ' has-note' : ''}`}
-      >
-        <div className="wf-pv-static">{innerContent}</div>
-      </div>
-    );
-  }
-
-  if (isActive && editable) {
-    return (
-      <div
-        id={`wf-pv-${idx}`}
-        data-source-index={idx}
-        className={`wf-pv-block wf-pv-${role} is-active is-editing${changed || hasTextEdit || isInserted ? ' is-changed' : ''}${isFlashing ? ' is-flash-target' : ''}${noteText ? ' has-note' : ''}`}
-      >
-        <InlineDocEditor
-          idx={idx}
-          value={currentText}
-          role={role}
-          roleLabel={ROLE_LABELS[role] || role}
-          hasTextEdit={hasTextEdit}
-          isInserted={isInserted}
-          pStyle={pStyle}
-          onTextChange={onTextChange}
-          onSplitOrInsertAfter={onSplitOrInsertAfter}
-          onInsertParagraph={onInsertParagraph}
-          onDeleteParagraph={onDeleteParagraph}
-          onRevertTextEdit={onRevertTextEdit}
-          onClose={() => onSelectParagraph?.(null)}
-        />
-      </div>
-    );
-  }
-
   return (
     <div
-      id={`wf-pv-${idx}`}
-      data-source-index={idx}
-      className={`wf-pv-block wf-pv-${role}${changed || hasTextEdit || isInserted ? ' is-changed' : ''}${block.forced && !changed ? ' is-forced' : ''}${isSuspect ? ' is-suspect' : ''}${isActive ? ' is-active' : ''}${isFlashing ? ' is-flash-target' : ''}${noteText ? ' has-note' : ''}`}
+      id={meta.hasIdx ? `wf-pv-${meta.idx}` : block.blockId}
+      data-source-index={meta.hasIdx ? meta.idx : undefined}
+      className={`wf-pv-block wf-pv-${meta.role}${meta.isActive ? ' is-active' : ''}${meta.isFlashing ? ' is-flash-target' : ''}${meta.noteText ? ' has-note' : ''}`}
+      onClick={reviewMode && meta.hasIdx ? () => onSelectParagraph?.(meta.idx) : undefined}
     >
-      <button
-        type="button"
-        className="wf-pv-content"
-        onClick={() => onSelectParagraph?.(idx)}
-        aria-expanded={isActive}
-        disabled={!editable && block.kind !== 'p' && block.kind !== 'equation'}
-      >
-        <span className="wf-pv-badge">
-          {isInserted ? '➕ ' : hasTextEdit ? '✎ ' : ''}{ROLE_LABELS[role] || role}
-        </span>
-        {innerContent}
-        {isSuspect ? <span className="wf-pv-hint">Có thể là tiêu đề? · {block.suspect}</span> : null}
-      </button>
+      <div className="wf-pv-static">{innerContent}</div>
     </div>
   );
 }
@@ -874,26 +1001,59 @@ const A4PageSheet = memo(function A4PageSheet({
   pageRef,
   zoom = 1,
   reviewMode = true,
+  coverInfo = null,
+  activeCoverSlot = null,
   overrides,
   notes,
   textEdits,
+  richEdits,
+  paragraphStyles,
+  typographyOverrides,
   deletedSet,
   pendingInserts,
   dismissedSuspects,
   activeIndex,
   flashIndex,
+  formatRevision = 0,
+  selectionRange = null,
   onSelectParagraph,
-  onTextChange,
+  onSelectCoverSlot,
+  onUpdateCoverField,
+  onRichChange,
+  onSelectionChange,
+  onShortcutFormat,
   onSplitOrInsertAfter,
-  onInsertParagraph,
-  onDeleteParagraph,
-  onRevertTextEdit,
+  onReplaceRangeWithMerged,
   onJumpToPage
 }) {
   const margins = page.marginsCm || { top: 2, bottom: 2, left: 3, right: 2 };
   const isTwisted = page.borderStyle === 'twistedLines1';
   const isSingleBorder = page.borderStyle === 'single';
   const visibleBlocks = expandBlocksWithMutations(page.blocks, pendingInserts, deletedSet);
+  const coverFont = typographyOverrides?.cover?.fontFamily || typographyOverrides?.defaultFont || '';
+  const segments = groupBlocksForWordFlow(visibleBlocks, reviewMode, Boolean(page.isCover));
+
+  const renderDraftCoverField = (slot, fallbackVal, className, tagName = 'p', placeholder = '') => {
+    const slotStyle = buildCoverSlotStyle(slot, typographyOverrides);
+    const val = liveCoverSlotValue(slot, coverInfo, fallbackVal);
+    if (reviewMode && onUpdateCoverField) {
+      return (
+        <CoverEditableField
+          slot={slot}
+          tagName={tagName}
+          className={className}
+          value={val}
+          placeholder={placeholder}
+          style={slotStyle}
+          isActive={activeCoverSlot === slot}
+          onSelectSlot={onSelectCoverSlot}
+          onChangeValue={onUpdateCoverField}
+        />
+      );
+    }
+    const Tag = tagName;
+    return <Tag className={className} style={slotStyle}>{val || placeholder}</Tag>;
+  };
 
   return (
     <article
@@ -906,7 +1066,8 @@ const A4PageSheet = memo(function A4PageSheet({
         '--wf-pad-top': `${margins.top}cm`,
         '--wf-pad-bottom': `${margins.bottom}cm`,
         '--wf-pad-left': `${margins.left}cm`,
-        '--wf-pad-right': `${margins.right}cm`
+        '--wf-pad-right': `${margins.right}cm`,
+        ...(typographyOverrides?.defaultFont ? { fontFamily: `'${typographyOverrides.defaultFont}', serif` } : {})
       }}
     >
       {isTwisted ? (
@@ -926,7 +1087,7 @@ const A4PageSheet = memo(function A4PageSheet({
               key={idx}
               style={{
                 textAlign: col.align || 'left',
-                fontSize: `${col.sizePt || 13}pt`
+                fontSize: `calc(${col.sizePt || 13}pt * var(--wf-scale, 1))`
               }}
             >
               {col.hasPageField ? page.pageLabel : col.text}
@@ -938,11 +1099,16 @@ const A4PageSheet = memo(function A4PageSheet({
       {/* Main Printable Body */}
       <div className="wf-a4-body">
         {page.isDraftCover && page.draftCover ? (
-          <div className="wf-draft-cover-layout">
+          <div
+            className="wf-draft-cover-layout"
+            style={coverFont ? { fontFamily: `'${coverFont}', serif` } : undefined}
+          >
             <div className="wf-draft-cover-top">
-              <p className="wf-cover-inst">{page.draftCover.institution}</p>
-              {page.draftCover.institute ? <p className="wf-cover-inst">{page.draftCover.institute}</p> : null}
-              <p className="wf-cover-faculty">{page.draftCover.faculty}</p>
+              {renderDraftCoverField('institution', page.draftCover.institution, 'wf-cover-inst')}
+              {(coverInfo?.institute || page.draftCover.institute)
+                ? renderDraftCoverField('institute', page.draftCover.institute, 'wf-cover-inst')
+                : null}
+              {renderDraftCoverField('faculty', page.draftCover.faculty, 'wf-cover-faculty')}
               {WingdingsOrnamentSvg}
               <div className="wf-draft-cover-logo">
                 <img src={BDU_LOGO_WEB_PATH} alt="Logo Trường Đại học Bình Dương" />
@@ -950,56 +1116,116 @@ const A4PageSheet = memo(function A4PageSheet({
             </div>
 
             <div className="wf-draft-cover-center">
-              <p className="wf-cover-type">{page.draftCover.docTitle}</p>
-              {page.draftCover.course ? <p className="wf-cover-course">Học phần: {page.draftCover.course}</p> : null}
-              <p className="wf-cover-topic">
-                {page.draftCover.topic ? page.draftCover.topic.toLocaleUpperCase('vi-VN') : '[NHẬP TÊN ĐỀ TÀI BÁO CÁO Ở CỘT BÊN TRÁI]'}
-              </p>
+              {renderDraftCoverField('docTitle', page.draftCover.docTitle, 'wf-cover-type')}
+              {(coverInfo?.course || page.draftCover.course)
+                ? renderDraftCoverField('course', `Học phần: ${page.draftCover.course}`, 'wf-cover-course')
+                : null}
+              {renderDraftCoverField(
+                'topic',
+                page.draftCover.topic ? page.draftCover.topic.toLocaleUpperCase('vi-VN') : '',
+                'wf-cover-topic',
+                'p',
+                '[NHẬP TÊN ĐỀ TÀI TRỰC TIẾP TẠI ĐÂY]'
+              )}
             </div>
 
             <div className="wf-draft-cover-meta">
-              <div className="wf-a4-tab-pair">
-                <span className="wf-a4-tab-label">Giảng viên hướng dẫn:</span>
-                <span className="wf-a4-tab-value"><strong>{page.draftCover.instructor}</strong></span>
-              </div>
-              <div className="wf-a4-tab-pair">
-                <span className="wf-a4-tab-label">Sinh viên thực hiện:</span>
-                <span className="wf-a4-tab-value"><strong>{page.draftCover.student}</strong></span>
-              </div>
-              <div className="wf-a4-tab-pair">
-                <span className="wf-a4-tab-label">Mã số sinh viên:</span>
-                <span className="wf-a4-tab-value"><strong>{page.draftCover.studentId}</strong></span>
-              </div>
-              <div className="wf-a4-tab-pair">
-                <span className="wf-a4-tab-label">Lớp:</span>
-                <span className="wf-a4-tab-value"><strong>{page.draftCover.className}</strong></span>
-              </div>
-            </div>
-
-            <p className="wf-cover-date">{page.draftCover.coverDate}</p>
-          </div>
-        ) : (
-          visibleBlocks.map((block, bIdx) => (
-            <div key={block.blockId || block.sourceIndex || bIdx} className="wf-a4-block-slot">
-              {renderBlockContent(block, {
-                reviewMode,
-                overrides,
-                notes,
-                textEdits,
-                deletedSet,
-                dismissedSuspects,
-                activeIndex,
-                flashIndex,
-                onSelectParagraph,
-                onTextChange,
-                onSplitOrInsertAfter,
-                onInsertParagraph,
-                onDeleteParagraph,
-                onRevertTextEdit,
-                onJumpToPage
+              {[
+                ['instructor', 'Giảng viên hướng dẫn:', page.draftCover.instructor],
+                ['student', 'Sinh viên thực hiện:', page.draftCover.student],
+                ['studentId', 'Mã số sinh viên:', page.draftCover.studentId],
+                ['className', 'Lớp:', page.draftCover.className]
+              ].map(([slot, label, fallbackVal]) => {
+                const slotStyle = buildCoverSlotStyle(slot, typographyOverrides);
+                return (
+                  <div key={slot} className="wf-a4-tab-pair" style={{ fontFamily: slotStyle.fontFamily, fontSize: slotStyle.fontSize, color: slotStyle.color }}>
+                    <span className="wf-a4-tab-label">{label}</span>
+                    {renderDraftCoverField(slot, fallbackVal, 'wf-a4-tab-value', 'span')}
+                  </div>
+                );
               })}
             </div>
-          ))
+
+            {renderDraftCoverField('date', page.draftCover.coverDate, 'wf-cover-date')}
+          </div>
+        ) : (
+          segments.map((seg) => {
+            if (seg.type === 'flow') {
+              const flowEntries = seg.blocks.map((block) => {
+                const meta = buildParagraphStyleAndRuns(block, {
+                  overrides,
+                  notes,
+                  textEdits,
+                  richEdits,
+                  paragraphStyles,
+                  typographyOverrides,
+                  dismissedSuspects,
+                  activeIndex,
+                  flashIndex
+                });
+                return {
+                  key: meta.keyStr,
+                  sourceIndex: meta.idx,
+                  role: meta.role,
+                  runs: meta.runs,
+                  baseStyle: meta.resolvedBaseStyle,
+                  pStyle: meta.pStyle,
+                  isChanged: meta.changed || meta.hasTextEdit || meta.hasStyleOverride || meta.isInserted,
+                  isForced: Boolean(block.forced && !meta.changed),
+                  isSuspect: meta.isSuspect,
+                  suspectText: block.suspect || '',
+                  isActive: meta.isActive,
+                  isFlashing: meta.isFlashing,
+                  hasNote: Boolean(meta.noteText),
+                  isInserted: meta.isInserted,
+                  marker: block.marker || ''
+                };
+              });
+              return (
+                <WordDocumentFlow
+                  key={seg.key}
+                  entries={flowEntries}
+                  formatRevision={formatRevision}
+                  selectionRange={selectionRange}
+                  onFocusParagraph={onSelectParagraph}
+                  onSelectionChange={onSelectionChange}
+                  onRichChange={onRichChange}
+                  onSplitOrInsertAfter={onSplitOrInsertAfter}
+                  onReplaceRangeWithMerged={onReplaceRangeWithMerged}
+                  onShortcutFormat={onShortcutFormat}
+                />
+              );
+            }
+            return (
+              <div key={seg.key} className="wf-a4-block-slot">
+                {renderBlockContent(seg.block, {
+                  reviewMode,
+                  isCoverPage: Boolean(page.isCover),
+                  coverInfo,
+                  activeCoverSlot,
+                  overrides,
+                  notes,
+                  textEdits,
+                  richEdits,
+                  paragraphStyles,
+                  typographyOverrides,
+                  deletedSet,
+                  dismissedSuspects,
+                  activeIndex,
+                  flashIndex,
+                  formatRevision,
+                  selectionRange,
+                  onSelectParagraph,
+                  onSelectCoverSlot,
+                  onUpdateCoverField,
+                  onRichChange,
+                  onSelectionChange,
+                  onShortcutFormat,
+                  onJumpToPage
+                })}
+              </div>
+            );
+          })
         )}
       </div>
 

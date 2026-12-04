@@ -269,6 +269,8 @@ function buildStyleResolver(archive) {
   function resolve(styleId, seen = new Set()) {
     if (!styleId || !styles.has(styleId) || seen.has(styleId)) {
       return {
+        fontFamily: 'Times New Roman',
+        color: null,
         fontSizePt: defaultSizePt,
         bold: false,
         italic: false,
@@ -347,6 +349,15 @@ function applyPPrToLayout($, pPr, target) {
 
 function applyRPrToLayout($, rPr, target) {
   if (!rPr || !rPr.length) return target;
+  const rFonts = child(rPr, 'rFonts').first();
+  if (rFonts.length) {
+    const f = rFonts.attr('w:ascii') || rFonts.attr('w:hAnsi');
+    if (f) target.fontFamily = f;
+  }
+  const colorRaw = val(rPr, 'color');
+  if (colorRaw && /^[0-9A-Fa-f]{6}$/.test(colorRaw)) {
+    target.color = colorRaw.toUpperCase();
+  }
   const sz = Number(val(rPr, 'sz'));
   if (Number.isFinite(sz) && sz > 0) target.fontSizePt = sz / 2;
   const b = isBoolOn($, child(rPr, 'b').first());
@@ -824,6 +835,8 @@ function parseParagraphNode($, pEl, ctx) {
         const r = $(childNode);
         const rPr = child(r, 'rPr').first();
         const runStyle = {
+          fontFamily: layout.fontFamily || 'Times New Roman',
+          color: layout.color || null,
           bold: layout.bold,
           italic: layout.italic,
           underline: layout.underline,
@@ -831,6 +844,13 @@ function parseParagraphNode($, pEl, ctx) {
           vertAlign: null
         };
         if (rPr.length) {
+          const rf = child(rPr, 'rFonts').first();
+          if (rf.length) {
+            const fName = rf.attr('w:ascii') || rf.attr('w:hAnsi');
+            if (fName) runStyle.fontFamily = fName;
+          }
+          const cVal = val(rPr, 'color');
+          if (cVal && /^[0-9A-Fa-f]{6}$/.test(cVal)) runStyle.color = cVal.toUpperCase();
           const b = isBoolOn($, child(rPr, 'b').first());
           if (b !== undefined) runStyle.bold = b;
           const i = isBoolOn($, child(rPr, 'i').first());
@@ -910,9 +930,12 @@ function parseParagraphNode($, pEl, ctx) {
     marker,
     runs,
     align: layout.align,
+    fontFamily: layout.fontFamily || 'Times New Roman',
+    color: layout.color || null,
     fontSizePt: layout.fontSizePt,
     bold: layout.bold,
     italic: layout.italic,
+    underline: layout.underline,
     beforePt: layout.beforePt,
     afterPt: layout.afterPt,
     lineMultiple: layout.lineMultiple,
@@ -1427,7 +1450,38 @@ export function buildRenderedDocxPreview(archive, {
 
   for (const page of allPages) {
     if (page.isCover) {
-      const coverTitleBlock = page.blocks.find((b) => b.kind === 'p' && /^(?:TIỂU LUẬN|ĐỒ ÁN|KHÓA LUẬN|BÁO CÁO)/iu.test(b.text));
+      let seenDocTitle = false;
+      let assignedTopic = false;
+      for (const block of page.blocks) {
+        if (block.kind === 'tab_pair') {
+          const lbl = normalizeKey((block.labelRuns || []).map((r) => r.text || '').join(''));
+          if (/GIANG VIEN|NGUOI HUONG DAN|GVHD/.test(lbl)) block.coverSlot = 'instructor';
+          else if (/MA SO SINH VIEN|MSSV/.test(lbl)) block.coverSlot = 'studentId';
+          else if (/SINH VIEN|SVTH|NHOM/.test(lbl)) block.coverSlot = 'student';
+          else if (/^LOP\b/.test(lbl)) block.coverSlot = 'className';
+          continue;
+        }
+        if (block.kind !== 'p' || !block.text) continue;
+        const norm = normalizeKey(block.text);
+        if (/^(?:BO GIAO DUC|TRUONG\b|DAI HOC\b)/.test(norm)) {
+          block.coverSlot = 'institution';
+        } else if (/^VIEN\b/.test(norm)) {
+          block.coverSlot = 'institute';
+        } else if (/^(?:KHOA|NGANH)\b/.test(norm)) {
+          block.coverSlot = 'faculty';
+        } else if (/^(?:DO AN|TIEU LUAN|KHOA LUAN|BAO CAO|LUAN VAN)\b/.test(norm)) {
+          block.coverSlot = 'docTitle';
+          seenDocTitle = true;
+        } else if (/^(?:HOC PHAN|MON HOC)\s*:/.test(norm)) {
+          block.coverSlot = 'course';
+        } else if (/THANG\s+\d{1,2}\s+NAM\s+\d{4}/.test(norm) || /,\s*THANG\b/.test(norm)) {
+          block.coverSlot = 'date';
+        } else if (seenDocTitle && !assignedTopic && block.text.length >= 4) {
+          block.coverSlot = 'topic';
+          assignedTopic = true;
+        }
+      }
+      const coverTitleBlock = page.blocks.find((b) => b.coverSlot === 'docTitle' || (b.kind === 'p' && /^(?:TIỂU LUẬN|ĐỒ ÁN|KHÓA LUẬN|BÁO CÁO)/iu.test(b.text)));
       outline.push({
         id: `cover-${page.pageIndex}`,
         title: `Trang bìa${page.pageIndex > 0 ? ` (${page.pageIndex + 1})` : ''}`,

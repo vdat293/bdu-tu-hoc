@@ -10,7 +10,7 @@ import { fileURLToPath } from 'url';
 import { AsyncQueue } from '../utils/async-queue.js';
 import AdmZip from 'adm-zip';
 import {
-  analyzeDocxStructure, formatStructuredDocx, applyRoleOverrides, applyParagraphNotes, applyParagraphMutations, buildStructurePreview, ROLE_OVERRIDE_KEYS
+  analyzeDocxStructure, extractCoverMetadata, formatStructuredDocx, applyRoleOverrides, applyParagraphNotes, applyParagraphMutations, buildStructurePreview, ROLE_OVERRIDE_KEYS
 } from '../utils/docx-structure.js';
 import {
   stampSourceParagraphBookmarks,
@@ -20,6 +20,13 @@ import {
   normalizeFormattedDocx,
   normalizeSourceLists
 } from '../utils/docx-postprocessor.js';
+import {
+  normalizeTypographyOverrides,
+  normalizeParagraphStyles,
+  normalizeRichRuns,
+  applyTypographyOverridesToProfile,
+  stampCustomStyleBookmarks
+} from '../utils/docx-typography.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,7 +83,7 @@ export function normalizeParagraphNotes(raw) {
 }
 
 export function normalizeParagraphMutations(raw) {
-  const empty = { edits: {}, deletes: [], inserts: [], count: 0 };
+  const empty = { edits: {}, richEdits: {}, deletes: [], inserts: [], count: 0 };
   if (!raw) return empty;
   let value = raw;
   if (typeof raw === 'string') {
@@ -89,6 +96,15 @@ export function normalizeParagraphMutations(raw) {
     for (const [key, text] of Object.entries(value.edits).slice(0, 3000)) {
       if (!VALID_PARAGRAPH_KEY_RE.test(key) || typeof text !== 'string') continue;
       edits[key] = text.slice(0, 20000);
+    }
+  }
+
+  const richEdits = {};
+  if (value.richEdits && typeof value.richEdits === 'object' && !Array.isArray(value.richEdits)) {
+    for (const [key, rawRuns] of Object.entries(value.richEdits).slice(0, 3000)) {
+      if (!VALID_PARAGRAPH_KEY_RE.test(key)) continue;
+      const runs = normalizeRichRuns(rawRuns);
+      if (runs) richEdits[key] = runs;
     }
   }
 
@@ -126,18 +142,25 @@ export function normalizeParagraphMutations(raw) {
     }
   }
 
-  const count = Object.keys(edits).length + deletes.length + inserts.length;
-  return { edits, deletes, inserts, count };
+  const editedKeyCount = new Set([...Object.keys(edits), ...Object.keys(richEdits)]).size;
+  const count = editedKeyCount + deletes.length + inserts.length;
+  return { edits, richEdits, deletes, inserts, count };
 }
 
-function withRoleOverrides(inputPath, overrides, targetPath, notes = {}, mutations = null) {
+function withRoleOverrides(inputPath, overrides, targetPath, notes = {}, mutations = null, paragraphStyles = {}) {
   const hasMutations = Boolean(mutations && mutations.count > 0);
-  if (!Object.keys(overrides).length && !Object.keys(notes).length && !hasMutations) return inputPath;
+  const styleKeys = [
+    ...Object.keys(paragraphStyles || {}),
+    ...Object.keys(mutations?.richEdits || {})
+  ];
+  const hasCustomStyles = styleKeys.length > 0;
+  if (!Object.keys(overrides).length && !Object.keys(notes).length && !hasMutations && !hasCustomStyles) return inputPath;
   const archive = new AdmZip(inputPath);
+  if (hasCustomStyles) stampCustomStyleBookmarks(archive, styleKeys);
   applyRoleOverrides(archive, overrides);
   applyParagraphNotes(archive, notes);
   if (hasMutations) {
-    applyParagraphMutations(archive, { ...mutations, roleOverrides: overrides });
+    applyParagraphMutations(archive, { ...mutations, roleOverrides: overrides }, { customStyleKeys: styleKeys });
   }
   archive.writeZip(targetPath);
   return targetPath;
@@ -204,7 +227,9 @@ export const WordFmtService = {
     skipProposal = false,
     roleOverrides = {},
     paragraphNotes = {},
-    paragraphMutations = null
+    paragraphMutations = null,
+    paragraphStyles = {},
+    typographyOverrides = {}
   }) {
     if (!['tieu_luan', 'do_an_tot_nghiep'].includes(documentType)) {
       throw new Error('Loại tài liệu không hợp lệ.');
@@ -253,6 +278,8 @@ export const WordFmtService = {
       ...(runtimeProfile.document_modes || {}),
       default: documentMode === 'binding_package' ? 'binding_package' : 'digital_document'
     };
+    const normalizedTypography = normalizeTypographyOverrides(typographyOverrides);
+    const effectiveProfile = applyTypographyOverridesToProfile(runtimeProfile, normalizedTypography);
     const structure = analyzeDocxStructure(inputPath);
     if (documentType === 'do_an_tot_nghiep' || documentType === 'tieu_luan' || structure.requiresStructuredFormatting || onlyExistingCaptions || skipProposal) {
       return wordFmtQueue.enqueue(async () => {
@@ -261,18 +288,22 @@ export const WordFmtService = {
           const overrides = normalizeRoleOverrides(roleOverrides);
           const notes = normalizeParagraphNotes(paragraphNotes);
           const mutations = normalizeParagraphMutations(paragraphMutations);
-          const sourcePath = withRoleOverrides(inputPath, overrides, overridePath, notes, mutations);
+          const stylesMap = normalizeParagraphStyles(paragraphStyles);
+          const sourcePath = withRoleOverrides(inputPath, overrides, overridePath, notes, mutations, stylesMap);
           const sourceStructure = sourcePath === inputPath ? structure : analyzeDocxStructure(sourcePath);
           const result = formatStructuredDocx(sourcePath, outputPath, {
-            profile: runtimeProfile, instructor, student, studentId, topic, className,
+            profile: effectiveProfile, instructor, student, studentId, topic, className,
             documentTitle, institution, institute, faculty, course, location, month, year,
             documentMode, documentType, frontMatter,
-            onlyExistingCaptions, skipProposal
+            onlyExistingCaptions, skipProposal,
+            paragraphStyles: stylesMap,
+            richEdits: mutations.richEdits
           }, sourceStructure);
           if (result.report?.structure) {
             result.report.structure.manualRoleOverrides = Object.keys(overrides).length;
             result.report.structure.manualNotes = Object.keys(notes).length;
             result.report.structure.manualContentEdits = mutations.count;
+            result.report.structure.manualStyleOverrides = Object.keys(stylesMap).length + Object.keys(mutations.richEdits || {}).length;
           }
           rememberOutputOwner(path.basename(outputPath), ownerMssv);
           return { ...result, outputFile: path.basename(outputPath), stdout: '' };
@@ -400,6 +431,28 @@ export const WordFmtService = {
   },
 
   /**
+   * Lightweight cover-page scan for uploaded DOCX files.
+   * Extracts existing cover metadata without running A4 rendering or dotnet formatting.
+   */
+  async scanCover(inputPath) {
+    if (!fs.existsSync(inputPath)) {
+      throw new Error('Không tìm thấy file tải lên.');
+    }
+    let archive;
+    try {
+      archive = new AdmZip(inputPath);
+    } catch {
+      throw new Error('File Word không hợp lệ hoặc bị hỏng.');
+    }
+    try {
+      const analysis = analyzeDocxStructure(archive);
+      return extractCoverMetadata(analysis);
+    } catch (err) {
+      throw new Error(err?.message || 'Không thể đọc cấu trúc trang bìa của file Word.');
+    }
+  },
+
+  /**
    * Structure & rendered A4 page preview for the editor.
    * Backward-compatible: second argument may be plain `roleOverrides` OR an
    * options object `{ renderDocument: true, roleOverrides, paragraphNotes, ... }`.
@@ -416,6 +469,8 @@ export const WordFmtService = {
         || 'roleOverrides' in roleOverridesOrOptions
         || 'paragraphNotes' in roleOverridesOrOptions
         || 'paragraphMutations' in roleOverridesOrOptions
+        || 'paragraphStyles' in roleOverridesOrOptions
+        || 'typographyOverrides' in roleOverridesOrOptions
       )
     );
     const rawOverrides = isRichOptions ? roleOverridesOrOptions.roleOverrides : roleOverridesOrOptions;
@@ -424,15 +479,22 @@ export const WordFmtService = {
     return wordFmtQueue.enqueue(async () => {
       const overrides = normalizeRoleOverrides(rawOverrides);
       const notes = isRichOptions ? normalizeParagraphNotes(roleOverridesOrOptions.paragraphNotes) : {};
-      const mutations = isRichOptions ? normalizeParagraphMutations(roleOverridesOrOptions.paragraphMutations) : { edits: {}, deletes: [], inserts: [], count: 0 };
+      const mutations = isRichOptions ? normalizeParagraphMutations(roleOverridesOrOptions.paragraphMutations) : { edits: {}, richEdits: {}, deletes: [], inserts: [], count: 0 };
+      const stylesMap = isRichOptions ? normalizeParagraphStyles(roleOverridesOrOptions.paragraphStyles) : {};
+      const typographyOverrides = isRichOptions ? normalizeTypographyOverrides(roleOverridesOrOptions.typographyOverrides) : {};
+      const styleKeys = [...Object.keys(stylesMap), ...Object.keys(mutations.richEdits || {})];
       let archive;
       try {
         archive = new AdmZip(inputPath);
         if (renderDocument || mutations.count > 0) stampSourceParagraphBookmarks(archive);
+        if (styleKeys.length) stampCustomStyleBookmarks(archive, styleKeys);
         if (Object.keys(overrides).length) applyRoleOverrides(archive, overrides);
         if (Object.keys(notes).length) applyParagraphNotes(archive, notes);
         if (mutations.count > 0) {
-          applyParagraphMutations(archive, { ...mutations, roleOverrides: overrides }, { stampPreviewBookmarks: renderDocument || mutations.count > 0 });
+          applyParagraphMutations(archive, { ...mutations, roleOverrides: overrides }, {
+            stampPreviewBookmarks: renderDocument || mutations.count > 0,
+            customStyleKeys: styleKeys
+          });
         }
       } catch {
         throw new Error('File Word không hợp lệ hoặc bị hỏng.');
@@ -487,10 +549,11 @@ export const WordFmtService = {
           : (roleOverridesOrOptions.onlyExistingCaptions === 'true' || roleOverridesOrOptions.onlyExistingCaptions === true);
         const skipProposal = roleOverridesOrOptions.skipProposal === 'true' || roleOverridesOrOptions.skipProposal === true;
 
+        const effectivePreviewProfile = applyTypographyOverridesToProfile(runtimeProfile, typographyOverrides);
         archive.writeZip(tempSrcPath);
         const stampedAnalysis = analyzeDocxStructure(tempSrcPath);
         formatStructuredDocx(tempSrcPath, tempOutPath, {
-          profile: runtimeProfile,
+          profile: effectivePreviewProfile,
           instructor,
           student,
           studentId,
@@ -508,7 +571,9 @@ export const WordFmtService = {
           documentType,
           frontMatter,
           onlyExistingCaptions,
-          skipProposal
+          skipProposal,
+          paragraphStyles: stylesMap,
+          richEdits: mutations.richEdits
         }, stampedAnalysis);
 
         const formattedArchive = new AdmZip(tempOutPath);

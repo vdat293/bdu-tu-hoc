@@ -8,6 +8,17 @@ import A4PageSheet, {
   isEditableParagraph,
   synthesizePagesFromItems
 } from './A4PageSheet.jsx';
+import GoogleDocsToolbar from './GoogleDocsToolbar.jsx';
+import {
+  applyFormatToRange,
+  hasInlineRichFormatting,
+  inspectMultiParagraphFormat,
+  inspectSelectionFormat,
+  resolveBaseStyleForRole,
+  resolveCoverSlotStyle,
+  runsFromBlock,
+  runsToPlainText
+} from './rich-runs.js';
 import { ImpactButton } from '../../lib/bdu-vfx/index.js';
 
 const ZOOM_STEPS = [0.55, 0.65, 0.75, 0.85, 1, 1.15, 1.3];
@@ -24,6 +35,9 @@ export default function DocxReviewWorkspace({
   overrides = {},
   notes = {},
   textEdits = {},
+  richEdits = {},
+  paragraphStyles = {},
+  typographyOverrides = {},
   deletedItems = [],
   insertedItems = [],
   canUndo = false,
@@ -32,8 +46,19 @@ export default function DocxReviewWorkspace({
   onRedo,
   onRoleChange,
   onNoteChange,
-  onTextChange,
+  onRichChange,
+  onBatchRichFormat,
+  onParagraphStyleChange,
+  onBatchParagraphStyle,
+  onResetParagraphStyle,
+  onChangeCoverSlotStyle,
+  onResetCoverSlotStyle,
+  onApplyStyleToRoleGroup,
+  onChangeTypographyOverride,
+  onResetAllTypography,
+  onUpdateCoverField,
   onSplitOrInsertAfter,
+  onReplaceRangeWithMerged,
   onInsertParagraph,
   onDeleteParagraph,
   onUndeleteParagraph,
@@ -58,7 +83,10 @@ export default function DocxReviewWorkspace({
   const [marginOpen, setMarginOpen] = useState(true);
   const [filter, setFilter] = useState('all');
   const [activeIndex, setActiveIndex] = useState(null);
+  const [activeCoverSlot, setActiveCoverSlot] = useState(null);
   const [flashIndex, setFlashIndex] = useState(null);
+  const [selectionInfo, setSelectionInfo] = useState(null);
+  const [formatRevision, setFormatRevision] = useState(0);
   const [dismissedSuspects, setDismissedSuspects] = useState(() => new Set());
 
   const canvasRef = useRef(null);
@@ -89,6 +117,42 @@ export default function DocxReviewWorkspace({
     }
     return [];
   }, [preview, items, coverInfo]);
+
+  const blockByIndex = useMemo(() => {
+    const map = new Map();
+    for (const pg of pages) {
+      for (const b of pg.blocks || []) {
+        if (b.sourceIndex !== undefined && b.sourceIndex !== null) {
+          map.set(String(b.sourceIndex), b);
+        }
+        if (b.kind === 'table' && Array.isArray(b.rows)) {
+          for (const row of b.rows) {
+            for (const cell of row.cells || []) {
+              for (const cb of cell.blocks || []) {
+                if (cb.sourceIndex !== undefined && cb.sourceIndex !== null) {
+                  map.set(String(cb.sourceIndex), {
+                    ...cb,
+                    isTableCell: true,
+                    isHeaderCell: Boolean(row.isHeader)
+                  });
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    for (const ins of insertedItems || []) {
+      map.set(String(ins.id), {
+        sourceIndex: ins.id,
+        kind: 'p',
+        role: ins.role || 'body',
+        text: ins.text || '',
+        isInserted: true
+      });
+    }
+    return map;
+  }, [pages, insertedItems]);
 
   const pendingInserts = useMemo(() => {
     if (!insertedItems?.length) return [];
@@ -139,18 +203,30 @@ export default function DocxReviewWorkspace({
   );
 
   const changes = useMemo(() => {
+    const richStyleKeys = Object.entries(richEdits || {})
+      .filter(([, runs]) => Array.isArray(runs) && hasInlineRichFormatting(runs))
+      .map(([k]) => String(k));
+    const paraStyleKeys = Object.entries(paragraphStyles || {})
+      .filter(([, st]) => st && Object.keys(st).length > 0)
+      .map(([k]) => String(k));
     const keys = new Set([
       ...Object.keys(overrides),
       ...Object.keys(notes),
       ...Object.keys(textEdits || {}),
+      ...richStyleKeys,
+      ...paraStyleKeys,
       ...(deletedItems || []).map(String),
       ...(insertedItems || []).filter((ins) => !deletedSet.has(String(ins.id))).map((ins) => String(ins.id))
     ]);
     return [...keys].map((key) => {
-      const item = itemByIndex.get(key);
+      const item = itemByIndex.get(key) || (blockByIndex.has(key) ? { i: key, t: blockByIndex.get(key).text, role: blockByIndex.get(key).role || 'body' } : null);
       const isDeleted = deletedSet.has(key);
       const isInserted = key.startsWith('ins_');
       const hasEdit = Object.prototype.hasOwnProperty.call(textEdits || {}, key);
+      const hasStyle = Boolean(
+        (paragraphStyles?.[key] && Object.keys(paragraphStyles[key]).length > 0)
+        || (Array.isArray(richEdits?.[key]) && hasInlineRichFormatting(richEdits[key]))
+      );
       const editedText = hasEdit ? textEdits[key] : item?.t;
       return {
         key,
@@ -159,13 +235,14 @@ export default function DocxReviewWorkspace({
         role: overrides[key] ?? overrides[Number(key)],
         note: notes[key] ?? notes[Number(key)],
         hasEdit,
+        hasStyle,
         editedText,
         isDeleted,
         isInserted,
         pageLabel: locations[key]?.pageLabel || ''
       };
     });
-  }, [itemByIndex, overrides, notes, textEdits, deletedItems, insertedItems, deletedSet, locations]);
+  }, [itemByIndex, blockByIndex, overrides, notes, textEdits, richEdits, paragraphStyles, deletedItems, insertedItems, deletedSet, locations]);
 
   const filteredQuickList = useMemo(() => {
     if (filter === 'suspect') return suggestions;
@@ -289,10 +366,17 @@ export default function DocxReviewWorkspace({
   }, [isCompleted, viewMode, outline, scrollElementIntoCanvas, triggerFlash]);
 
   const selectParagraph = useCallback((nextIdx) => {
+    setActiveCoverSlot(null);
     setActiveIndex(nextIdx);
     if (nextIdx !== null) {
       setMarginOpen(true);
     }
+  }, []);
+
+  const selectCoverSlot = useCallback((slot) => {
+    setActiveIndex(null);
+    setSelectionInfo(null);
+    setActiveCoverSlot(slot || null);
   }, []);
 
   const dismissSuggestion = useCallback((index) => {
@@ -361,8 +445,8 @@ export default function DocxReviewWorkspace({
     }
   }, [onInsertParagraph, triggerFlash]);
 
-  const handleSplitAndFocus = useCallback((anchorIdx, beforeText, afterText) => {
-    const newId = onSplitOrInsertAfter?.(anchorIdx, beforeText, afterText);
+  const handleSplitAndFocus = useCallback((anchorIdx, beforeText, afterText, beforeRuns, afterRuns) => {
+    const newId = onSplitOrInsertAfter?.(anchorIdx, beforeText, afterText, beforeRuns, afterRuns);
     if (newId) {
       setActiveIndex(newId);
     }
@@ -380,18 +464,221 @@ export default function DocxReviewWorkspace({
   }, [onDeleteParagraph, items, deletedSet, activeIndex]);
 
   const activeKey = activeIndex !== null && activeIndex !== undefined ? String(activeIndex) : null;
-  const activeItem = activeKey !== null
-    ? (itemByIndex.get(activeKey) || { i: activeIndex, kind: 'p', role: 'body', t: textEdits?.[activeKey] ?? `Đoạn #${activeIndex}` })
-    : null;
+  const activeBlock = activeKey !== null ? blockByIndex.get(activeKey) || null : null;
+  const activeItem = useMemo(() => {
+    if (activeKey === null) return null;
+    return itemByIndex.get(activeKey)
+      || (activeBlock
+        ? {
+          i: activeIndex,
+          kind: activeBlock.kind || 'p',
+          role: activeBlock.role || 'body',
+          t: textEdits?.[activeKey] ?? activeBlock.text ?? '',
+          isTableCell: Boolean(activeBlock.isTableCell)
+        }
+        : {
+          i: activeIndex,
+          kind: 'p',
+          role: 'body',
+          t: textEdits?.[activeKey] ?? `Đoạn #${activeIndex}`
+        });
+  }, [activeKey, activeIndex, itemByIndex, activeBlock, textEdits]);
   const activeEditable = activeItem ? isEditableParagraph(activeItem) : false;
+  const activeRole = activeItem ? effectiveRole(activeItem, overrides) : 'body';
+  const activeRoleOverride = activeKey !== null ? (overrides[activeKey] || overrides[activeIndex] || '') : '';
+
+  const activeBaseStyle = useMemo(() => {
+    if (!activeItem) return resolveBaseStyleForRole('body', typographyOverrides, null);
+    const pStyleOverride = activeKey !== null ? (paragraphStyles?.[activeKey] ?? paragraphStyles?.[activeIndex]) : null;
+    if (activeBlock?.isTableCell) {
+      return {
+        fontFamily: pStyleOverride?.fontFamily || typographyOverrides?.defaultFont || activeBlock.fontFamily || 'Times New Roman',
+        fontSizePt: pStyleOverride?.fontSizePt ?? activeBlock.fontSizePt ?? 13,
+        bold: pStyleOverride?.bold !== undefined ? pStyleOverride.bold : Boolean(activeBlock.bold || activeBlock.isHeaderCell),
+        italic: pStyleOverride?.italic !== undefined ? pStyleOverride.italic : Boolean(activeBlock.italic),
+        underline: pStyleOverride?.underline !== undefined ? pStyleOverride.underline : Boolean(activeBlock.underline),
+        color: pStyleOverride?.color || activeBlock.color || '000000',
+        align: pStyleOverride?.align || activeBlock.align || (activeBlock.isHeaderCell ? 'center' : 'left'),
+        lineSpacing: pStyleOverride?.lineSpacing || 1.2
+      };
+    }
+    return resolveBaseStyleForRole(activeRole, typographyOverrides, pStyleOverride);
+  }, [activeItem, activeKey, activeIndex, activeBlock, activeRole, typographyOverrides, paragraphStyles]);
+
+  const activeRuns = useMemo(() => {
+    if (!activeItem || activeKey === null) return [{ text: '' }];
+    const hasEdit = Object.prototype.hasOwnProperty.call(textEdits || {}, activeKey);
+    const richOverride = richEdits?.[activeKey] ?? richEdits?.[activeIndex];
+    return runsFromBlock(
+      activeBlock || { text: activeItem.t || '' },
+      hasEdit ? textEdits[activeKey] : undefined,
+      richOverride
+    );
+  }, [activeItem, activeKey, activeIndex, activeBlock, textEdits, richEdits]);
+
+  const resolveStyleAndRunsForKey = useCallback((keyRaw) => {
+    const key = String(keyRaw);
+    const blk = blockByIndex.get(key) || null;
+    const item = itemByIndex.get(key) || (blk ? { i: key, kind: blk.kind || 'p', role: blk.role || 'body', t: blk.text ?? '' } : { i: key, kind: 'p', role: 'body', t: '' });
+    const roleName = effectiveRole(item, overrides);
+    const pStyleOverride = paragraphStyles?.[key] ?? paragraphStyles?.[Number(key)];
+    const baseStyle = blk?.isTableCell
+      ? {
+        fontFamily: pStyleOverride?.fontFamily || typographyOverrides?.defaultFont || blk.fontFamily || 'Times New Roman',
+        fontSizePt: pStyleOverride?.fontSizePt ?? blk.fontSizePt ?? 13,
+        bold: pStyleOverride?.bold !== undefined ? pStyleOverride.bold : Boolean(blk.bold || blk.isHeaderCell),
+        italic: pStyleOverride?.italic !== undefined ? pStyleOverride.italic : Boolean(blk.italic),
+        underline: pStyleOverride?.underline !== undefined ? pStyleOverride.underline : Boolean(blk.underline),
+        color: pStyleOverride?.color || blk.color || '000000',
+        align: pStyleOverride?.align || blk.align || (blk.isHeaderCell ? 'center' : 'left'),
+        lineSpacing: pStyleOverride?.lineSpacing || 1.2
+      }
+      : resolveBaseStyleForRole(roleName, typographyOverrides, pStyleOverride);
+    const hasEdit = Object.prototype.hasOwnProperty.call(textEdits || {}, key);
+    const richOverride = richEdits?.[key] ?? richEdits?.[Number(key)];
+    const runs = runsFromBlock(blk || { text: item.t || '' }, hasEdit ? textEdits[key] : undefined, richOverride);
+    return { baseStyle, runs };
+  }, [blockByIndex, itemByIndex, overrides, paragraphStyles, typographyOverrides, textEdits, richEdits]);
+
+  const activeFormat = useMemo(() => {
+    if (activeCoverSlot) {
+      const st = resolveCoverSlotStyle(activeCoverSlot, typographyOverrides);
+      return {
+        fontFamily: st.fontFamily,
+        mixedFont: false,
+        fontSizePt: st.fontSizePt,
+        mixedSize: false,
+        bold: Boolean(st.bold),
+        italic: Boolean(st.italic),
+        underline: Boolean(st.underline),
+        color: st.color || '000000',
+        align: st.align || 'center',
+        lineSpacing: 1.2
+      };
+    }
+    if (!activeItem || activeKey === null) return activeBaseStyle;
+    if (selectionInfo?.isMultiParagraph && selectionInfo.segments?.length > 1) {
+      const entries = selectionInfo.segments.map((seg) => {
+        const { runs, baseStyle } = resolveStyleAndRunsForKey(seg.key);
+        return { runs, start: seg.start, end: seg.end, baseStyle };
+      });
+      return inspectMultiParagraphFormat(entries);
+    }
+    const isSameSelection = selectionInfo && String(selectionInfo.startKey ?? selectionInfo.key) === activeKey;
+    if (isSameSelection) {
+      return inspectSelectionFormat(activeRuns, selectionInfo.startOffset ?? selectionInfo.start, selectionInfo.endOffset ?? selectionInfo.end, activeBaseStyle);
+    }
+    return inspectSelectionFormat(activeRuns, 0, runsToPlainText(activeRuns).length, activeBaseStyle);
+  }, [activeCoverSlot, typographyOverrides, activeItem, activeKey, selectionInfo, activeRuns, activeBaseStyle, resolveStyleAndRunsForKey]);
+
+  const handleApplyTextFormat = useCallback((patch) => {
+    if (activeCoverSlot) {
+      onChangeCoverSlotStyle?.(activeCoverSlot, patch);
+      return;
+    }
+    if (!activeItem || !activeEditable || activeKey === null) return;
+    if (selectionInfo?.isMultiParagraph && selectionInfo.segments?.length > 1) {
+      onBatchRichFormat?.(selectionInfo.segments, patch);
+      setFormatRevision((n) => n + 1);
+      return;
+    }
+    const startOff = selectionInfo?.startOffset ?? selectionInfo?.start ?? 0;
+    const endOff = selectionInfo?.endOffset ?? selectionInfo?.end ?? 0;
+    const isRangeSelection = Boolean(
+      selectionInfo && String(selectionInfo.startKey ?? selectionInfo.key) === activeKey && selectionInfo.hasSelection && endOff > startOff
+    );
+    if (isRangeSelection) {
+      const nextRuns = applyFormatToRange(activeRuns, startOff, endOff, patch);
+      onRichChange?.(activeItem.i, nextRuns, runsToPlainText(nextRuns), { formatOnly: true });
+      setFormatRevision((n) => n + 1);
+      return;
+    }
+    onParagraphStyleChange?.(activeItem.i, patch);
+    setFormatRevision((n) => n + 1);
+  }, [activeCoverSlot, onChangeCoverSlotStyle, activeItem, activeEditable, activeKey, selectionInfo, activeRuns, onBatchRichFormat, onRichChange, onParagraphStyleChange]);
+
+  const handleShortcutFormat = useCallback((prop, sel) => {
+    if (activeCoverSlot) {
+      const cur = resolveCoverSlotStyle(activeCoverSlot, typographyOverrides);
+      onChangeCoverSlotStyle?.(activeCoverSlot, { [prop]: !cur[prop] });
+      return;
+    }
+    if (sel?.isMultiParagraph && sel.segments?.length > 1) {
+      const entries = sel.segments.map((seg) => {
+        const { runs, baseStyle } = resolveStyleAndRunsForKey(seg.key);
+        return { runs, start: seg.start, end: seg.end, baseStyle };
+      });
+      const curFmt = inspectMultiParagraphFormat(entries);
+      onBatchRichFormat?.(sel.segments, { [prop]: !curFmt[prop] });
+      setSelectionInfo(sel);
+      setFormatRevision((n) => n + 1);
+      return;
+    }
+    if (!activeItem || !activeEditable || activeKey === null) return;
+    const start = sel?.startOffset ?? sel?.start ?? 0;
+    const end = sel?.endOffset ?? sel?.end ?? 0;
+    const curFmt = inspectSelectionFormat(activeRuns, start, end, activeBaseStyle);
+    const patch = { [prop]: !curFmt[prop] };
+    if (end > start) {
+      const nextRuns = applyFormatToRange(activeRuns, start, end, patch);
+      onRichChange?.(activeItem.i, nextRuns, runsToPlainText(nextRuns), { formatOnly: true });
+      setSelectionInfo({
+        key: activeItem.i,
+        start,
+        end,
+        startKey: activeKey,
+        endKey: activeKey,
+        startOffset: start,
+        endOffset: end,
+        hasSelection: true,
+        isMultiParagraph: false,
+        segments: [{ key: activeKey, start, end }],
+        totalChars: end - start
+      });
+      setFormatRevision((n) => n + 1);
+    } else {
+      onParagraphStyleChange?.(activeItem.i, patch);
+      setFormatRevision((n) => n + 1);
+    }
+  }, [activeCoverSlot, typographyOverrides, onChangeCoverSlotStyle, activeItem, activeEditable, activeKey, activeRuns, activeBaseStyle, resolveStyleAndRunsForKey, onBatchRichFormat, onRichChange, onParagraphStyleChange]);
+
+  const handleApplyParagraphAlign = useCallback((align) => {
+    if (activeCoverSlot) {
+      onChangeCoverSlotStyle?.(activeCoverSlot, { align });
+      return;
+    }
+    if (!activeItem || !activeEditable) return;
+    if (selectionInfo?.isMultiParagraph && selectionInfo.segments?.length > 1) {
+      onBatchParagraphStyle?.(selectionInfo.segments.map((s) => s.key), { align });
+      return;
+    }
+    onParagraphStyleChange?.(activeItem.i, { align });
+  }, [activeCoverSlot, onChangeCoverSlotStyle, activeItem, activeEditable, selectionInfo, onBatchParagraphStyle, onParagraphStyleChange]);
+
+  const handleApplyLineSpacing = useCallback((lineSpacing) => {
+    if (!activeItem || !activeEditable) return;
+    if (selectionInfo?.isMultiParagraph && selectionInfo.segments?.length > 1) {
+      onBatchParagraphStyle?.(selectionInfo.segments.map((s) => s.key), { lineSpacing });
+      return;
+    }
+    onParagraphStyleChange?.(activeItem.i, { lineSpacing });
+  }, [activeItem, activeEditable, selectionInfo, onBatchParagraphStyle, onParagraphStyleChange]);
+
+  const handleResetActiveStyle = useCallback((target) => {
+    if (activeCoverSlot) {
+      onResetCoverSlotStyle?.(activeCoverSlot);
+      return;
+    }
+    onResetParagraphStyle?.(target);
+  }, [activeCoverSlot, onResetCoverSlotStyle, onResetParagraphStyle]);
 
   return (
     <section
       className={`wf-gdoc-workspace glass-panel${isCompleted ? ' is-completed' : ''}`}
       aria-labelledby="wf-preview-title"
     >
-      {/* Top Google Docs Chrome & Formatting Bar */}
-      <header className="wf-gdoc-topbar">
+      {/* Compact Row 1: Single-line Word / Google Docs Title, Page Status & Primary Actions */}
+      <header className="wf-gdoc-topbar wf-gdoc-topbar--compact">
         <div className="wf-gdoc-docmeta">
           <button
             type="button"
@@ -403,27 +690,41 @@ export default function DocxReviewWorkspace({
             ← {isCompleted ? 'Cấu hình mới' : 'Thông tin bìa'}
           </button>
 
-          <div className="wf-gdoc-title-wrap">
-            <div className="wf-gdoc-title-row">
-              <span className="wf-gdoc-doc-icon" aria-hidden="true">W</span>
-              <h3 id="wf-preview-title" className="wf-gdoc-title">
-                {fileName || 'Khung thiết kế & bản xem trước tài liệu'}
-              </h3>
-              <span className={`wf-gdoc-mode-pill${isCompleted ? ' is-success' : ''}`}>
-                {isCompleted ? '✓ Đã chuẩn hóa 100%' : 'Review thực tế · Chuẩn BDU'}
+          <div className="wf-gdoc-title-row">
+            <span className="wf-gdoc-doc-icon" aria-hidden="true">W</span>
+            <h3 id="wf-preview-title" className="wf-gdoc-title">
+              {fileName || 'Khung thiết kế & bản xem trước tài liệu'}
+            </h3>
+            {pages.length > 0 ? (
+              <span className="wf-tool-page-indicator wf-topbar-chip" aria-live="polite">
+                Tr. <strong>{Math.min(currentPage, pages.length)}</strong>/{pages.length}
               </span>
-            </div>
-            <p className="wf-gdoc-subtitle">
-              {isCompleted
-                ? 'Văn bản đã được chuẩn hóa 100%! Kiểm tra trực tiếp các trang A4 thành phẩm bên dưới trước khi tải về.'
-                : 'Bấm trực tiếp vào bất kỳ đoạn văn / ô bảng nào trên trang A4 để sửa chữ, nhấn Enter để thêm đoạn mới, xóa đoạn hoặc đổi Heading.'}
-            </p>
+            ) : null}
+            <span className="wf-topbar-chip wf-topbar-chip--muted">
+              <strong>{preview?.summary?.chapterCount ?? 0}</strong> chương · <strong>{preview?.summary?.headingCount ?? 0}</strong> mục
+            </span>
           </div>
         </div>
 
         <div className="wf-gdoc-primary-actions">
           {!isCompleted ? (
             <>
+              <div className="wf-mode-segmented" role="group" aria-label="Chế độ xem tài liệu">
+                <button
+                  type="button"
+                  className={`wf-seg-btn${viewMode === 'suggesting' ? ' is-active' : ''}`}
+                  onClick={() => setViewMode('suggesting')}
+                >
+                  ✎ Soạn thảo
+                </button>
+                <button
+                  type="button"
+                  className={`wf-seg-btn${viewMode === 'clean' ? ' is-active' : ''}`}
+                  onClick={() => setViewMode('clean')}
+                >
+                  👁 Bản in sạch
+                </button>
+              </div>
               {onRefresh ? (
                 <button
                   type="button"
@@ -431,12 +732,12 @@ export default function DocxReviewWorkspace({
                   onClick={onRefresh}
                   disabled={loading || isSubmitting}
                 >
-                  {loading ? 'Đang dựng trang…' : dirty ? '↻ Cập nhật trang A4' : '↻ Phân tích lại'}
+                  {loading ? 'Đang dựng…' : dirty ? '↻ Cập nhật A4' : '↻ Phân tích lại'}
                 </button>
               ) : null}
-              {changes.length > 0 && onReset ? (
+              {(changes.length > 0 || Object.keys(typographyOverrides || {}).length > 0) && onReset ? (
                 <button type="button" className="btn btn-ghost" onClick={onReset} disabled={loading || isSubmitting}>
-                  Bỏ chỉnh sửa
+                  Bỏ sửa
                 </button>
               ) : null}
               <ImpactButton
@@ -483,147 +784,75 @@ export default function DocxReviewWorkspace({
         </div>
       </header>
 
-      {/* Secondary Google Docs Toolbar (Zoom, Page Counter, View Switcher, Quick Style Picker) */}
-      <div className="wf-gdoc-subbar" role="toolbar" aria-label="Công cụ trang giấy">
-        <div className="wf-gdoc-tool-group">
-          <button
-            type="button"
-            className={`wf-tool-btn${outlineOpen ? ' is-active' : ''}`}
-            onClick={() => setOutlineOpen((v) => !v)}
-            aria-pressed={outlineOpen}
-            title="Ẩn/hiện Mục lục tài liệu bên trái"
-          >
-            ☰ Mục lục
-          </button>
-
-          {!isCompleted ? (
-            <>
-              <button
-                type="button"
-                className="wf-tool-btn"
-                onClick={onUndo}
-                disabled={!canUndo}
-                title="Hoàn tác thao tác trước (Ctrl+Z)"
-              >
-                ↶ Hoàn tác
-              </button>
-              <button
-                type="button"
-                className="wf-tool-btn"
-                onClick={onRedo}
-                disabled={!canRedo}
-                title="Làm lại thao tác (Ctrl+Y)"
-              >
-                ↷
-              </button>
-            </>
-          ) : null}
-
-          <span className="wf-tool-sep" aria-hidden="true" />
-
-          <button type="button" className="wf-tool-btn" onClick={() => stepZoom(-1)} aria-label="Thu nhỏ trang">−</button>
-          <button
-            type="button"
-            className="wf-tool-zoom-readout"
-            onClick={() => {
-              setUserZoomed(false);
-              fitToCanvas();
-            }}
-            title="Bấm để tự động căn vừa chiều rộng khung giấy"
-          >
-            {Math.round(zoom * 100)}% · Vừa khung
-          </button>
-          <button type="button" className="wf-tool-btn" onClick={() => stepZoom(1)} aria-label="Phóng to trang">+</button>
-
-          {pages.length > 0 ? (
-            <>
-              <span className="wf-tool-sep" aria-hidden="true" />
-              <span className="wf-tool-page-indicator" aria-live="polite">
-                Trang <strong>{Math.min(currentPage, pages.length)}</strong> / {pages.length}
-              </span>
-            </>
-          ) : null}
-        </div>
-
-        {/* Center Quick Paragraph Style Picker & Insert/Delete Actions */}
-        {!isCompleted && activeItem && activeEditable ? (
-          <div className="wf-gdoc-tool-group wf-gdoc-quick-format">
-            <span className="wf-quick-format-tag">Đang sửa:</span>
-            <select
-              aria-label="Đổi nhanh kiểu đoạn trên thanh công cụ"
-              className="wf-toolbar-select"
-              value={overrides[activeKey] || overrides[activeIndex] || ''}
-              onChange={(e) => onRoleChange?.(activeIndex, e.target.value || null)}
-            >
-              <option value="">Mặc định ({ROLE_LABELS[activeItem.role] || activeItem.role})</option>
-              {ROLE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.short}</option>
-              ))}
-            </select>
+      {/* Completed-mode compact toolbar */}
+      {isCompleted ? (
+        <div className="wf-gdoc-subbar" role="toolbar" aria-label="Công cụ trang giấy">
+          <div className="wf-gdoc-tool-group">
             <button
               type="button"
-              className="wf-tool-btn"
-              onClick={() => handleInsertAndFocus(activeIndex, 'after')}
-              title="Thêm đoạn văn mới bên dưới"
+              className={`wf-tool-btn${outlineOpen ? ' is-active' : ''}`}
+              onClick={() => setOutlineOpen((v) => !v)}
+              aria-pressed={outlineOpen}
             >
-              + Thêm đoạn
+              ☰ Mục lục
             </button>
+            <button type="button" className="wf-tool-btn" onClick={() => stepZoom(-1)} aria-label="Thu nhỏ trang">−</button>
             <button
               type="button"
-              className="wf-tool-btn wf-tool-btn--danger"
-              onClick={() => handleDeleteParagraph(activeIndex)}
-              title="Xóa đoạn đang chọn"
+              className="wf-tool-zoom-readout"
+              onClick={() => { setUserZoomed(false); fitToCanvas(); }}
             >
-              🗑 Xóa đoạn
+              {Math.round(zoom * 100)}%
             </button>
+            <button type="button" className="wf-tool-btn" onClick={() => stepZoom(1)} aria-label="Phóng to trang">+</button>
           </div>
-        ) : (
-          <div className="wf-gdoc-stats-inline" aria-label="Thống kê cấu trúc">
-            <span><strong>{preview?.summary?.chapterCount ?? 0}</strong> chương</span>
-            <span><strong>{preview?.summary?.headingCount ?? 0}</strong> mục con</span>
-            {!isCompleted ? (
-              <>
-                <span className={suggestions.length ? 'is-warning' : ''}>
-                  <strong>{suggestions.length}</strong> đề xuất
-                </span>
-                <span><strong>{changes.length}</strong> chỉnh sửa</span>
-              </>
-            ) : null}
-          </div>
-        )}
-
-        <div className="wf-gdoc-tool-group">
-          {!isCompleted ? (
-            <div className="wf-mode-segmented" role="group" aria-label="Chế độ xem tài liệu">
-              <button
-                type="button"
-                className={`wf-seg-btn${viewMode === 'suggesting' ? ' is-active' : ''}`}
-                onClick={() => setViewMode('suggesting')}
-              >
-                ✎ Đề xuất
-              </button>
-              <button
-                type="button"
-                className={`wf-seg-btn${viewMode === 'clean' ? ' is-active' : ''}`}
-                onClick={() => setViewMode('clean')}
-              >
-                👁 Bản in sạch
-              </button>
-            </div>
-          ) : null}
-
           <button
             type="button"
             className={`wf-tool-btn${marginOpen ? ' is-active' : ''}`}
             onClick={() => setMarginOpen((v) => !v)}
             aria-pressed={marginOpen}
           >
-            {isCompleted
-              ? '📋 Báo cáo chuẩn'
-              : `💬 Nhận xét (${suggestions.length + changes.length})`}
+            📋 Báo cáo chuẩn
           </button>
         </div>
-      </div>
+      ) : null}
+
+      {/* Compact Row 2: Unified Word / Google Docs Formatting Ribbon */}
+      <GoogleDocsToolbar
+        isCompleted={isCompleted}
+        activeItem={activeItem}
+        activeEditable={activeEditable}
+        activeCoverSlot={activeCoverSlot}
+        activeRole={activeRole}
+        activeRoleOverride={activeRoleOverride}
+        selectionInfo={selectionInfo}
+        activeFormat={activeFormat}
+        typographyOverrides={typographyOverrides}
+        coverInfo={coverInfo}
+        outlineOpen={outlineOpen}
+        marginOpen={marginOpen}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        zoom={zoom}
+        badgeCount={suggestions.length + changes.length}
+        onToggleOutline={() => setOutlineOpen((v) => !v)}
+        onToggleMargin={() => setMarginOpen((v) => !v)}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        onStepZoom={stepZoom}
+        onFitZoom={() => { setUserZoomed(false); fitToCanvas(); }}
+        onRoleChange={onRoleChange}
+        onApplyTextFormat={handleApplyTextFormat}
+        onApplyParagraphAlign={handleApplyParagraphAlign}
+        onApplyLineSpacing={handleApplyLineSpacing}
+        onApplyStyleToRoleGroup={onApplyStyleToRoleGroup}
+        onResetParagraphStyle={handleResetActiveStyle}
+        onChangeTypographyOverride={onChangeTypographyOverride}
+        onResetAllTypography={onResetAllTypography}
+        onUpdateCoverField={onUpdateCoverField}
+        onInsertParagraph={handleInsertAndFocus}
+        onDeleteParagraph={handleDeleteParagraph}
+      />
 
       {error ? <p className="wf-preview-error" role="alert">{error}</p> : null}
       {preview?.renderWarning ? <p className="wf-preview-dirty">{preview.renderWarning}</p> : null}
@@ -734,20 +963,29 @@ export default function DocxReviewWorkspace({
                   pageRef={(node) => setPageRef(page.pageIndex, node)}
                   zoom={zoom}
                   reviewMode={!isCompleted && viewMode === 'suggesting'}
+                  coverInfo={coverInfo}
+                  activeCoverSlot={activeCoverSlot}
                   overrides={overrides}
                   notes={notes}
                   textEdits={textEdits}
+                  richEdits={richEdits}
+                  paragraphStyles={paragraphStyles}
+                  typographyOverrides={typographyOverrides}
                   deletedSet={deletedSet}
                   pendingInserts={pendingInserts}
                   dismissedSuspects={dismissedSuspects}
                   activeIndex={activeIndex}
                   flashIndex={flashIndex}
+                  formatRevision={formatRevision}
+                  selectionRange={selectionInfo}
                   onSelectParagraph={selectParagraph}
-                  onTextChange={onTextChange}
+                  onSelectCoverSlot={selectCoverSlot}
+                  onUpdateCoverField={onUpdateCoverField}
+                  onRichChange={onRichChange}
+                  onSelectionChange={setSelectionInfo}
+                  onShortcutFormat={handleShortcutFormat}
                   onSplitOrInsertAfter={handleSplitAndFocus}
-                  onInsertParagraph={handleInsertAndFocus}
-                  onDeleteParagraph={handleDeleteParagraph}
-                  onRevertTextEdit={onRevertTextEdit}
+                  onReplaceRangeWithMerged={onReplaceRangeWithMerged}
                   onJumpToPage={jumpToParagraphOrPage}
                 />
               ))}
@@ -913,7 +1151,7 @@ export default function DocxReviewWorkspace({
                     <h4 className="wf-pane-heading">Đã chỉnh &amp; Nhận xét ({changes.length})</h4>
                     {changes.length > 0 ? (
                       <ul className="wf-changes-list">
-                        {changes.map(({ key, index, item, role, note, hasEdit, editedText, isDeleted, isInserted, pageLabel }) => (
+                        {changes.map(({ key, index, item, role, note, hasEdit, hasStyle, editedText, isDeleted, isInserted, pageLabel }) => (
                           <li
                             key={key}
                             className={`wf-gdoc-card wf-gdoc-card--clickable${String(activeIndex) === key ? ' is-selected-card' : ''}`}
@@ -975,6 +1213,22 @@ export default function DocxReviewWorkspace({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     onRevertTextEdit?.(key);
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              </p>
+                            ) : null}
+
+                            {hasStyle && !isDeleted ? (
+                              <p className="wf-change-role">
+                                <span>🎨 <strong>Đã tùy chỉnh định dạng</strong></span>
+                                <button
+                                  type="button"
+                                  aria-label="Đặt lại định dạng đoạn về chuẩn BDU"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onResetParagraphStyle?.(key);
                                   }}
                                 >
                                   ✕

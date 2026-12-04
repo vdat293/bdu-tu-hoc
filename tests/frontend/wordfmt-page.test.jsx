@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     preview,
     formatDocx: vi.fn().mockResolvedValue({ downloadUrl: '/api/wordfmt/download/test.docx' }),
     previewDocxStructure: vi.fn().mockResolvedValue(preview),
+    scanDocxCover: vi.fn().mockResolvedValue({ hasCover: false, coverPageCount: 0, detectedCount: 0, fields: {} }),
     getFormattedDocxPreview: vi.fn().mockResolvedValue(null),
     toolRun: null
   };
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('../../frontend/src/api/tools.js', () => ({
   formatDocx: mocks.formatDocx,
   previewDocxStructure: mocks.previewDocxStructure,
+  scanDocxCover: mocks.scanDocxCover,
   getFormattedDocxPreview: mocks.getFormattedDocxPreview,
   downloadWordFmt: vi.fn().mockResolvedValue(new Blob(['docx']))
 }));
@@ -126,7 +128,7 @@ describe('WordFmtPage', () => {
     const summaryBlock = await screen.findByText('TÓM TẮT', { selector: '.wf-pv-text' });
     expect(screen.getByText(/Có thể là tiêu đề\?/i)).toBeInTheDocument();
 
-    fireEvent.click(summaryBlock.closest('button'));
+    fireEvent.click(summaryBlock);
     fireEvent.click(screen.getByRole('button', { name: /Gợi ý: H1 · Tiêu đề lớn/i }));
     fireEvent.change(screen.getByLabelText(/Ghi chú phần muốn sửa/i), { target: { value: 'Kiểm tra lại đoạn tóm tắt' } });
     expect(screen.getByLabelText(/Danh sách chỉnh sửa/i)).toHaveTextContent('H1 · Tiêu đề lớn');
@@ -278,8 +280,8 @@ describe('WordFmtPage', () => {
     const coverPreview = await screen.findByLabelText(/Khung trang bìa dự kiến/i);
     const currentYear = String(new Date().getFullYear());
     expect(coverPreview).toHaveTextContent(new RegExp(`Thành phố Hồ Chí Minh, tháng \\d{1,2} năm ${currentYear}`));
-    expect(screen.getByText('Khối chữ ký')).toBeInTheDocument();
-    expect(screen.getByText('Công thức toán')).toBeInTheDocument();
+    expect(document.querySelector('.wf-pv-signature')).toBeInTheDocument();
+    expect(document.querySelector('.wf-pv-equation')).toBeInTheDocument();
   });
 
   it('reflects cover metadata live on the Studio A4 desk and accepts Google Docs margin suggestions', async () => {
@@ -392,24 +394,26 @@ describe('WordFmtPage', () => {
 
     await waitFor(() => expect(mocks.previewDocxStructure).toHaveBeenCalledTimes(1));
 
-    // 1. Click body paragraph #4 to open inline paper editor & edit text
+    // 1. Click directly on body paragraph #4 inside the continuous Word flow and edit text
     const bodySpan = await screen.findByText('Nội dung tóm tắt đề tài.', { selector: '.wf-pv-text' });
-    fireEvent.click(bodySpan.closest('button'));
+    const flowRoot = bodySpan.closest('.wf-word-flow');
+    expect(flowRoot).toBeInTheDocument();
+    fireEvent.click(bodySpan);
 
-    const inlineEditor = await screen.findByLabelText('Sửa nội dung đoạn trên trang giấy');
-    expect(inlineEditor).toHaveValue('Nội dung tóm tắt đề tài.');
-    fireEvent.change(inlineEditor, { target: { value: 'Nội dung tóm tắt đã chỉnh sửa trực tiếp.' } });
+    bodySpan.textContent = 'Nội dung tóm tắt đã chỉnh sửa trực tiếp.';
+    fireEvent.input(flowRoot);
 
-    // 2. Insert a new paragraph directly below via the inline minibar and type into it
-    fireEvent.click(screen.getByRole('button', { name: /↵ Thêm đoạn dưới/i }));
-    const insertedEditor = await screen.findByLabelText('Sửa nội dung đoạn trên trang giấy');
-    expect(insertedEditor).toHaveValue('');
-    fireEvent.change(insertedEditor, { target: { value: 'Đoạn văn mới thêm ngay trên trang A4.' } });
+    // 2. Insert a new paragraph directly below via the toolbar "+ Đoạn" and type directly in the Word flow
+    fireEvent.click(screen.getByRole('button', { name: /\+ Đoạn/i }));
+    const insertedNode = document.querySelector('[data-wf-key="ins_1"] .wf-pv-text');
+    expect(insertedNode).toBeInTheDocument();
+    insertedNode.textContent = 'Đoạn văn mới thêm ngay trên trang A4.';
+    fireEvent.input(insertedNode.closest('.wf-word-flow'));
 
     // 3. Delete paragraph #9 ("CHƯƠNG 1. TỔNG QUAN") then test Undo & Redo
     const ch1Span = screen.getByText('CHƯƠNG 1. TỔNG QUAN', { selector: '.wf-pv-text' });
-    fireEvent.click(ch1Span.closest('button'));
-    fireEvent.click(screen.getByRole('button', { name: /^🗑 Xóa$/i }));
+    fireEvent.click(ch1Span);
+    fireEvent.click(screen.getByRole('button', { name: /🗑 Xóa đoạn/i }));
     expect(screen.queryByText('CHƯƠNG 1. TỔNG QUAN', { selector: '.wf-pv-text' })).not.toBeInTheDocument();
 
     // Undo restores CHƯƠNG 1. TỔNG QUAN; Redo deletes it again
@@ -435,5 +439,381 @@ describe('WordFmtPage', () => {
         text: 'Đoạn văn mới thêm ngay trên trang A4.'
       }
     ]);
+  });
+
+  it('auto-scans an uploaded DOCX cover, asks confirmation with scanned summary, and fills form on accept while keeping missing defaults', async () => {
+    mocks.previewDocxStructure.mockClear();
+    mocks.scanDocxCover.mockResolvedValueOnce({
+      hasCover: true,
+      coverPageCount: 2,
+      hasPageBorder: true,
+      hasProposal: true,
+      detectedCount: 10,
+      fields: {
+        documentType: 'do_an_tot_nghiep',
+        documentTitle: 'ĐỒ ÁN TỐT NGHIỆP',
+        institution: 'TRƯỜNG ĐẠI HỌC BÌNH DƯƠNG',
+        institute: 'VIỆN TRÍ TUỆ NHÂN TẠO VÀ CHUYỂN ĐỔI SỐ',
+        faculty: '',
+        topic: 'HỆ THỐNG PHÒNG HỌP THÔNG MINH',
+        course: '',
+        instructor: 'ThS. Dương Anh Tuấn',
+        student: 'Nguyễn Quốc Duy Khang',
+        studentId: '22050006',
+        className: '',
+        location: 'Thành phố Hồ Chí Minh',
+        month: '12',
+        year: '2026'
+      }
+    });
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX with cover'], 'DATN_NguyenQuocDuyKhang.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Phát hiện trang bìa có sẵn trong file');
+    expect(dialog).toHaveTextContent('HỆ THỐNG PHÒNG HỌP THÔNG MINH');
+    expect(dialog).toHaveTextContent('ThS. Dương Anh Tuấn');
+    expect(dialog).toHaveTextContent('22050006');
+    expect(mocks.previewDocxStructure).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Tự điền vào trang bìa/i }));
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Loại tài liệu/i)).toHaveValue('do_an_tot_nghiep');
+    expect(screen.getByLabelText(/Tiêu Đề Bìa/i)).toHaveValue('ĐỒ ÁN TỐT NGHIỆP');
+    expect(screen.getByLabelText(/Tên Đề Tài/i)).toHaveValue('HỆ THỐNG PHÒNG HỌP THÔNG MINH');
+    expect(screen.getByLabelText(/Giảng Viên Hướng Dẫn \(GVHD\)/i)).toHaveValue('ThS. Dương Anh Tuấn');
+    expect(screen.getByLabelText(/Tên Sinh Viên \/ Nhóm/i)).toHaveValue('Nguyễn Quốc Duy Khang');
+    expect(screen.getByLabelText(/Mã Số Sinh Viên/i)).toHaveValue('22050006');
+    expect(screen.getByLabelText(/Lớp Sinh Hoạt/i)).toHaveValue('');
+    // Default faculty stays intact because the scanned cover only specified institute
+    expect(screen.getByLabelText(/^Khoa:/i)).toHaveValue('KHOA CÔNG NGHỆ THÔNG TIN, ROBOT VÀ TRÍ TUỆ NHÂN TẠO');
+    expect(screen.getByLabelText(/Viện \(nếu có\):/i)).toHaveValue('VIỆN TRÍ TUỆ NHÂN TẠO VÀ CHUYỂN ĐỔI SỐ');
+    expect(screen.getByLabelText(/Tháng trên bìa/i)).toHaveValue('12');
+    expect(screen.getByLabelText(/Năm trên bìa/i)).toHaveValue('2026');
+  });
+
+  it('preserves user form inputs when declining cover auto-fill and keeps an inline re-apply action', async () => {
+    mocks.scanDocxCover.mockResolvedValueOnce({
+      hasCover: true,
+      coverPageCount: 1,
+      detectedCount: 4,
+      fields: {
+        documentType: 'tieu_luan',
+        documentTitle: 'TIỂU LUẬN MÔN HỌC',
+        topic: 'ĐỀ TÀI TỪ FILE',
+        instructor: 'TS. B',
+        student: 'Trần Văn C',
+        studentId: '24059999',
+        className: '24SE01',
+        institution: '',
+        institute: '',
+        faculty: '',
+        course: '',
+        location: '',
+        month: '',
+        year: ''
+      }
+    });
+
+    render(<WordFmtPage />);
+    fireEvent.change(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i), { target: { value: 'ThS. Tay Nhập' } });
+    const file = new File(['DOCX'], 'baocao.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+
+    await screen.findByRole('alertdialog');
+    fireEvent.click(screen.getByRole('button', { name: /Để tôi tự nhập/i }));
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i)).toHaveValue('ThS. Tay Nhập');
+    expect(screen.getByLabelText(/Tên Đề Tài/i)).toHaveValue('');
+
+    // Re-open dialog from the inline chip if the user changes their mind
+    fireEvent.click(screen.getByRole('button', { name: /Xem & điền từ bìa/i }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('ĐỀ TÀI TỪ FILE');
+  });
+
+  it('ignores stale scan results if the file is removed before scanning finishes', async () => {
+    let resolveScan;
+    mocks.scanDocxCover.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveScan = resolve;
+    }));
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX'], 'slow.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+    fireEvent.click(document.querySelector('#btn-remove-file'));
+
+    resolveScan({
+      hasCover: true,
+      coverPageCount: 1,
+      detectedCount: 2,
+      fields: { topic: 'STALE TOPIC', instructor: 'STALE GVHD' }
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByLabelText(/Tên Đề Tài/i)).toHaveValue('');
+  });
+
+  it('supports Google Docs paragraph-level font, size, bold/regular, alignment, line spacing and Undo/Redo', async () => {
+    mocks.formatDocx.mockClear();
+    mocks.previewDocxStructure.mockClear();
+    mocks.formatDocx.mockResolvedValue({ downloadUrl: '/api/wordfmt/download/styled.docx' });
+    mocks.previewDocxStructure.mockResolvedValue(mocks.preview);
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX'], 'gdocs-para.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i), { target: { value: 'ThS. A' } });
+    fireEvent.change(screen.getByLabelText(/Tên Sinh Viên \/ Nhóm/i), { target: { value: 'Nguyễn Văn B' } });
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu chuẩn hóa văn bản/i }));
+
+    await waitFor(() => expect(mocks.previewDocxStructure).toHaveBeenCalledTimes(1));
+
+    // Focus paragraph #4 directly on the continuous Word canvas
+    const bodySpan = await screen.findByText('Nội dung tóm tắt đề tài.', { selector: '.wf-pv-text' });
+    fireEvent.click(bodySpan);
+
+    // Apply whole-paragraph formatting via Google Docs toolbar
+    fireEvent.change(screen.getByLabelText('Chọn font chữ'), { target: { value: 'Arial' } });
+    fireEvent.change(screen.getByLabelText('Chọn cỡ chữ (pt)'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: /In đậm \(Ctrl\+B\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Căn giữa/i }));
+    fireEvent.change(screen.getByLabelText('Giãn dòng'), { target: { value: '1.5' } });
+
+    expect(screen.getByLabelText(/Danh sách chỉnh sửa/i)).toHaveTextContent('Đã tùy chỉnh định dạng');
+
+    // Undo reverts lineSpacing=1.5; Redo restores it
+    fireEvent.click(screen.getByRole('button', { name: /↶ Hoàn tác/i }));
+    expect(screen.getByLabelText('Giãn dòng')).toHaveValue('1.2');
+    fireEvent.click(screen.getByTitle(/Làm lại thao tác/i));
+    expect(screen.getByLabelText('Giãn dòng')).toHaveValue('1.5');
+
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận & Chuẩn hóa DOCX/i }));
+    await waitFor(() => expect(mocks.formatDocx).toHaveBeenCalledTimes(1));
+
+    const [, formData] = mocks.formatDocx.mock.calls[0];
+    expect(JSON.parse(formData.get('paragraphStyles'))).toEqual({
+      4: {
+        fontFamily: 'Arial',
+        fontSizePt: 15,
+        bold: true,
+        align: 'center',
+        lineSpacing: 1.5
+      }
+    });
+  });
+
+  it('supports inline word/phrase selection formatting and sends richEdits in paragraphMutations', async () => {
+    mocks.formatDocx.mockClear();
+    mocks.previewDocxStructure.mockClear();
+    mocks.formatDocx.mockResolvedValue({ downloadUrl: '/api/wordfmt/download/inline-rich.docx' });
+    mocks.previewDocxStructure.mockResolvedValue(mocks.preview);
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX'], 'gdocs-inline.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i), { target: { value: 'ThS. A' } });
+    fireEvent.change(screen.getByLabelText(/Tên Sinh Viên \/ Nhóm/i), { target: { value: 'Nguyễn Văn B' } });
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu chuẩn hóa văn bản/i }));
+
+    await waitFor(() => expect(mocks.previewDocxStructure).toHaveBeenCalledTimes(1));
+
+    const bodySpan = await screen.findByText('Nội dung tóm tắt đề tài.', { selector: '.wf-pv-text' });
+    const flowRoot = bodySpan.closest('.wf-word-flow');
+    fireEvent.click(bodySpan);
+
+    // Highlight "tóm tắt" (offsets 9..16) inside paragraph #4's direct text node
+    const textNode = bodySpan.firstChild;
+    expect(textNode?.nodeValue).toBe('Nội dung tóm tắt đề tài.');
+    const range = document.createRange();
+    range.setStart(textNode, 9);
+    range.setEnd(textNode, 16);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    fireEvent.mouseUp(flowRoot);
+
+    expect(screen.getByText('Chọn: 7 ký tự')).toBeInTheDocument();
+
+    // Apply Bold + Red color strictly to "tóm tắt"
+    fireEvent.click(screen.getByRole('button', { name: /In đậm \(Ctrl\+B\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Màu chữ/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Đỏ nhấn/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận & Chuẩn hóa DOCX/i }));
+    await waitFor(() => expect(mocks.formatDocx).toHaveBeenCalledTimes(1));
+
+    const [, formData] = mocks.formatDocx.mock.calls[0];
+    const mutations = JSON.parse(formData.get('paragraphMutations'));
+    expect(mutations.richEdits['4']).toEqual([
+      { text: 'Nội dung ' },
+      { text: 'tóm tắt', bold: true, color: 'DC2626' },
+      { text: ' đề tài.' }
+    ]);
+  });
+
+  it('supports Global Typography drawer, Apply to Role Group, Reset to BDU 100%, and Quick Cover drawer', async () => {
+    mocks.formatDocx.mockClear();
+    mocks.previewDocxStructure.mockClear();
+    mocks.formatDocx.mockResolvedValue({ downloadUrl: '/api/wordfmt/download/global.docx' });
+    mocks.previewDocxStructure.mockResolvedValue(mocks.preview);
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX'], 'gdocs-global.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i), { target: { value: 'ThS. A' } });
+    fireEvent.change(screen.getByLabelText(/Tên Sinh Viên \/ Nhóm/i), { target: { value: 'Nguyễn Văn B' } });
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu chuẩn hóa văn bản/i }));
+
+    await waitFor(() => expect(mocks.previewDocxStructure).toHaveBeenCalledTimes(1));
+
+    // Open Global Styles Drawer, change default font & Heading 1 size, test Reset, then set final Calibri + H1=16pt
+    fireEvent.click(screen.getByRole('button', { name: /Kiểu toàn cục/i }));
+    fireEvent.change(screen.getByLabelText(/Font chung toàn tài liệu/i), { target: { value: 'Arial' } });
+    fireEvent.click(screen.getByRole('button', { name: /Khôi phục chuẩn BDU 100%/i }));
+    expect(screen.getByLabelText(/Font chung toàn tài liệu/i)).toHaveValue('');
+
+    fireEvent.change(screen.getByLabelText(/Font chung toàn tài liệu/i), { target: { value: 'Calibri' } });
+    fireEvent.change(screen.getByLabelText(/Cỡ chữ cho Heading 1/i), { target: { value: '16' } });
+
+    // Open Quick Cover Drawer and edit topic right inside Workspace
+    fireEvent.click(screen.getByRole('button', { name: /Sửa bìa nhanh/i }));
+    fireEvent.change(screen.getByLabelText('Tên đề tài'), { target: { value: 'ĐỀ TÀI CẬP NHẬT TRONG STUDIO' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận & Chuẩn hóa DOCX/i }));
+    await waitFor(() => expect(mocks.formatDocx).toHaveBeenCalledTimes(1));
+
+    const [, formData] = mocks.formatDocx.mock.calls[0];
+    expect(formData.get('topic')).toBe('ĐỀ TÀI CẬP NHẬT TRONG STUDIO');
+    expect(JSON.parse(formData.get('typographyOverrides'))).toEqual({
+      defaultFont: 'Calibri',
+      heading1: { fontSizePt: 16 }
+    });
+  });
+
+  it('supports cross-paragraph selection formatting like Microsoft Word across multiple paragraphs at once', async () => {
+    mocks.formatDocx.mockClear();
+    mocks.previewDocxStructure.mockClear();
+    mocks.formatDocx.mockResolvedValue({ downloadUrl: '/api/wordfmt/download/multi-para.docx' });
+    mocks.previewDocxStructure.mockResolvedValue(mocks.preview);
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX'], 'word-multi.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i), { target: { value: 'ThS. A' } });
+    fireEvent.change(screen.getByLabelText(/Tên Sinh Viên \/ Nhóm/i), { target: { value: 'Nguyễn Văn B' } });
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu chuẩn hóa văn bản/i }));
+
+    await waitFor(() => expect(mocks.previewDocxStructure).toHaveBeenCalledTimes(1));
+
+    const p3Span = await screen.findByText('TÓM TẮT', { selector: '.wf-pv-text' });
+    const p4Span = await screen.findByText('Nội dung tóm tắt đề tài.', { selector: '.wf-pv-text' });
+    const flowRoot = p3Span.closest('.wf-word-flow');
+    expect(flowRoot).toBe(p4Span.closest('.wf-word-flow'));
+
+    // Drag-select across paragraph #3 ("TẮT") into paragraph #4 ("Nội dung")
+    const range = document.createRange();
+    range.setStart(p3Span.firstChild, 4);
+    range.setEnd(p4Span.firstChild, 8);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    fireEvent.mouseUp(flowRoot);
+
+    expect(screen.getByText(/Chọn: 2 đoạn \(11 ký tự\)/i)).toBeInTheDocument();
+
+    // Apply Bold + Arial + Center across BOTH paragraphs simultaneously
+    fireEvent.click(screen.getByRole('button', { name: /In đậm \(Ctrl\+B\)/i }));
+    fireEvent.change(screen.getByLabelText('Chọn font chữ'), { target: { value: 'Arial' } });
+    fireEvent.click(screen.getByRole('button', { name: /Căn giữa/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận & Chuẩn hóa DOCX/i }));
+    await waitFor(() => expect(mocks.formatDocx).toHaveBeenCalledTimes(1));
+
+    const [, formData] = mocks.formatDocx.mock.calls[0];
+    const mutations = JSON.parse(formData.get('paragraphMutations'));
+    expect(mutations.richEdits['3']).toEqual([
+      { text: 'TÓM ' },
+      { text: 'TẮT', bold: true, fontFamily: 'Arial' }
+    ]);
+    expect(mutations.richEdits['4']).toEqual([
+      { text: 'Nội dung', bold: true, fontFamily: 'Arial' },
+      { text: ' tóm tắt đề tài.' }
+    ]);
+    expect(JSON.parse(formData.get('paragraphStyles'))).toEqual({
+      3: { align: 'center' },
+      4: { align: 'center' }
+    });
+  });
+
+  it('allows direct on-page Cover editing (text + font/size/color/italic) right on the A4 cover sheet', async () => {
+    mocks.formatDocx.mockClear();
+    mocks.previewDocxStructure.mockClear();
+    mocks.formatDocx.mockResolvedValue({ downloadUrl: '/api/wordfmt/download/cover-edit.docx' });
+    mocks.previewDocxStructure.mockResolvedValue(mocks.preview);
+
+    render(<WordFmtPage />);
+    const file = new File(['DOCX'], 'cover-direct.docx', {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    });
+    fireEvent.change(document.querySelector('#docx-file-input'), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText(/Giảng Viên Hướng Dẫn/i), { target: { value: 'ThS. A' } });
+    fireEvent.change(screen.getByLabelText(/Tên Sinh Viên \/ Nhóm/i), { target: { value: 'Nguyễn Văn B' } });
+    fireEvent.click(screen.getByRole('button', { name: /Bắt đầu chuẩn hóa văn bản/i }));
+
+    await waitFor(() => expect(mocks.previewDocxStructure).toHaveBeenCalledTimes(1));
+
+    // Click directly onto the cover Topic slot right on the A4 Cover Page
+    const coverTopicEl = await screen.findByLabelText('Trang bìa · Tên đề tài');
+    fireEvent.click(coverTopicEl);
+    expect(screen.getByText('Trang bìa · Tên đề tài')).toBeInTheDocument();
+
+    // Edit cover topic text directly on the A4 page
+    coverTopicEl.textContent = 'ĐỀ TÀI SỬA TRỰC TIẾP TRÊN TRANG BÌA';
+    fireEvent.input(coverTopicEl);
+
+    // Style the cover topic directly via the Word toolbar (Font Cambria, Size 22, Italic, Blue BDU)
+    fireEvent.change(screen.getByLabelText('Chọn font chữ'), { target: { value: 'Cambria' } });
+    fireEvent.change(screen.getByLabelText('Chọn cỡ chữ (pt)'), { target: { value: '22' } });
+    fireEvent.click(screen.getByRole('button', { name: /In nghiêng \(Ctrl\+I\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Màu chữ/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Xanh BDU/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận & Chuẩn hóa DOCX/i }));
+    await waitFor(() => expect(mocks.formatDocx).toHaveBeenCalledTimes(1));
+
+    const [, formData] = mocks.formatDocx.mock.calls[0];
+    expect(formData.get('topic')).toBe('ĐỀ TÀI SỬA TRỰC TIẾP TRÊN TRANG BÌA');
+    expect(JSON.parse(formData.get('typographyOverrides'))).toEqual({
+      cover: {
+        slots: {
+          topic: {
+            fontFamily: 'Cambria',
+            fontSizePt: 22,
+            italic: true,
+            color: '1D4ED8'
+          }
+        }
+      }
+    });
   });
 });

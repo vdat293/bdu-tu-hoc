@@ -98,7 +98,9 @@ export const SAFE_NODE_TESTS = [
   'test-docx-caption-placeholders.js',
   'test-wordfmt-coursework-cover.js',
   'test-wordfmt-advanced-options.js',
-  'test-wordfmt-2026-fixes.js'
+  'test-wordfmt-2026-fixes.js',
+  'test-wordfmt-cover-scan.js',
+  'test-wordfmt-rich-typography.js'
 ];
 
 export const SAFE_ALIAS_TESTS = [

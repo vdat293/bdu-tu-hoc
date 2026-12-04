@@ -900,38 +900,114 @@ export function processStylesXml(stylesXml, profile = {}) {
   let headingStyles = 0;
   let bodyStyles = 0;
   let supportingStyles = 0;
-  const font = { name: 'rFonts', xml: '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/>' };
-  const black = { name: 'color', xml: '<w:color w:val="000000"/>' };
+  const fontProp = (name = 'Times New Roman') => {
+    const safe = encodeXmlText(String(name || 'Times New Roman').trim() || 'Times New Roman');
+    return {
+      name: 'rFonts',
+      xml: `<w:rFonts w:ascii="${safe}" w:hAnsi="${safe}" w:eastAsia="${safe}" w:cs="${safe}"/>`
+    };
+  };
+  const colorProp = (hex = '000000') => {
+    const clean = String(hex || '000000').replace(/^#/, '').toUpperCase();
+    const safe = /^[0-9A-F]{6}$/.test(clean) ? clean : '000000';
+    return { name: 'color', xml: `<w:color w:val="${safe}"/>` };
+  };
+  const mapAlign = (align, fallback = 'both') => {
+    if (align === 'justify' || align === 'both') return 'both';
+    if (['left', 'center', 'right'].includes(align)) return align;
+    return fallback;
+  };
+  const halfPts = (pt, fallbackPt) => {
+    const n = Number(pt);
+    return Math.round((Number.isFinite(n) && n > 0 ? n : fallbackPt) * 2);
+  };
+  const dxaPts = (pt, fallbackDxa) => {
+    const n = Number(pt);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n * 20) : fallbackDxa;
+  };
+
+  const bodyCfg = profile.body || {};
+  const bodyFontName = bodyCfg.font || 'Times New Roman';
+  const font = fontProp(bodyFontName);
+  const black = colorProp('000000');
+  const bodySz = halfPts(bodyCfg.size_pt, 13);
+  const bodyLine = Math.round(((Number(bodyCfg.line_spacing) > 0 ? Number(bodyCfg.line_spacing) : 1.2)) * 240);
+  const bodyBefore = dxaPts(bodyCfg.space_before_pt, 120);
+  const bodyAfter = dxaPts(bodyCfg.space_after_pt, 0);
+  const bodyJc = mapAlign(bodyCfg.alignment, 'both');
+  const bodyBoldVal = bodyCfg.bold ? 1 : 0;
+
+  const headingRule = (cfg, defaults) => {
+    const hFont = fontProp(cfg?.font || bodyFontName);
+    const hColor = colorProp(cfg?.color_hex || '000000');
+    const hSz = halfPts(cfg?.size_pt, defaults.sizePt);
+    const hBold = cfg?.bold !== undefined ? Boolean(cfg.bold) : defaults.bold;
+    const hItalic = cfg?.italic !== undefined ? Boolean(cfg.italic) : defaults.italic;
+    const hUnderline = Boolean(cfg?.underline);
+    const hBefore = dxaPts(cfg?.space_before_pt, defaults.beforeDxa);
+    const hAfter = dxaPts(cfg?.space_after_pt, defaults.afterDxa);
+    const hJc = mapAlign(cfg?.alignment, defaults.jc);
+    const run = [
+      hFont,
+      hColor,
+      { name: 'b', xml: hBold ? '<w:b/>' : '<w:b w:val="0"/>' },
+      { name: 'bCs', xml: hBold ? '<w:bCs/>' : '<w:bCs w:val="0"/>' },
+      { name: 'i', xml: hItalic ? '<w:i/>' : '<w:i w:val="0"/>' },
+      { name: 'iCs', xml: hItalic ? '<w:iCs/>' : '<w:iCs w:val="0"/>' },
+      { name: 'sz', xml: `<w:sz w:val="${hSz}"/>` },
+      { name: 'szCs', xml: `<w:szCs w:val="${hSz}"/>` },
+      ...(hUnderline ? [{ name: 'u', xml: '<w:u w:val="single"/>' }] : [])
+    ];
+    const paragraph = [
+      ...(defaults.pageBreakBefore ? [{ name: 'pageBreakBefore', xml: '<w:pageBreakBefore/>' }] : []),
+      { name: 'spacing', xml: `<w:spacing w:before="${hBefore}" w:after="${hAfter}"/>` },
+      { name: 'jc', xml: `<w:jc w:val="${hJc}"/>` }
+    ];
+    return { run, paragraph };
+  };
+
+  const capCfg = profile.captions || {};
+  const capFont = fontProp(capCfg.font || bodyFontName);
+  const capColor = colorProp(capCfg.color_hex || '000000');
+  const capSz = halfPts(capCfg.size_pt, 13);
+  const capBold = capCfg.bold !== undefined ? Boolean(capCfg.bold) : true;
+  const capItalic = capCfg.italic !== undefined ? Boolean(capCfg.italic) : true;
+  const capJc = mapAlign(capCfg.alignment, 'center');
 
   const styleRules = {
-    Normal: { run: [font, black, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }], paragraph: [] },
+    Normal: { run: [font, black, { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` }, { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` }], paragraph: [] },
     WFBody: {
-      run: [font, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }, { name: 'b', xml: '<w:b w:val="0"/>' }, { name: 'bCs', xml: '<w:bCs w:val="0"/>' }],
+      run: [
+        font,
+        ...(bodyCfg.color_hex ? [colorProp(bodyCfg.color_hex)] : []),
+        { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` },
+        { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` },
+        { name: 'b', xml: `<w:b w:val="${bodyBoldVal}"/>` },
+        { name: 'bCs', xml: `<w:bCs w:val="${bodyBoldVal}"/>` },
+        ...(bodyCfg.italic ? [{ name: 'i', xml: '<w:i/>' }, { name: 'iCs', xml: '<w:iCs/>' }] : []),
+        ...(bodyCfg.underline ? [{ name: 'u', xml: '<w:u w:val="single"/>' }] : [])
+      ],
       paragraph: [
-        { name: 'spacing', xml: '<w:spacing w:before="120" w:after="0" w:line="288" w:lineRule="auto"/>' },
-        { name: 'jc', xml: '<w:jc w:val="both"/>' },
+        { name: 'spacing', xml: `<w:spacing w:before="${bodyBefore}" w:after="${bodyAfter}" w:line="${bodyLine}" w:lineRule="auto"/>` },
+        { name: 'jc', xml: `<w:jc w:val="${bodyJc}"/>` },
         { name: 'ind', xml: '<w:ind w:firstLine="0"/>' }
       ]
     },
-    WFHeading1: {
-      run: [font, black, { name: 'b', xml: '<w:b/>' }, { name: 'bCs', xml: '<w:bCs/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'iCs', xml: '<w:iCs w:val="0"/>' }, { name: 'sz', xml: '<w:sz w:val="36"/>' }, { name: 'szCs', xml: '<w:szCs w:val="36"/>' }],
-      paragraph: [{ name: 'pageBreakBefore', xml: '<w:pageBreakBefore/>' }, { name: 'spacing', xml: '<w:spacing w:before="240" w:after="480"/>' }, { name: 'jc', xml: '<w:jc w:val="center"/>' }]
-    },
-    WFHeading2: {
-      run: [font, black, { name: 'b', xml: '<w:b/>' }, { name: 'bCs', xml: '<w:bCs/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'iCs', xml: '<w:iCs w:val="0"/>' }, { name: 'sz', xml: '<w:sz w:val="32"/>' }, { name: 'szCs', xml: '<w:szCs w:val="32"/>' }],
-      paragraph: [{ name: 'spacing', xml: '<w:spacing w:before="120" w:after="120"/>' }, { name: 'jc', xml: '<w:jc w:val="left"/>' }]
-    },
-    WFHeading3: {
-      run: [font, black, { name: 'b', xml: '<w:b/>' }, { name: 'bCs', xml: '<w:bCs/>' }, { name: 'i', xml: '<w:i/>' }, { name: 'iCs', xml: '<w:iCs/>' }, { name: 'sz', xml: '<w:sz w:val="28"/>' }, { name: 'szCs', xml: '<w:szCs w:val="28"/>' }],
-      paragraph: [{ name: 'spacing', xml: '<w:spacing w:before="160" w:after="80"/>' }, { name: 'jc', xml: '<w:jc w:val="left"/>' }]
-    },
-    WFHeading4: {
-      run: [font, black, { name: 'b', xml: '<w:b w:val="0"/>' }, { name: 'bCs', xml: '<w:bCs w:val="0"/>' }, { name: 'i', xml: '<w:i/>' }, { name: 'iCs', xml: '<w:iCs/>' }, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }],
-      paragraph: [{ name: 'spacing', xml: '<w:spacing w:before="80" w:after="40"/>' }, { name: 'jc', xml: '<w:jc w:val="left"/>' }]
-    },
+    WFHeading1: headingRule(profile.headings?.chapter, { sizePt: 18, bold: true, italic: false, beforeDxa: 240, afterDxa: 480, jc: 'center', pageBreakBefore: true }),
+    WFHeading2: headingRule(profile.headings?.level2, { sizePt: 16, bold: true, italic: false, beforeDxa: 120, afterDxa: 120, jc: 'left', pageBreakBefore: false }),
+    WFHeading3: headingRule(profile.headings?.level3, { sizePt: 14, bold: true, italic: true, beforeDxa: 160, afterDxa: 80, jc: 'left', pageBreakBefore: false }),
+    WFHeading4: headingRule(profile.headings?.level4, { sizePt: 13, bold: false, italic: true, beforeDxa: 80, afterDxa: 40, jc: 'left', pageBreakBefore: false }),
     WFCaption: {
-      run: [font, black, { name: 'b', xml: '<w:b/>' }, { name: 'bCs', xml: '<w:bCs/>' }, { name: 'i', xml: '<w:i/>' }, { name: 'iCs', xml: '<w:iCs/>' }, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }],
-      paragraph: [{ name: 'spacing', xml: '<w:spacing w:before="0" w:after="120" w:line="288" w:lineRule="auto"/>' }, { name: 'jc', xml: '<w:jc w:val="center"/>' }]
+      run: [
+        capFont, capColor,
+        { name: 'b', xml: capBold ? '<w:b/>' : '<w:b w:val="0"/>' },
+        { name: 'bCs', xml: capBold ? '<w:bCs/>' : '<w:bCs w:val="0"/>' },
+        { name: 'i', xml: capItalic ? '<w:i/>' : '<w:i w:val="0"/>' },
+        { name: 'iCs', xml: capItalic ? '<w:iCs/>' : '<w:iCs w:val="0"/>' },
+        { name: 'sz', xml: `<w:sz w:val="${capSz}"/>` },
+        { name: 'szCs', xml: `<w:szCs w:val="${capSz}"/>` }
+      ],
+      paragraph: [{ name: 'spacing', xml: '<w:spacing w:before="0" w:after="120" w:line="288" w:lineRule="auto"/>' }, { name: 'jc', xml: `<w:jc w:val="${capJc}"/>` }]
     },
     WFCoverInstitution: { run: [font, { name: 'sz', xml: '<w:sz w:val="30"/>' }, { name: 'szCs', xml: '<w:szCs w:val="30"/>' }], paragraph: [{ name: 'jc', xml: '<w:jc w:val="center"/>' }] },
     WFCoverSeparator: { run: [font, { name: 'sz', xml: '<w:sz w:val="30"/>' }, { name: 'szCs', xml: '<w:szCs w:val="30"/>' }], paragraph: [{ name: 'jc', xml: '<w:jc w:val="center"/>' }] },
@@ -949,15 +1025,15 @@ export function processStylesXml(stylesXml, profile = {}) {
         { name: 'bCs', xml: '<w:bCs w:val="0"/>' },
         { name: 'i', xml: '<w:i w:val="0"/>' },
         { name: 'iCs', xml: '<w:iCs w:val="0"/>' },
-        { name: 'sz', xml: '<w:sz w:val="26"/>' },
-        { name: 'szCs', xml: '<w:szCs w:val="26"/>' }
+        { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` },
+        { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` }
       ],
       paragraph: []
     },
-    TOC1: { run: [font, black, { name: 'b', xml: '<w:b w:val="1"/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }], paragraph: [] },
-    TOC2: { run: [font, black, { name: 'b', xml: '<w:b w:val="1"/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }], paragraph: [] },
-    TOC3: { run: [font, black, { name: 'b', xml: '<w:b w:val="0"/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }], paragraph: [] },
-    TOC4: { run: [font, black, { name: 'b', xml: '<w:b w:val="0"/>' }, { name: 'i', xml: '<w:i w:val="1"/>' }, { name: 'sz', xml: '<w:sz w:val="26"/>' }, { name: 'szCs', xml: '<w:szCs w:val="26"/>' }], paragraph: [] }
+    TOC1: { run: [font, black, { name: 'b', xml: '<w:b w:val="1"/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` }, { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` }], paragraph: [] },
+    TOC2: { run: [font, black, { name: 'b', xml: '<w:b w:val="1"/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` }, { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` }], paragraph: [] },
+    TOC3: { run: [font, black, { name: 'b', xml: '<w:b w:val="0"/>' }, { name: 'i', xml: '<w:i w:val="0"/>' }, { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` }, { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` }], paragraph: [] },
+    TOC4: { run: [font, black, { name: 'b', xml: '<w:b w:val="0"/>' }, { name: 'i', xml: '<w:i w:val="1"/>' }, { name: 'sz', xml: `<w:sz w:val="${bodySz}"/>` }, { name: 'szCs', xml: `<w:szCs w:val="${bodySz}"/>` }], paragraph: [] }
   };
 
   for (const [styleId, rule] of Object.entries(styleRules)) {
