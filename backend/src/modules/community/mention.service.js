@@ -40,7 +40,7 @@ export async function resolveActiveUsers(tokens, db = null) {
   const upper = [...new Set((tokens || []).map(normalizeMssv).filter(Boolean))].slice(0, MAX_MENTION_TOKENS);
   if (!upper.length) return [];
   const result = await runner.query(
-    'SELECT mssv, full_name FROM students WHERE is_active = TRUE AND UPPER(mssv) = ANY($1)',
+    'SELECT mssv, full_name FROM students WHERE is_active = TRUE AND mssv = ANY($1::varchar[])',
     [upper]
   );
   return result.rows;
@@ -79,39 +79,35 @@ async function syncMentions(db, { postId, commentId = null, content, actorMssv, 
     await runner.query('DELETE FROM confession_mentions WHERE post_id = $1 AND comment_id = $2', [cleanPostId, cleanCommentId]);
   }
 
-  // Bỏ self-tag.
-  const targets = mentions.filter((user) => normalizeMssv(user.mssv) !== actor);
-  if (!targets.length) return [];
+  // Bỏ self-tag và dedupe target MSSV.
+  const targetMssvs = [...new Set(
+    mentions.map((user) => normalizeMssv(user.mssv)).filter((mssv) => mssv && mssv !== actor)
+  )];
+  if (!targetMssvs.length) return [];
 
-  for (const user of targets) {
-    await runner.query(
-      `INSERT INTO confession_mentions (post_id, comment_id, mentioned_mssv, mentioned_by)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT DO NOTHING`,
-      [cleanPostId, cleanCommentId, normalizeMssv(user.mssv), actor]
-    );
-  }
+  await runner.query(
+    `INSERT INTO confession_mentions (post_id, comment_id, mentioned_mssv, mentioned_by)
+     SELECT $1, $2, m, $4
+     FROM unnest($3::varchar[]) AS m
+     ON CONFLICT DO NOTHING`,
+    [cleanPostId, cleanCommentId, targetMssvs, actor]
+  );
 
   const actorName = isAnonymous ? null : await resolveActorName(runner, actor);
-  const created = [];
-  for (const user of targets) {
-    const result = await runner.query(
-      `INSERT INTO notifications (recipient_mssv, actor_mssv, type, post_id, comment_id)
-       VALUES ($1, $2, 'mention', $3, $4)
-       ON CONFLICT DO NOTHING
-       RETURNING id, recipient_mssv, actor_mssv, type, post_id, comment_id, is_read, created_at`,
-      [normalizeMssv(user.mssv), actor, cleanPostId, cleanCommentId]
-    );
-    if (result.rowCount) {
-      created.push({
-        ...result.rows[0],
-        actor_mssv: isAnonymous ? null : result.rows[0].actor_mssv,
-        actor_name: actorName,
-        actor_is_anonymous: Boolean(isAnonymous)
-      });
-    }
-  }
-  return created;
+  const result = await runner.query(
+    `INSERT INTO notifications (recipient_mssv, actor_mssv, type, post_id, comment_id)
+     SELECT r, $2, 'mention', $3, $4
+     FROM unnest($1::varchar[]) AS r
+     ON CONFLICT DO NOTHING
+     RETURNING id, recipient_mssv, actor_mssv, type, post_id, comment_id, is_read, created_at`,
+    [targetMssvs, actor, cleanPostId, cleanCommentId]
+  );
+  return result.rows.map((row) => ({
+    ...row,
+    actor_mssv: isAnonymous ? null : row.actor_mssv,
+    actor_name: actorName,
+    actor_is_anonymous: Boolean(isAnonymous)
+  }));
 }
 
 /**

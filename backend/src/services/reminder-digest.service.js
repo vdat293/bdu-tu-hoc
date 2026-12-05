@@ -36,6 +36,41 @@ async function enqueue({ mssv, channel, type, occurrence_key, remind_offset = 0,
   return true;
 }
 
+async function enqueueBatch(entries) {
+  if (!isDatabaseConfigured() || !Array.isArray(entries) || entries.length === 0) return 0;
+  await query(`
+    INSERT INTO notification_outbox (mssv, channel, type, occurrence_key, remind_offset, scheduled_for, payload, status)
+    SELECT
+      t.mssv,
+      t.channel,
+      t.type,
+      t.occurrence_key,
+      t.remind_offset,
+      COALESCE(t.scheduled_for, NOW()),
+      t.payload,
+      'pending'
+    FROM unnest(
+      $1::varchar[],
+      $2::text[],
+      $3::text[],
+      $4::text[],
+      $5::int[],
+      $6::timestamptz[],
+      $7::jsonb[]
+    ) AS t(mssv, channel, type, occurrence_key, remind_offset, scheduled_for, payload)
+    ON CONFLICT (mssv, channel, occurrence_key, remind_offset) DO NOTHING;
+  `, [
+    entries.map((e) => normalizeMssv(e.mssv)),
+    entries.map((e) => e.channel),
+    entries.map((e) => e.type),
+    entries.map((e) => String(e.occurrence_key).slice(0, 500)),
+    entries.map((e) => e.remind_offset ?? 0),
+    entries.map((e) => e.scheduled_for ?? null),
+    entries.map((e) => JSON.stringify(e.payload || {}).slice(0, 8000))
+  ]);
+  return entries.length;
+}
+
 async function consentedTargets() {
   if (!isDatabaseConfigured()) return [];
   const res = await query(`
@@ -47,20 +82,28 @@ async function consentedTargets() {
   return res.rows;
 }
 
-async function classesOn(mssv, dateISO, { fromTime = null } = {}) {
-  const params = [normalizeMssv(mssv), dateISO];
+async function classesOnBatch(mssvs, dateISO, { fromTime = null } = {}) {
+  const unique = [...new Set(mssvs.map(normalizeMssv).filter(Boolean))];
+  const byMssv = new Map();
+  if (!unique.length || !isDatabaseConfigured()) return byMssv;
+  const params = [dateISO, unique];
   let extra = '';
   if (fromTime) {
     extra = 'AND end_time >= $3';
     params.push(fromTime);
   }
   const res = await query(`
-    SELECT course_code, course_name, date, start_time, end_time, room, lecturer, occurrence_key
+    SELECT mssv, course_code, course_name, date, start_time, end_time, room, lecturer, occurrence_key
     FROM schedule_snapshots
-    WHERE mssv = $1 AND date = $2 ${extra}
-    ORDER BY start_time ASC;
+    WHERE date = $1 AND mssv = ANY($2::varchar[]) ${extra}
+    ORDER BY mssv ASC, start_time ASC;
   `, params);
-  return res.rows;
+  for (const row of res.rows) {
+    const key = normalizeMssv(row.mssv);
+    if (!byMssv.has(key)) byMssv.set(key, []);
+    byMssv.get(key).push(row);
+  }
+  return byMssv;
 }
 
 function hcmTodayISO(offsetDays = 0) {
@@ -79,23 +122,22 @@ export const ReminderDigestService = {
   async runMorning() {
     const today = hcmTodayISO(0);
     const targets = await consentedTargets();
-    let enqueued = 0;
+    const classesByMssv = await classesOnBatch(targets.map((t) => t.mssv), today);
+    const batch = [];
     for (const t of targets) {
-      const rows = await classesOn(t.mssv, today);
+      const rows = classesByMssv.get(normalizeMssv(t.mssv)) || [];
       if (!rows.length) continue;
-      const text = rows.length
-        ? `📅 Lịch học hôm nay (${fmtDateVN(today)}) — ${rows.length} buổi:\n${rows.map(fmtRow).join('\n')}\nChúc bạn học tốt!`
-        : `📅 Hôm nay (${fmtDateVN(today)}) bạn không có lịch học.`;
+      const text = `📅 Lịch học hôm nay (${fmtDateVN(today)}) — ${rows.length} buổi:\n${rows.map(fmtRow).join('\n')}\nChúc bạn học tốt!`;
       const payload = { text, date: today, count: rows.length, rows };
       for (const channel of ['discord', 'email']) {
         if ((channel === 'discord' && !t.notify_discord) || (channel === 'email' && (!t.notify_email || !t.email))) continue;
-        await enqueue({
+        batch.push({
           mssv: t.mssv, channel, type: 'daily_morning',
           occurrence_key: `morning:${today}`, remind_offset: 0, payload
         });
-        enqueued += 1;
       }
     }
+    const enqueued = await enqueueBatch(batch);
     return { date: today, enqueued };
   },
 
@@ -103,21 +145,22 @@ export const ReminderDigestService = {
   async runNoon() {
     const today = hcmTodayISO(0);
     const targets = await consentedTargets();
-    let enqueued = 0;
+    const classesByMssv = await classesOnBatch(targets.map((t) => t.mssv), today, { fromTime: '12:00' });
+    const batch = [];
     for (const t of targets) {
-      const rows = await classesOn(t.mssv, today, { fromTime: '12:00' });
+      const rows = classesByMssv.get(normalizeMssv(t.mssv)) || [];
       if (!rows.length) continue;
       const text = `🌤️ Chiều nay bạn còn ${rows.length} buổi:\n${rows.map(fmtRow).join('\n')}\nNhớ ăn trưa + nghỉ chút nhé!`;
       const payload = { text, date: today, count: rows.length, rows };
       for (const channel of ['discord', 'email']) {
         if ((channel === 'discord' && !t.notify_discord) || (channel === 'email' && (!t.notify_email || !t.email))) continue;
-        await enqueue({
+        batch.push({
           mssv: t.mssv, channel, type: 'daily_noon',
           occurrence_key: `noon:${today}`, remind_offset: 0, payload
         });
-        enqueued += 1;
       }
     }
+    const enqueued = await enqueueBatch(batch);
     return { date: today, enqueued };
   },
 
@@ -125,9 +168,10 @@ export const ReminderDigestService = {
   async runNight() {
     const tomorrow = hcmTodayISO(1);
     const targets = await consentedTargets();
-    let enqueued = 0;
+    const classesByMssv = await classesOnBatch(targets.map((t) => t.mssv), tomorrow);
+    const batch = [];
     for (const t of targets) {
-      const rows = await classesOn(t.mssv, tomorrow);
+      const rows = classesByMssv.get(normalizeMssv(t.mssv)) || [];
       if (!rows.length) continue;
       const first = rows[0];
       const text = `🌙 Bạn ơi nhớ ngủ sớm nhé, mai (${fmtDateVN(tomorrow)}) có lịch học môn ${first.course_name || first.course_code} lúc ${first.start_time} phòng ${first.room || 'chưa rõ'} đấy nhé!` +
@@ -135,13 +179,13 @@ export const ReminderDigestService = {
       const payload = { text, date: tomorrow, count: rows.length, rows, first };
       for (const channel of ['discord', 'email']) {
         if ((channel === 'discord' && !t.notify_discord) || (channel === 'email' && (!t.notify_email || !t.email))) continue;
-        await enqueue({
+        batch.push({
           mssv: t.mssv, channel, type: 'sleep_reminder',
           occurrence_key: `night:${tomorrow}`, remind_offset: 0, payload
         });
-        enqueued += 1;
       }
     }
+    const enqueued = await enqueueBatch(batch);
     return { date: tomorrow, enqueued };
   },
 

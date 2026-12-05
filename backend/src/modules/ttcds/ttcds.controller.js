@@ -103,16 +103,28 @@ export const TtcdsController = {
   async deleteGroup(req, res) {
     try {
       const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
-      await TtcdsService.requireAccess(mssv);
+      const isOwner = await PermissionService.isSystemOwner(mssv);
+      if (!isOwner) {
+        await TtcdsService.requireAccess(mssv);
+      }
       const group = await loadGroupOr404(req.params.id);
       if (!group) {
         return res.status(404).json({ result: false, message: 'Không tìm thấy nhóm.' });
       }
-      await assertGroupOwnership(group, mssv, 'Bạn không có quyền xóa nhóm này.');
+      if (!isOwner && normalizeTtcdsMssv(group.owner_mssv) !== normalizeTtcdsMssv(mssv)) {
+        const err = new Error('Bạn không có quyền xóa nhóm này.');
+        err.status = 403;
+        throw err;
+      }
       // Xóa là thao tác phá hủy: chủ group đã bị hạ xuống `view` không được
       // xóa; system owner giữ quyền quản trị đầy đủ nên được miễn cổng create.
-      if (!(await PermissionService.isSystemOwner(mssv))) {
-        await TtcdsService.requireCreate(mssv);
+      if (!isOwner) {
+        const level = await TtcdsService.getLevel(mssv);
+        if (level !== 'create') {
+          const err = new Error('Bạn không có quyền tạo nhóm. Vui lòng liên hệ admin.');
+          err.status = 403;
+          throw err;
+        }
       }
       // Không có service helper: xóa trực tiếp, members cascade theo migration 057.
       await query('DELETE FROM ttcds_groups WHERE id = $1', [group.id]);
@@ -240,7 +252,6 @@ export const TtcdsController = {
   async listPermissions(req, res) {
     try {
       const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
-      await TtcdsService.requireAccess(mssv);
       await assertSystemOwner(mssv);
       const result = await query(
         'SELECT mssv, level, granted_by, note, granted_at, updated_at FROM ttcds_permissions ORDER BY mssv ASC'
@@ -254,7 +265,6 @@ export const TtcdsController = {
   async setPermission(req, res) {
     try {
       const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
-      await TtcdsService.requireAccess(mssv);
       await assertSystemOwner(mssv);
       const target = normalizeTtcdsMssv(req.body?.mssv);
       if (!target) {
@@ -284,7 +294,6 @@ export const TtcdsController = {
   async listAuditLogs(req, res) {
     try {
       const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
-      await TtcdsService.requireAccess(mssv);
       await assertSystemOwner(mssv);
       const limit = Math.min(Math.max(Number.parseInt(req.query?.limit, 10) || 50, 1), 200);
       const result = await query(

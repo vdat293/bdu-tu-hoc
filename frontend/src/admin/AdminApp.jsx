@@ -294,81 +294,85 @@ export default function AdminApp() {
         </header>
 
         <main className="admin-content" id="admin-content">
-          {activeTab === 'overview' ? (
-            <OverviewPage
-              timeRange={timeRange}
-              refreshMs={refreshMs}
-              theme={theme}
-              onOpenJourney={setJourneyMssv}
-              onNavigateTab={handleSelectTab}
-              onSelectFeature={handleSelectFeatureFromOverview}
-              onOpenToolDetail={handleOpenToolDetail}
-            />
-          ) : null}
+          {!authModal.open || authModal.dismissible ? (
+            <>
+              {activeTab === 'overview' ? (
+                <OverviewPage
+                  timeRange={timeRange}
+                  refreshMs={refreshMs}
+                  theme={theme}
+                  onOpenJourney={setJourneyMssv}
+                  onNavigateTab={handleSelectTab}
+                  onSelectFeature={handleSelectFeatureFromOverview}
+                  onOpenToolDetail={handleOpenToolDetail}
+                />
+              ) : null}
 
-          {activeTab === 'live' ? (
-            <LiveInteractionsPage
-              timeRange={timeRange}
-              refreshMs={refreshMs}
-              initialFeatureId={liveFeatureFilter}
-              onClearInitialFeature={() => setLiveFeatureFilter('all')}
-              onOpenJourney={setJourneyMssv}
-            />
-          ) : null}
+              {activeTab === 'live' ? (
+                <LiveInteractionsPage
+                  timeRange={timeRange}
+                  refreshMs={refreshMs}
+                  initialFeatureId={liveFeatureFilter}
+                  onClearInitialFeature={() => setLiveFeatureFilter('all')}
+                  onOpenJourney={setJourneyMssv}
+                />
+              ) : null}
 
-          {activeTab === 'tools' ? (
-            <AutomationToolsPage
-              timeRange={timeRange}
-              refreshMs={refreshMs}
-              initialToolId={toolsFilterId}
-              onClearInitialTool={() => setToolsFilterId('all')}
-              onOpenJourney={setJourneyMssv}
-            />
-          ) : null}
+              {activeTab === 'tools' ? (
+                <AutomationToolsPage
+                  timeRange={timeRange}
+                  refreshMs={refreshMs}
+                  initialToolId={toolsFilterId}
+                  onClearInitialTool={() => setToolsFilterId('all')}
+                  onOpenJourney={setJourneyMssv}
+                />
+              ) : null}
 
-          {activeTab === 'flows' ? (
-            <FlowsInsightsPage
-              timeRange={timeRange}
-              refreshMs={refreshMs}
-              theme={theme}
-            />
-          ) : null}
+              {activeTab === 'flows' ? (
+                <FlowsInsightsPage
+                  timeRange={timeRange}
+                  refreshMs={refreshMs}
+                  theme={theme}
+                />
+              ) : null}
 
-          {activeTab === 'students' ? (
-            <StudentsPage
-              refreshMs={refreshMs}
-              onOpenJourney={setJourneyMssv}
-              onFilterLogs={handleFilterLogsByStudent}
-            />
-          ) : null}
+              {activeTab === 'students' ? (
+                <StudentsPage
+                  refreshMs={refreshMs}
+                  onOpenJourney={setJourneyMssv}
+                  onFilterLogs={handleFilterLogsByStudent}
+                />
+              ) : null}
 
-          {activeTab === 'logs' ? (
-            <LogsQualityPage
-              timeRange={timeRange}
-              refreshMs={refreshMs}
-              initialMssvFilter={logsMssvFilter}
-              onClearMssvFilter={() => setLogsMssvFilter('')}
-              onOpenJourney={setJourneyMssv}
-              onInspectLog={setInspectedLog}
-            />
-          ) : null}
+              {activeTab === 'logs' ? (
+                <LogsQualityPage
+                  timeRange={timeRange}
+                  refreshMs={refreshMs}
+                  initialMssvFilter={logsMssvFilter}
+                  onClearMssvFilter={() => setLogsMssvFilter('')}
+                  onOpenJourney={setJourneyMssv}
+                  onInspectLog={setInspectedLog}
+                />
+              ) : null}
 
-          {activeTab === 'vps' ? (
-            <VpsMonitorPage
-              refreshMs={refreshMs}
-              theme={theme}
-              onOpenPurge={() => setPurgeOpen(true)}
-              showToast={showToast}
-            />
-          ) : null}
+              {activeTab === 'vps' ? (
+                <VpsMonitorPage
+                  refreshMs={refreshMs}
+                  theme={theme}
+                  onOpenPurge={() => setPurgeOpen(true)}
+                  showToast={showToast}
+                />
+              ) : null}
 
-          {activeTab === 'operations' ? (
-            <OperationsPage
-              refreshMs={refreshMs}
-              onOpenPurge={() => setPurgeOpen(true)}
-              onOpenVpsTab={() => handleSelectTab('vps')}
-              showToast={showToast}
-            />
+              {activeTab === 'operations' ? (
+                <OperationsPage
+                  refreshMs={refreshMs}
+                  onOpenPurge={() => setPurgeOpen(true)}
+                  onOpenVpsTab={() => handleSelectTab('vps')}
+                  showToast={showToast}
+                />
+              ) : null}
+            </>
           ) : null}
         </main>
       </div>

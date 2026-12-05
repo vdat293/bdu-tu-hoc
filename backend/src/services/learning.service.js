@@ -178,7 +178,7 @@ export async function findAccessibleCourse(mssv, courseCode, db = { query }) {
   return result.rows[0];
 }
 
-async function findAccessibleCoursePost(mssv, courseCode, postId, db = { query }) {
+async function findAccessibleCoursePost(mssv, courseCode, postId, db = { query }, { lock = false } = {}) {
   const cleanPostId = normalizeRecordId(postId);
   if (!cleanPostId) throw httpError('Bài viết không hợp lệ.');
   const course = await findAccessibleCourse(mssv, courseCode, db);
@@ -186,7 +186,7 @@ async function findAccessibleCoursePost(mssv, courseCode, postId, db = { query }
     SELECT id, course_id, author_mssv, kind, like_count, comment_count
     FROM course_posts
     WHERE id = $1 AND course_id = $2
-    LIMIT 1;
+    LIMIT 1${lock ? ' FOR UPDATE' : ''};
   `, [cleanPostId, course.id]);
   if (!result.rows.length) throw httpError('Không tìm thấy bài viết trong môn học này.', 404);
   return { course, post: result.rows[0], postId: cleanPostId };
@@ -273,28 +273,58 @@ export const LearningService = {
       `, [cleanMssv]);
 
       const courseIds = new Map();
-      for (const course of extracted.courses) {
-        const result = await client.query(`
+      if (extracted.courses.length > 0) {
+        const coursesResult = await client.query(`
           INSERT INTO courses (normalized_code, display_code, name)
-          VALUES ($1, $2, $3)
+          SELECT t.normalized_code, t.display_code, t.name
+          FROM unnest($1::varchar[], $2::varchar[], $3::text[])
+            AS t(normalized_code, display_code, name)
           ON CONFLICT (normalized_code) DO UPDATE SET
             display_code = EXCLUDED.display_code,
             name = EXCLUDED.name,
             updated_at = NOW()
-          RETURNING id;
-        `, [course.normalizedCode, course.displayCode, course.name]);
-        courseIds.set(course.normalizedCode, result.rows[0].id);
+          RETURNING id, normalized_code;
+        `, [
+          extracted.courses.map((c) => c.normalizedCode),
+          extracted.courses.map((c) => c.displayCode),
+          extracted.courses.map((c) => c.name)
+        ]);
+        for (const row of coursesResult.rows) {
+          courseIds.set(row.normalized_code, row.id);
+        }
       }
 
+      const uniqueEnrollments = new Map();
       for (const enrollment of extracted.enrollments) {
         const courseId = courseIds.get(enrollment.normalizedCode);
         if (!courseId) continue;
+        uniqueEnrollments.set(`${courseId}\u0000${enrollment.semesterCode}`, {
+          courseId,
+          semesterCode: enrollment.semesterCode,
+          semesterName: enrollment.semesterName || null,
+          hasFinalGrade: Boolean(enrollment.hasFinalGrade)
+        });
+      }
+      const enrollmentRows = [...uniqueEnrollments.values()];
+      if (enrollmentRows.length > 0) {
         await client.query(`
           INSERT INTO student_courses (
             mssv, course_id, semester_code, semester_name,
             has_final_grade, last_seen_at
           )
-          VALUES ($1, $2, $3, $4, $5, $6)
+          SELECT
+            $1,
+            t.course_id,
+            t.semester_code,
+            t.semester_name,
+            t.has_final_grade,
+            $2
+          FROM unnest(
+            $3::bigint[],
+            $4::varchar[],
+            $5::text[],
+            $6::boolean[]
+          ) AS t(course_id, semester_code, semester_name, has_final_grade)
           ON CONFLICT (mssv, course_id, semester_code) DO UPDATE SET
             semester_name = EXCLUDED.semester_name,
             has_final_grade = EXCLUDED.has_final_grade,
@@ -302,11 +332,11 @@ export const LearningService = {
             updated_at = NOW();
         `, [
           cleanMssv,
-          courseId,
-          enrollment.semesterCode,
-          enrollment.semesterName || null,
-          enrollment.hasFinalGrade,
-          syncTime
+          syncTime,
+          enrollmentRows.map((e) => e.courseId),
+          enrollmentRows.map((e) => e.semesterCode),
+          enrollmentRows.map((e) => e.semesterName),
+          enrollmentRows.map((e) => e.hasFinalGrade)
         ]);
       }
 
@@ -331,50 +361,70 @@ export const LearningService = {
     const cleanMssv = String(mssv || '').trim().toUpperCase();
     const [result, studentResult] = await Promise.all([
       query(`
+      WITH student_course_terms AS (
+        SELECT
+          sc.course_id,
+          BOOL_OR(NOT sc.has_final_grade) AS is_studying,
+          BOOL_OR(sc.has_final_grade) AS has_final_grade,
+          ARRAY_AGG(DISTINCT sc.semester_code ORDER BY sc.semester_code DESC) AS semester_codes,
+          ARRAY_AGG(DISTINCT COALESCE(sc.semester_name, sc.semester_code)) AS semester_names,
+          COALESCE(
+            JSONB_AGG(
+              JSONB_BUILD_OBJECT(
+                'code', sc.semester_code,
+                'name', COALESCE(sc.semester_name, sc.semester_code),
+                'has_final_grade', sc.has_final_grade
+              )
+              ORDER BY sc.semester_code DESC
+            ),
+            '[]'::jsonb
+          ) AS semesters,
+          MAX(s.course_synced_at) AS synced_at
+        FROM students s
+        JOIN student_courses sc
+          ON sc.mssv = s.mssv AND sc.last_seen_at = s.course_synced_at
+        WHERE s.mssv = $1
+        GROUP BY sc.course_id
+      ),
+      course_post_stats AS (
+        SELECT
+          cp.course_id,
+          COUNT(*) FILTER (WHERE cp.kind = 'request' AND cp.status = 'open')::int AS request_count,
+          COUNT(*) FILTER (WHERE cp.kind IN ('document', 'video', 'link'))::int AS resource_count,
+          COUNT(*)::int AS post_count
+        FROM course_posts cp
+        WHERE cp.course_id IN (SELECT course_id FROM student_course_terms)
+        GROUP BY cp.course_id
+      ),
+      course_quiz_stats AS (
+        -- Bộ đề trắc nghiệm là tài liệu ôn tập của môn, tính vào số "tài liệu"
+        -- trên thẻ môn học giống tài liệu chia sẻ.
+        SELECT
+          qs.course_id,
+          COUNT(*)::int AS quiz_set_count
+        FROM course_quiz_sets qs
+        WHERE qs.course_id IN (SELECT course_id FROM student_course_terms)
+        GROUP BY qs.course_id
+      )
       SELECT
         c.normalized_code AS code,
         c.display_code,
         c.name,
-        BOOL_OR(NOT sc.has_final_grade) AS is_studying,
-        BOOL_OR(sc.has_final_grade) AS has_final_grade,
-        ARRAY_AGG(DISTINCT sc.semester_code ORDER BY sc.semester_code DESC) AS semester_codes,
-        ARRAY_AGG(DISTINCT COALESCE(sc.semester_name, sc.semester_code)) AS semester_names,
-        COUNT(DISTINCT cp.id) FILTER (WHERE cp.kind = 'request' AND cp.status = 'open')::int AS request_count,
-        COUNT(DISTINCT cp.id) FILTER (WHERE cp.kind IN ('document', 'video', 'link'))::int AS resource_count,
-        COUNT(DISTINCT cp.id)::int AS post_count,
-        -- Bộ đề trắc nghiệm là tài liệu ôn tập của môn, tính vào số "tài liệu"
-        -- trên thẻ môn học giống tài liệu chia sẻ.
-        (
-          SELECT COUNT(*)::int
-          FROM course_quiz_sets qs
-          WHERE qs.course_id = c.id
-        ) AS quiz_set_count,
-        (
-          SELECT COALESCE(
-            JSONB_AGG(
-              JSONB_BUILD_OBJECT(
-                'code', sc_semester.semester_code,
-                'name', COALESCE(sc_semester.semester_name, sc_semester.semester_code),
-                'has_final_grade', sc_semester.has_final_grade
-              )
-              ORDER BY sc_semester.semester_code DESC
-            ),
-            '[]'::jsonb
-          )
-          FROM student_courses sc_semester
-          WHERE sc_semester.mssv = s.mssv
-            AND sc_semester.course_id = c.id
-            AND sc_semester.last_seen_at = s.course_synced_at
-        ) AS semesters,
-        MAX(s.course_synced_at) AS synced_at
-      FROM students s
-      JOIN student_courses sc
-        ON sc.mssv = s.mssv AND sc.last_seen_at = s.course_synced_at
-      JOIN courses c ON c.id = sc.course_id
-      LEFT JOIN course_posts cp ON cp.course_id = c.id
-      WHERE s.mssv = $1
-      GROUP BY c.id, s.mssv, s.course_synced_at
-      ORDER BY BOOL_OR(NOT sc.has_final_grade) DESC, c.name ASC;
+        sct.is_studying,
+        sct.has_final_grade,
+        sct.semester_codes,
+        sct.semester_names,
+        COALESCE(cps.request_count, 0) AS request_count,
+        COALESCE(cps.resource_count, 0) AS resource_count,
+        COALESCE(cps.post_count, 0) AS post_count,
+        COALESCE(cqs.quiz_set_count, 0) AS quiz_set_count,
+        sct.semesters,
+        sct.synced_at
+      FROM student_course_terms sct
+      JOIN courses c ON c.id = sct.course_id
+      LEFT JOIN course_post_stats cps ON cps.course_id = c.id
+      LEFT JOIN course_quiz_stats cqs ON cqs.course_id = c.id
+      ORDER BY sct.is_studying DESC, c.name ASC;
       `, [cleanMssv]),
       query('SELECT course_synced_at FROM students WHERE mssv = $1', [cleanMssv])
     ]);
@@ -463,18 +513,19 @@ export const LearningService = {
     }
 
     const result = await query(`
-      INSERT INTO course_posts (
-        course_id, author_mssv, kind, title, content, attachments, is_anonymous
+      WITH inserted AS (
+        INSERT INTO course_posts (
+          course_id, author_mssv, kind, title, content, attachments, is_anonymous
+        )
+        VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
+        RETURNING *
       )
-      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)
-      RETURNING *;
+      SELECT inserted.*, s.full_name AS author_name
+      FROM inserted
+      LEFT JOIN students s ON s.mssv = inserted.author_mssv;
     `, [course.id, cleanMssv, kind, title, content, JSON.stringify(attachments), isAnonymous]);
 
-    const student = await query('SELECT full_name FROM students WHERE mssv = $1', [cleanMssv]);
-    const post = mapPost({
-      ...result.rows[0],
-      author_name: student.rows[0]?.full_name
-    }, cleanMssv);
+    const post = mapPost(result.rows[0], cleanMssv);
     return (await enrichCourseIdentities([post]))[0];
   },
 
@@ -482,12 +533,8 @@ export const LearningService = {
     requireDatabase();
     const cleanMssv = String(mssv || '').trim().toUpperCase();
     return transaction(async (client) => {
-      const accessible = await findAccessibleCoursePost(cleanMssv, courseCode, postId, client);
-      const locked = await client.query(
-        'SELECT author_mssv FROM course_posts WHERE id = $1 AND course_id = $2 FOR UPDATE',
-        [accessible.postId, accessible.course.id]
-      );
-      if (locked.rows[0]?.author_mssv !== cleanMssv) {
+      const accessible = await findAccessibleCoursePost(cleanMssv, courseCode, postId, client, { lock: true });
+      if (accessible.post.author_mssv !== cleanMssv) {
         throw httpError('Bạn chỉ có thể xóa bài viết của chính mình.', 403);
       }
       await client.query('DELETE FROM course_posts WHERE id = $1', [accessible.postId]);
@@ -499,35 +546,30 @@ export const LearningService = {
     requireDatabase();
     const cleanMssv = String(mssv || '').trim().toUpperCase();
     return transaction(async (client) => {
-      const accessible = await findAccessibleCoursePost(cleanMssv, courseCode, postId, client);
-      await client.query('SELECT id FROM course_posts WHERE id = $1 FOR UPDATE', [accessible.postId]);
-      const existing = await client.query(
-        'SELECT 1 FROM course_post_likes WHERE post_id = $1 AND mssv = $2',
+      const accessible = await findAccessibleCoursePost(cleanMssv, courseCode, postId, client, { lock: true });
+      const deleted = await client.query(
+        'DELETE FROM course_post_likes WHERE post_id = $1 AND mssv = $2 RETURNING 1',
         [accessible.postId, cleanMssv]
       );
 
-      const liked = existing.rowCount === 0;
+      const liked = deleted.rowCount === 0;
+      let updated;
       if (liked) {
         await client.query(
           'INSERT INTO course_post_likes (post_id, mssv) VALUES ($1, $2)',
           [accessible.postId, cleanMssv]
         );
-        await client.query(
-          'UPDATE course_posts SET like_count = like_count + 1, updated_at = NOW() WHERE id = $1',
+        updated = await client.query(
+          'UPDATE course_posts SET like_count = like_count + 1, updated_at = NOW() WHERE id = $1 RETURNING like_count',
           [accessible.postId]
         );
       } else {
-        await client.query(
-          'DELETE FROM course_post_likes WHERE post_id = $1 AND mssv = $2',
-          [accessible.postId, cleanMssv]
-        );
-        await client.query(
-          'UPDATE course_posts SET like_count = GREATEST(0, like_count - 1), updated_at = NOW() WHERE id = $1',
+        updated = await client.query(
+          'UPDATE course_posts SET like_count = GREATEST(0, like_count - 1), updated_at = NOW() WHERE id = $1 RETURNING like_count',
           [accessible.postId]
         );
       }
 
-      const updated = await client.query('SELECT like_count FROM course_posts WHERE id = $1', [accessible.postId]);
       return { liked, like_count: Number(updated.rows[0]?.like_count || 0) };
     });
   },
@@ -557,9 +599,8 @@ export const LearningService = {
     }
     if (input.parentId && !parentId) throw httpError('Bình luận được trả lời không hợp lệ.');
 
-    return transaction(async (client) => {
-      const accessible = await findAccessibleCoursePost(cleanMssv, courseCode, postId, client);
-      await client.query('SELECT id FROM course_posts WHERE id = $1 FOR UPDATE', [accessible.postId]);
+    const txResult = await transaction(async (client) => {
+      const accessible = await findAccessibleCoursePost(cleanMssv, courseCode, postId, client, { lock: true });
       if (parentId) {
         const parent = await client.query(
           'SELECT 1 FROM course_post_comments WHERE id = $1 AND post_id = $2',
@@ -569,21 +610,34 @@ export const LearningService = {
       }
 
       const inserted = await client.query(`
-        INSERT INTO course_post_comments (post_id, author_mssv, parent_id, content)
-        VALUES ($1, $2, $3, $4)
-        RETURNING *;
+        WITH inserted AS (
+          INSERT INTO course_post_comments (post_id, author_mssv, parent_id, content)
+          VALUES ($1, $2, $3, $4)
+          RETURNING *
+        )
+        SELECT inserted.*, s.full_name AS author_name
+        FROM inserted
+        LEFT JOIN students s ON s.mssv = inserted.author_mssv;
       `, [accessible.postId, cleanMssv, parentId, content]);
-      await client.query(
-        'UPDATE course_posts SET comment_count = comment_count + 1, updated_at = NOW() WHERE id = $1',
+      const updatedPost = await client.query(
+        'UPDATE course_posts SET comment_count = comment_count + 1, updated_at = NOW() WHERE id = $1 RETURNING comment_count',
         [accessible.postId]
       );
-      const author = await client.query('SELECT full_name FROM students WHERE mssv = $1', [cleanMssv]);
-      const comment = mapCourseComment({
-        ...inserted.rows[0],
-        author_name: author.rows[0]?.full_name
-      }, cleanMssv);
-      return (await enrichCourseIdentities([comment]))[0];
+      return {
+        comment: mapCourseComment(inserted.rows[0], cleanMssv),
+        realtimeMeta: {
+          courseCode: accessible.course.normalized_code,
+          postId: accessible.postId,
+          commentCount: Number(updatedPost.rows[0]?.comment_count || 0)
+        }
+      };
     });
+    const enriched = (await enrichCourseIdentities([txResult.comment]))[0];
+    Object.defineProperty(enriched, '_realtimeMeta', {
+      value: txResult.realtimeMeta,
+      enumerable: false
+    });
+    return enriched;
   },
 
   async getCoursePostRealtimeMetadata(mssv, courseCode, postId) {

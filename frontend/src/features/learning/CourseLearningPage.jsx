@@ -406,7 +406,30 @@ export default function CourseLearningPage() {
 
   const like = useMutation({
     mutationFn: (postId) => toggleCoursePostLike(auth.token, courseCode, postId),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['course-posts', auth.user?.mssv, courseCode] }),
+    onSuccess: (res, postId) => {
+      if (res?.like_count != null && Number.isFinite(Number(res.like_count))) {
+        const targetId = String(postId);
+        const patch = {
+          is_liked: Boolean(res.liked),
+          like_count: Number(res.like_count)
+        };
+        client.setQueryData(['course-posts', auth.user?.mssv, courseCode], (old) => {
+          if (!old) return old;
+          if (Array.isArray(old)) {
+            return old.map((post) => (String(post?.id) === targetId ? { ...post, ...patch } : post));
+          }
+          if (Array.isArray(old.posts)) {
+            return {
+              ...old,
+              posts: old.posts.map((post) => (String(post?.id) === targetId ? { ...post, ...patch } : post))
+            };
+          }
+          return old;
+        });
+      } else {
+        client.invalidateQueries({ queryKey: ['course-posts', auth.user?.mssv, courseCode] });
+      }
+    },
     onError: (error) => notify(error.message, 'error')
   });
 

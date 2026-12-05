@@ -449,8 +449,19 @@ export default function WordFmtPage() {
     onlyExistingCaptions, skipProposal
   ]);
 
+  const previewAbortRef = useRef(null);
+
+  useEffect(() => () => {
+    previewAbortRef.current?.abort();
+  }, []);
+
   const loadPreview = useCallback(async (targetFile, docState = INITIAL_DOC_STATE) => {
     if (!targetFile || !auth.token) return;
+    previewAbortRef.current?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    previewAbortRef.current = controller;
     const requestId = ++previewRequestRef.current;
     setPreviewLoading(true);
     setPreviewError('');
@@ -459,8 +470,12 @@ export default function WordFmtPage() {
       body.append('document', targetFile);
       body.append('renderDocument', 'true');
       appendFormattingParams(body, docState);
-      const next = await previewDocxStructure(auth.token, body);
-      if (requestId !== previewRequestRef.current) return;
+      const next = await previewDocxStructure(
+        auth.token,
+        body,
+        controller ? { signal: controller.signal } : {}
+      );
+      if (requestId !== previewRequestRef.current || controller?.signal?.aborted) return;
       setPreview(next);
       setPreviewDirty(false);
       trackAction('wordfmt_preview', {
@@ -469,7 +484,7 @@ export default function WordFmtPage() {
         metadata: { documentType }
       });
     } catch (error) {
-      if (requestId !== previewRequestRef.current) return;
+      if (error?.name === 'AbortError' || controller?.signal?.aborted || requestId !== previewRequestRef.current) return;
       setPreviewError(error?.message || 'Không thể phân tích cấu trúc file.');
     } finally {
       if (requestId === previewRequestRef.current) setPreviewLoading(false);
@@ -477,6 +492,8 @@ export default function WordFmtPage() {
   }, [auth.token, appendFormattingParams, documentType]);
 
   useEffect(() => {
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
     previewRequestRef.current += 1;
     insertSeqRef.current = 0;
     setInReview(false);

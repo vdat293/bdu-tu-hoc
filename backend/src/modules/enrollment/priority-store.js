@@ -51,18 +51,32 @@ export const priorityStore = {
 
   async replacePriorities(mssv, items) {
     const rows = itemsFromParams(mssv, items);
-    await transaction(async (client) => {
+    const inserted = await transaction(async (client) => {
       await client.query('DELETE FROM enrollment_priorities WHERE mssv = $1', [String(mssv)]);
-      for (const row of rows) {
-        await client.query(
-          `INSERT INTO enrollment_priorities
-             (mssv, ma_mon, ten_mon, so_tc, id_to_hoc, nhom_to, lop, thu_tu, loai)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [row.mssv, row.ma_mon, row.ten_mon, row.so_tc, row.id_to_hoc, row.nhom_to, row.lop, row.thu_tu, row.loai]
-        );
-      }
+      if (!rows.length) return [];
+      const res = await client.query(
+        `INSERT INTO enrollment_priorities
+           (mssv, ma_mon, ten_mon, so_tc, id_to_hoc, nhom_to, lop, thu_tu, loai)
+         SELECT $1, ma_mon, ten_mon, so_tc, id_to_hoc, nhom_to, lop, thu_tu, loai
+         FROM unnest($2::varchar[], $3::text[], $4::numeric[], $5::varchar[], $6::varchar[], $7::text[], $8::int[], $9::text[])
+           AS t(ma_mon, ten_mon, so_tc, id_to_hoc, nhom_to, lop, thu_tu, loai)
+         ORDER BY thu_tu ASC
+         RETURNING mssv, ma_mon, ten_mon, so_tc, id_to_hoc, nhom_to, lop, thu_tu, loai, created_at, updated_at`,
+        [
+          String(mssv),
+          rows.map((row) => row.ma_mon),
+          rows.map((row) => row.ten_mon),
+          rows.map((row) => row.so_tc),
+          rows.map((row) => row.id_to_hoc),
+          rows.map((row) => row.nhom_to),
+          rows.map((row) => row.lop),
+          rows.map((row) => row.thu_tu),
+          rows.map((row) => row.loai)
+        ]
+      );
+      return res.rows;
     });
-    return this.listPriorities(mssv);
+    return inserted.map(rowToItem);
   },
 
   // Xoá ưu tiên theo nhóm môn: trả về số dòng đã xoá; danh sách rỗng không gọi DB.

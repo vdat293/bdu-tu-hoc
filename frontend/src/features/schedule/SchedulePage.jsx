@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { getSchedule } from '../../api/academics.js';
 import { useAuth } from '../../app/providers.jsx';
@@ -11,6 +11,7 @@ function normalize(data) {
 
 export default function SchedulePage() {
   const auth = useAuth();
+  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const selected = params.get('semester') || '';
 
@@ -30,11 +31,14 @@ export default function SchedulePage() {
 
   useEffect(() => {
     if (!selected && data.selectedHocKy && semesters.length) {
+      if (schedule.data !== undefined) {
+        queryClient.setQueryData(['schedule', auth.user?.mssv, String(data.selectedHocKy)], schedule.data);
+      }
       const next = new URLSearchParams(params);
       next.set('semester', String(data.selectedHocKy));
       setParams(next, { replace: true });
     }
-  }, [data.selectedHocKy, semesters.length, params, selected, setParams]);
+  }, [auth.user?.mssv, data.selectedHocKy, semesters.length, params, queryClient, schedule.data, selected, setParams]);
 
   const onSemesterChange = (e) => {
     const val = e.target.value;

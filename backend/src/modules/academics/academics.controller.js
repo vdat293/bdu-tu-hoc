@@ -29,8 +29,10 @@ export const AcademicsController = {
         try {
           const mssv = await BduIdentityService.resolveVerifiedMssv(authHeader);
           await LearningService.syncStudentCourses(mssv, data);
-          await AchievementService.syncFromGrades(mssv, data);
-          await AcademicSnapshotService.saveFromGrades(mssv, data, { source: 'bdu_grades' });
+          await Promise.all([
+            AchievementService.syncFromGrades(mssv, data),
+            AcademicSnapshotService.saveFromGrades(mssv, data, { source: 'bdu_grades' })
+          ]);
         } catch (syncError) {
           console.error('[StudentDataSync] Không thể đồng bộ học phần/thành tựu:', syncError.message);
         }
@@ -123,14 +125,12 @@ export const AcademicsController = {
       // Chỉ phiên BDU hợp lệ mới xem được tình trạng snapshot. Không trả raw
       // error_message hoặc metadata vì có thể chứa chi tiết vận hành nội bộ.
       await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
-      const status = await AcademicRankingService.getStatus();
+      const fallbackSyncEnabled = process.env.RANKING_SYNC_ENABLED !== 'false';
+      const [status, syncEnabled] = await Promise.all([
+        AcademicRankingService.getStatus(),
+        RankingSchedulerService.isEnabled().catch(() => fallbackSyncEnabled)
+      ]);
       const latest = status.latestRun;
-      let syncEnabled = process.env.RANKING_SYNC_ENABLED !== 'false';
-      try {
-        syncEnabled = await RankingSchedulerService.isEnabled();
-      } catch {
-        // Giữ giá trị từ env nếu không đọc được cấu hình runtime.
-      }
       return res.json({
         result: true,
         data: {

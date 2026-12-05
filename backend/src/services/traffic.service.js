@@ -475,26 +475,37 @@ export const TrafficService = {
     const subTimeFilter = intervalSql ? `AND t2.created_at >= NOW() - ${intervalSql}` : '';
 
     const sql = `
+      WITH top_users AS (
+        SELECT
+          t.mssv,
+          COALESCE(MAX(t.full_name), MAX(st.full_name)) AS full_name,
+          COUNT(*)::int AS request_count,
+          COUNT(*) FILTER (WHERE t.status_code >= 400)::int AS error_count,
+          MAX(t.created_at) AS last_active
+        FROM traffic_logs t
+        LEFT JOIN students st ON st.mssv = t.mssv
+        WHERE t.mssv IS NOT NULL ${timeFilter}
+        GROUP BY t.mssv
+        ORDER BY request_count DESC
+        LIMIT $1
+      )
       SELECT
-        t.mssv,
-        COALESCE(MAX(t.full_name), MAX(st.full_name)) AS full_name,
-        COUNT(*)::int AS request_count,
-        COUNT(*) FILTER (WHERE t.status_code >= 400)::int AS error_count,
-        MAX(t.created_at) AS last_active,
-        (
-          SELECT COALESCE(t2.route, split_part(t2.path, '?', 1))
-          FROM traffic_logs t2
-          WHERE t2.mssv = t.mssv ${subTimeFilter}
-          GROUP BY COALESCE(t2.route, split_part(t2.path, '?', 1))
-          ORDER BY COUNT(*) DESC
-          LIMIT 1
-        ) AS top_path
-      FROM traffic_logs t
-      LEFT JOIN students st ON st.mssv = t.mssv
-      WHERE t.mssv IS NOT NULL ${timeFilter}
-      GROUP BY t.mssv
-      ORDER BY request_count DESC
-      LIMIT $1;
+        u.mssv,
+        u.full_name,
+        u.request_count,
+        u.error_count,
+        u.last_active,
+        tp.top_path
+      FROM top_users u
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(t2.route, split_part(t2.path, '?', 1)) AS top_path
+        FROM traffic_logs t2
+        WHERE t2.mssv = u.mssv ${subTimeFilter}
+        GROUP BY COALESCE(t2.route, split_part(t2.path, '?', 1))
+        ORDER BY COUNT(*) DESC
+        LIMIT 1
+      ) tp ON TRUE
+      ORDER BY u.request_count DESC;
     `;
 
     const result = await query(sql, [Math.max(1, Math.min(50, Number(limit) || 15))]);
@@ -515,36 +526,35 @@ export const TrafficService = {
     const intervalSql = getTimeRangeInterval(timeRange);
     const timeFilter = intervalSql ? `WHERE created_at >= NOW() - ${intervalSql}` : '';
 
-    const [devicesRes, osRes, browsersRes] = await Promise.all([
-      query(`
-        SELECT device_type AS name, COUNT(*)::int AS count
-        FROM traffic_logs
-        ${timeFilter}
-        GROUP BY device_type
-        ORDER BY count DESC;
-      `),
-      query(`
-        SELECT os AS name, COUNT(*)::int AS count
-        FROM traffic_logs
-        ${timeFilter}
-        GROUP BY os
-        ORDER BY count DESC
-        LIMIT 6;
-      `),
-      query(`
-        SELECT browser AS name, COUNT(*)::int AS count
-        FROM traffic_logs
-        ${timeFilter}
-        GROUP BY browser
-        ORDER BY count DESC
-        LIMIT 6;
-      `)
-    ]);
+    const res = await query(`
+      SELECT
+        GROUPING(device_type, os, browser) AS grp,
+        device_type,
+        os,
+        browser,
+        COUNT(*)::int AS count
+      FROM traffic_logs
+      ${timeFilter}
+      GROUP BY GROUPING SETS ((device_type), (os), (browser));
+    `);
+
+    const devices = [];
+    const os = [];
+    const browsers = [];
+    for (const row of res.rows) {
+      const grp = Number(row.grp);
+      if (grp === 3) devices.push({ name: row.device_type, count: row.count });
+      else if (grp === 5) os.push({ name: row.os, count: row.count });
+      else if (grp === 6) browsers.push({ name: row.browser, count: row.count });
+    }
+    devices.sort((a, b) => b.count - a.count);
+    os.sort((a, b) => b.count - a.count);
+    browsers.sort((a, b) => b.count - a.count);
 
     return {
-      devices: devicesRes.rows,
-      os: osRes.rows,
-      browsers: browsersRes.rows
+      devices,
+      os: os.slice(0, 6),
+      browsers: browsers.slice(0, 6)
     };
   },
 
@@ -641,14 +651,15 @@ export const TrafficService = {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
+    const countFromClause = search
+      ? 'FROM traffic_logs tl LEFT JOIN students s ON s.mssv = tl.mssv'
+      : 'FROM traffic_logs tl';
+
     const countSql = `
       SELECT COUNT(*)::int AS total
-      FROM traffic_logs tl
-      LEFT JOIN students s ON s.mssv = tl.mssv
+      ${countFromClause}
       ${whereClause};
     `;
-    const countRes = await query(countSql, params);
-    const total = countRes.rows[0]?.total || 0;
 
     const dataSql = `
       SELECT
@@ -663,7 +674,11 @@ export const TrafficService = {
       LIMIT $${params.length + 1} OFFSET $${params.length + 2};
     `;
 
-    const dataRes = await query(dataSql, [...params, safeLimit, offset]);
+    const [countRes, dataRes] = await Promise.all([
+      query(countSql, params),
+      query(dataSql, [...params, safeLimit, offset])
+    ]);
+    const total = countRes.rows[0]?.total || 0;
 
     return {
       logs: dataRes.rows.map((r) => ({
@@ -825,6 +840,10 @@ export const TrafficService = {
     return { deletedCount: res.rowCount || 0 };
   },
 
+  getBufferQueueSize() {
+    return queue.length;
+  },
+
   async getSystemMetrics() {
     const memory = process.memoryUsage();
     const realtimeStatus = CommunityRealtime.getStatus();
@@ -879,28 +898,15 @@ export const TrafficService = {
     const safeLimit = Math.max(10, Math.min(100, Number(limit) || 25));
     const offset = (safePage - 1) * safeLimit;
 
-    // 1. Overall stats
-    let stats = { totalStudents: 0, visitedStudents: 0, visitedToday: 0, visited7Days: 0 };
-    try {
-      const statsSql = `
-        SELECT
-          COUNT(*)::int AS total_students,
-          COUNT(*) FILTER (WHERE is_active = TRUE)::int AS visited_students,
-          COUNT(*) FILTER (WHERE is_active = TRUE AND last_login_at >= CURRENT_DATE)::int AS visited_today,
-          COUNT(*) FILTER (WHERE is_active = TRUE AND last_login_at >= NOW() - INTERVAL '7 days')::int AS visited_7days
-        FROM students;
-      `;
-      const statsRes = await query(statsSql);
-      const statsRow = statsRes.rows[0] || {};
-      stats = {
-        totalStudents: statsRow.total_students || 0,
-        visitedStudents: statsRow.visited_students || 0,
-        visitedToday: statsRow.visited_today || 0,
-        visited7Days: statsRow.visited_7days || 0
-      };
-    } catch (err) {
-      console.error('[TrafficService] Lỗi tính stats sinh viên:', err.message);
-    }
+    // 1. Overall stats SQL
+    const statsSql = `
+      SELECT
+        COUNT(*)::int AS total_students,
+        COUNT(*) FILTER (WHERE is_active = TRUE)::int AS visited_students,
+        COUNT(*) FILTER (WHERE is_active = TRUE AND last_login_at >= CURRENT_DATE)::int AS visited_today,
+        COUNT(*) FILTER (WHERE is_active = TRUE AND last_login_at >= NOW() - INTERVAL '7 days')::int AS visited_7days
+      FROM students;
+    `;
 
     // 2. Query conditions
     const conditions = [];
@@ -917,15 +923,11 @@ export const TrafficService = {
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
-    // Count matching
     const countSql = `
       SELECT COUNT(*)::int AS total
       FROM students s
       ${whereClause};
     `;
-    const countRes = await query(countSql, params);
-    const total = countRes.rows[0]?.total || 0;
-    const totalPages = Math.ceil(total / safeLimit);
 
     // Sorting
     const safeSortDir = String(sortDir).toLowerCase() === 'asc' ? 'ASC' : 'DESC';
@@ -939,33 +941,91 @@ export const TrafficService = {
     const limitPlaceholder = `$${listParams.length - 1}`;
     const offsetPlaceholder = `$${listParams.length}`;
 
-    // Join with traffic_logs to count hits, and get class & faculty
-    const listSql = `
-      SELECT
-        s.mssv,
-        s.full_name,
-        s.is_active,
-        s.first_login_at,
-        s.last_login_at,
-        s.class_code,
-        s.faculty_code,
-        s.cohort,
-        s.avatar_url,
-        COALESCE(tl.request_count, 0)::int AS total_requests,
-        tl.last_request_at
-      FROM students s
-      LEFT JOIN (
-        SELECT mssv, COUNT(*)::int AS request_count, MAX(created_at) AS last_request_at
-        FROM traffic_logs
-        WHERE mssv IS NOT NULL
-        GROUP BY mssv
-      ) tl ON tl.mssv = s.mssv
-      ${whereClause}
-      ORDER BY ${sortColumn} ${safeSortDir} NULLS LAST, s.mssv ASC
-      LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder};
-    `;
+    // Khi không sort theo total_requests, phân trang bảng students trước rồi chỉ
+    // aggregate traffic_logs cho đúng tập sinh viên trên trang hiện tại.
+    const listSql = sortBy === 'total_requests'
+      ? `
+        SELECT
+          s.mssv,
+          s.full_name,
+          s.is_active,
+          s.first_login_at,
+          s.last_login_at,
+          s.class_code,
+          s.faculty_code,
+          s.cohort,
+          s.avatar_url,
+          COALESCE(tl.request_count, 0)::int AS total_requests,
+          tl.last_request_at
+        FROM students s
+        LEFT JOIN (
+          SELECT mssv, COUNT(*)::int AS request_count, MAX(created_at) AS last_request_at
+          FROM traffic_logs
+          WHERE mssv IS NOT NULL
+          GROUP BY mssv
+        ) tl ON tl.mssv = s.mssv
+        ${whereClause}
+        ORDER BY ${sortColumn} ${safeSortDir} NULLS LAST, s.mssv ASC
+        LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder};
+      `
+      : `
+        WITH paged_students AS (
+          SELECT
+            s.mssv,
+            s.full_name,
+            s.is_active,
+            s.first_login_at,
+            s.last_login_at,
+            s.class_code,
+            s.faculty_code,
+            s.cohort,
+            s.avatar_url
+          FROM students s
+          ${whereClause}
+          ORDER BY ${sortColumn} ${safeSortDir} NULLS LAST, s.mssv ASC
+          LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}
+        ),
+        tl_agg AS (
+          SELECT mssv, COUNT(*)::int AS request_count, MAX(created_at) AS last_request_at
+          FROM traffic_logs
+          WHERE mssv IN (SELECT mssv FROM paged_students)
+          GROUP BY mssv
+        )
+        SELECT
+          s.mssv,
+          s.full_name,
+          s.is_active,
+          s.first_login_at,
+          s.last_login_at,
+          s.class_code,
+          s.faculty_code,
+          s.cohort,
+          s.avatar_url,
+          COALESCE(tl.request_count, 0)::int AS total_requests,
+          tl.last_request_at
+        FROM paged_students s
+        LEFT JOIN tl_agg tl ON tl.mssv = s.mssv
+        ORDER BY ${sortColumn} ${safeSortDir} NULLS LAST, s.mssv ASC;
+      `;
 
-    const listRes = await query(listSql, listParams);
+    const [statsRes, countRes, listRes] = await Promise.all([
+      query(statsSql).catch((err) => {
+        console.error('[TrafficService] Lỗi tính stats sinh viên:', err.message);
+        return null;
+      }),
+      query(countSql, params),
+      query(listSql, listParams)
+    ]);
+
+    const statsRow = statsRes?.rows?.[0] || {};
+    const stats = {
+      totalStudents: statsRow.total_students || 0,
+      visitedStudents: statsRow.visited_students || 0,
+      visitedToday: statsRow.visited_today || 0,
+      visited7Days: statsRow.visited_7days || 0
+    };
+    const total = countRes.rows[0]?.total || 0;
+    const totalPages = Math.ceil(total / safeLimit);
 
     return {
       stats,

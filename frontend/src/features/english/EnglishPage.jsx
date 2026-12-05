@@ -38,10 +38,15 @@ export default function EnglishPage() {
 
   const terminalEndRef = useRef(null);
   const cleanupStreamRef = useRef(null);
+  const activitiesAbortRef = useRef(null);
   const connectBtnRef = useRef(null);
   const connectProgressRef = useRef(null);
   const progressTimerRef = useRef(null);
   const completeResolverRef = useRef(null);
+
+  useEffect(() => () => {
+    activitiesAbortRef.current?.abort();
+  }, []);
 
   const updateForm = (key) => (e) => {
     setLoginError('');
@@ -291,8 +296,6 @@ export default function EnglishPage() {
       ]);
       notify(`Đăng nhập thành công! Tìm thấy ${courseList.length} khóa học.`, 'success');
 
-      setupEventStream(res.sessionId, res.streamToken);
-
       if (courseList.length > 0) {
         selectCourse(res.sessionId, courseList[0]);
       }
@@ -312,6 +315,12 @@ export default function EnglishPage() {
   }
 
   async function selectCourse(sessionId, course) {
+    activitiesAbortRef.current?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    activitiesAbortRef.current = controller;
+
     setSelectedCourse(course);
     setLoadingActivities(true);
     setActivities([]);
@@ -327,7 +336,13 @@ export default function EnglishPage() {
     ]);
 
     try {
-      const list = await getEnglishActivities(auth.token, sessionId, course.id);
+      const list = await getEnglishActivities(
+        auth.token,
+        sessionId,
+        course.id,
+        controller ? { signal: controller.signal } : {}
+      );
+      if (activitiesAbortRef.current !== controller || controller?.signal?.aborted) return;
       const acts = Array.isArray(list) ? list : list?.activities || [];
       setActivities(acts);
       if (acts.length > 0) {
@@ -342,9 +357,12 @@ export default function EnglishPage() {
         }
       ]);
     } catch (err) {
+      if (err?.name === 'AbortError' || controller?.signal?.aborted || activitiesAbortRef.current !== controller) return;
       notify(`Không thể tải bài tập khóa #${course.id}: ${err.message}`, 'error');
     } finally {
-      setLoadingActivities(false);
+      if (activitiesAbortRef.current === controller) {
+        setLoadingActivities(false);
+      }
     }
   }
 

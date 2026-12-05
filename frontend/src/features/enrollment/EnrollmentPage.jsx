@@ -192,43 +192,80 @@ export default function EnrollmentPage() {
     dirtyRef.current = dirty;
   }, [dirty]);
 
+  const loadAbortRefs = useRef({
+    catalog: null,
+    priority: null,
+    registered: null,
+    schedule: null,
+    filters: null
+  });
+
+  useEffect(() => () => {
+    Object.values(loadAbortRefs.current).forEach((controller) => controller?.abort());
+  }, []);
+
   const loadCatalog = useCallback(async () => {
     if (!auth.token) return;
+    loadAbortRefs.current.catalog?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    loadAbortRefs.current.catalog = controller;
     setLoadingCatalog(true);
     setCatalogError('');
     try {
-      const data = await getCatalog(auth.token, 10);
+      const data = await getCatalog(auth.token, 10, controller ? { signal: controller.signal } : {});
+      if (loadAbortRefs.current.catalog !== controller || controller?.signal?.aborted) return;
       setCatalog(data);
     } catch (error) {
+      if (error?.name === 'AbortError' || controller?.signal?.aborted || loadAbortRefs.current.catalog !== controller) return;
       setCatalogError(error.message || 'Không tải được danh sách môn học.');
     } finally {
-      setLoadingCatalog(false);
+      if (loadAbortRefs.current.catalog === controller) {
+        setLoadingCatalog(false);
+      }
     }
   }, [auth.token]);
 
   const loadPriority = useCallback(async () => {
     if (!auth.token) return;
+    loadAbortRefs.current.priority?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    loadAbortRefs.current.priority = controller;
     setPriorityError('');
     try {
-      const items = await getPriority(auth.token);
+      const items = await getPriority(auth.token, controller ? { signal: controller.signal } : {});
+      if (loadAbortRefs.current.priority !== controller || controller?.signal?.aborted) return;
       setSelected(normalizeItems(items));
       setDirty(false);
     } catch (error) {
+      if (error?.name === 'AbortError' || controller?.signal?.aborted || loadAbortRefs.current.priority !== controller) return;
       setPriorityError(error.message || 'Không tải được danh sách ưu tiên.');
     }
   }, [auth.token]);
 
   const loadRegistered = useCallback(async () => {
     if (!auth.token) return;
+    loadAbortRefs.current.registered?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    loadAbortRefs.current.registered = controller;
     setLoadingRegistered(true);
     setRegisteredError('');
     try {
-      const data = await getRegistered(auth.token);
+      const data = await getRegistered(auth.token, controller ? { signal: controller.signal } : {});
+      if (loadAbortRefs.current.registered !== controller || controller?.signal?.aborted) return;
       setRegistered(data);
     } catch (error) {
+      if (error?.name === 'AbortError' || controller?.signal?.aborted || loadAbortRefs.current.registered !== controller) return;
       setRegisteredError(error.message || 'Không tải được danh sách đã đăng ký.');
     } finally {
-      setLoadingRegistered(false);
+      if (loadAbortRefs.current.registered === controller) {
+        setLoadingRegistered(false);
+      }
     }
   }, [auth.token]);
 
@@ -242,9 +279,14 @@ export default function EnrollmentPage() {
 
   const loadSchedule = useCallback(async () => {
     if (!auth.token) return;
+    loadAbortRefs.current.schedule?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    loadAbortRefs.current.schedule = controller;
     try {
-      const data = await getSchedule(auth.token);
-      if (!data) return;
+      const data = await getSchedule(auth.token, controller ? { signal: controller.signal } : {});
+      if (loadAbortRefs.current.schedule !== controller || controller?.signal?.aborted || !data) return;
       setSchedule(data);
     } catch {
       /* lịch chỉ là gợi ý; lỗi tải lịch không chặn trang */
@@ -253,8 +295,14 @@ export default function EnrollmentPage() {
 
   const loadFilters = useCallback(async () => {
     if (!auth.token) return;
+    loadAbortRefs.current.filters?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    loadAbortRefs.current.filters = controller;
     try {
-      const list = await getFilters(auth.token);
+      const list = await getFilters(auth.token, controller ? { signal: controller.signal } : {});
+      if (loadAbortRefs.current.filters !== controller || controller?.signal?.aborted) return;
       if (Array.isArray(list) && list.length) setFilters(list);
     } catch {
       /* giữ bộ lọc fallback khi BDU lỗi */

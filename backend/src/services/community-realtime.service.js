@@ -17,6 +17,13 @@ const DEFAULT_MAX_BUFFERED_BYTES = 512 * 1024;
 const DEFAULT_GAME_DISCONNECT_GRACE_MS = 60_000;
 const CHAT_RATE_LIMIT_MS = 700;
 
+function gameRoomRefWhere(roomRef, alias = '') {
+  const prefix = alias ? `${alias}.` : '';
+  return /^\d{1,18}$/.test(String(roomRef || '').trim())
+    ? `(${prefix}room_code = $1 OR ${prefix}id = $1::bigint)`
+    : `${prefix}room_code = $1`;
+}
+
 function positiveInteger(value, fallback) {
   const parsed = Number.parseInt(String(value || ''), 10);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
@@ -416,7 +423,10 @@ class CommunityRealtimeGateway {
         throw limitError;
       }
       const { kind, text } = EntertainmentGameService.sanitizeChat(message.payload || message);
-      const roomRow = await query('SELECT room_code, allow_chat FROM game_rooms WHERE room_code = $1 OR id::text = $1 LIMIT 1', [roomRef]);
+      const roomRow = await query(
+        `SELECT room_code, allow_chat FROM game_rooms WHERE ${gameRoomRefWhere(roomRef)} LIMIT 1`,
+        [roomRef]
+      );
       if (!roomRow.rowCount) throw Object.assign(new Error('Không tìm thấy phòng.'), { status: 404, code: 'ROOM_NOT_FOUND' });
       if (roomRow.rows[0].allow_chat === false) throw Object.assign(new Error('Phòng này đã tắt chat.'), { status: 403, code: 'CHAT_DISABLED' });
       client.lastChatAt = now;
@@ -513,7 +523,7 @@ class CommunityRealtimeGateway {
         SELECT r.visibility, r.allow_spectators, p.mssv
         FROM game_rooms r
         LEFT JOIN game_room_players p ON p.room_id = r.id AND p.mssv = $2 AND p.left_at IS NULL
-        WHERE (r.room_code = $1 OR r.id::text = $1) AND r.status IN ('waiting', 'active', 'finished')
+        WHERE ${gameRoomRefWhere(roomRef, 'r')} AND r.status IN ('waiting', 'active', 'finished')
         LIMIT 1
       `, [roomRef, client.mssv]);
       if (!result.rowCount) return denied;
@@ -625,7 +635,7 @@ class CommunityRealtimeGateway {
           const stillConnected = currentRoomClients && [...currentRoomClients].some((c) => c.mssv === mssv);
           if (stillConnected) return;
           const res = await query(
-            `SELECT r.id, r.room_code FROM game_rooms r JOIN game_room_players p ON p.room_id = r.id WHERE (r.room_code = $1 OR r.id::text = $1) AND p.mssv = $2 AND p.left_at IS NULL`,
+            `SELECT r.id, r.room_code FROM game_rooms r JOIN game_room_players p ON p.room_id = r.id WHERE ${gameRoomRefWhere(roomRef, 'r')} AND p.mssv = $2 AND p.left_at IS NULL`,
             [roomRef, mssv]
           );
           if (!res.rowCount) return;
@@ -688,7 +698,7 @@ class CommunityRealtimeGateway {
         SELECT p.mssv, p.seat
         FROM game_room_players p
         JOIN game_rooms r ON r.id = p.room_id
-        WHERE (r.room_code = $1 OR r.id::text = $1) AND p.left_at IS NULL
+        WHERE ${gameRoomRefWhere(roomRef, 'r')} AND p.left_at IS NULL
       `, [String(roomRef)]);
       for (const row of result.rows) seats.set(String(row.mssv).toUpperCase(), Number(row.seat));
     } catch {}
@@ -999,7 +1009,7 @@ class CommunityRealtimeGateway {
     if (!roomRef) return;
     try {
       const res = await query(
-        `SELECT p.mssv FROM game_room_players p JOIN game_rooms r ON r.id = p.room_id WHERE (r.room_code = $1 OR r.id::text = $1) AND p.left_at IS NULL`,
+        `SELECT p.mssv FROM game_room_players p JOIN game_rooms r ON r.id = p.room_id WHERE ${gameRoomRefWhere(roomRef, 'r')} AND p.left_at IS NULL`,
         [roomRef]
       );
       const playerMssvs = res.rows.map((r) => r.mssv);

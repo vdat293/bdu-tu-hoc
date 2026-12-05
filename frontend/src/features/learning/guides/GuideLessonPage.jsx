@@ -360,9 +360,10 @@ function GuideLessonPageBody({
 
   const setupMutation = useMutation({
     mutationFn: async ({ mode }) => {
-      for (const item of steps) {
-        if (!item.folderInput) await saveGuideProgress(token, courseCode, lesson.id, { stepId: item.id, done: false });
-      }
+      const toReset = steps.filter((item) => !item.folderInput);
+      await Promise.all(
+        toReset.map((item) => saveGuideProgress(token, courseCode, lesson.id, { stepId: item.id, done: false }))
+      );
       return { mode };
     },
     onSuccess: ({ mode }) => {
@@ -408,12 +409,12 @@ function GuideLessonPageBody({
       await saveGuideProgress(token, courseCode, lesson.id, { stepId, done: true, workdir: clean });
       const changed = clean !== serverWorkdir;
       if (changed) {
-        for (const item of steps) {
-          if (!item || item.id === stepId || item.id === resultStep?.id) continue;
-          if (isStepDoneEntry(doneMap[item.id])) {
-            await saveGuideProgress(token, courseCode, lesson.id, { stepId: item.id, done: false, workdir: clean });
-          }
-        }
+        const toReset = steps.filter(
+          (item) => item && item.id !== stepId && item.id !== resultStep?.id && isStepDoneEntry(doneMap[item.id])
+        );
+        await Promise.all(
+          toReset.map((item) => saveGuideProgress(token, courseCode, lesson.id, { stepId: item.id, done: false, workdir: clean }))
+        );
       }
       return clean;
     },
@@ -471,14 +472,14 @@ function GuideLessonPageBody({
       const data = await saveLabResult(token, courseCode, lesson.id, { token: cleanToken });
       const tokenChanged = !lab || lab.token !== data?.token;
       if (tokenChanged) {
-        for (const item of steps) {
-          if (!item || item.id === stepId || item.id === folderStep?.id) continue;
-          if (isStepDoneEntry(doneMap[item.id])) {
-            await saveGuideProgress(token, courseCode, lesson.id, {
-              stepId: item.id, done: false, workdir: serverWorkdir || undefined
-            });
-          }
-        }
+        const toReset = steps.filter(
+          (item) => item && item.id !== stepId && item.id !== folderStep?.id && isStepDoneEntry(doneMap[item.id])
+        );
+        await Promise.all(
+          toReset.map((item) => saveGuideProgress(token, courseCode, lesson.id, {
+            stepId: item.id, done: false, workdir: serverWorkdir || undefined
+          }))
+        );
       }
       await saveGuideProgress(token, courseCode, lesson.id, {
         stepId, done: true, workdir: serverWorkdir || undefined

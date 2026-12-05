@@ -540,9 +540,25 @@ function mapPresentationRow(row) {
   };
 }
 
-async function readPresentationRows(mssvs) {
-  const normalized = [...new Set(mssvs.map(normalizeMssv).filter(Boolean))];
+async function readPresentationRows(mssvs, { includeCatalog = true } = {}) {
+  const normalized = [...new Set((mssvs || []).map(normalizeMssv).filter(Boolean))];
   if (!normalized.length || !isDatabaseConfigured()) return [];
+  const catalogCte = includeCatalog
+    ? `, active_achievement_catalog AS (
+      SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
+        'id', id,
+        'label', label,
+        'description', description,
+        'tone', tone,
+        'rarity', rarity
+      ) ORDER BY sort_order, id) AS definitions
+      FROM achievement_definitions
+      WHERE is_active = TRUE
+    )`
+    : '';
+  const catalogSelect = includeCatalog
+    ? `COALESCE((SELECT definitions FROM active_achievement_catalog), '[]'::jsonb) AS achievement_catalog`
+    : `'[]'::jsonb AS achievement_catalog`;
   const result = await query(`
     WITH latest_rankings AS (
       SELECT DISTINCT ON (rankings.mssv)
@@ -608,17 +624,7 @@ async function readPresentationRows(mssvs) {
         ON active_students.mssv = unlocks.mssv AND active_students.is_active = TRUE
       WHERE unlocks.mssv = ANY($1::text[])
       GROUP BY unlocks.mssv
-    ), active_achievement_catalog AS (
-      SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
-        'id', id,
-        'label', label,
-        'description', description,
-        'tone', tone,
-        'rarity', rarity
-      ) ORDER BY sort_order, id) AS definitions
-      FROM achievement_definitions
-      WHERE is_active = TRUE
-    ), semester_highlights AS (
+    )${catalogCte}, semester_highlights AS (
       SELECT
         sr.mssv,
         BOOL_OR(sr.semester_gpa_4 >= 4.0) AS has_perfect_semester,
@@ -659,10 +665,7 @@ async function readPresentationRows(mssvs) {
       COALESCE(clan_memberships.clans, '[]'::jsonb) AS clans,
       COALESCE(unlocked_achievements.achievements, '[]'::jsonb) AS achievements,
       COALESCE(manual_entitlements.entitlements, '[]'::jsonb) AS manual_entitlements,
-      COALESCE(
-        (SELECT definitions FROM active_achievement_catalog),
-        '[]'::jsonb
-      ) AS achievement_catalog
+      ${catalogSelect}
     FROM students
     LEFT JOIN latest_rankings ON latest_rankings.mssv = students.mssv
     LEFT JOIN clan_memberships ON clan_memberships.mssv = students.mssv
@@ -700,14 +703,14 @@ export const IdentityPresentationService = {
     return result.rows[0] || null;
   },
 
-  async getPresentations(mssvs) {
-    const rows = await readPresentationRows(mssvs);
+  async getPresentations(mssvs, { includeCatalog = false } = {}) {
+    const rows = await readPresentationRows(mssvs, { includeCatalog });
     return new Map(rows.map((row) => [row.mssv, mapPresentationRow(row)]));
   },
 
   async getPresentation(mssv) {
     const cleanMssv = normalizeMssv(mssv);
-    const rows = await readPresentationRows([cleanMssv]);
+    const rows = await readPresentationRows([cleanMssv], { includeCatalog: true });
     if (!rows.length) throw httpError('Không tìm thấy hồ sơ sinh viên.', 404);
     return mapPresentationRow(rows[0]);
   },
@@ -729,11 +732,12 @@ export const IdentityPresentationService = {
       SET displayed_title_ids = $2::jsonb, updated_at = NOW()
       WHERE mssv = $1;
     `, [cleanMssv, JSON.stringify(ids)]);
-    for (const id of ids) {
+    if (ids.length > 0) {
       await query(`
         INSERT INTO identity_entitlement_audit (mssv, item_id, action, actor_mssv, metadata)
-        VALUES ($1, $2, 'select_title', $1, $3::jsonb);
-      `, [cleanMssv, id, JSON.stringify({ selected_title_ids: ids })]);
+        SELECT $1, item_id, 'select_title', $1, $3::jsonb
+        FROM unnest($2::text[]) AS item_id;
+      `, [cleanMssv, ids, JSON.stringify({ selected_title_ids: ids })]);
     }
     return this.getPresentation(cleanMssv);
   },

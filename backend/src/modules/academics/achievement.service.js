@@ -204,12 +204,32 @@ export const AchievementService = {
         return { skipped: true, reason: 'student_not_active' };
       }
 
+      const dedupedSemesters = new Map();
       for (const semester of extracted) {
+        dedupedSemesters.set(semester.semesterCode, semester);
+      }
+      const uniqueSemesters = [...dedupedSemesters.values()];
+      if (uniqueSemesters.length > 0) {
         await client.query(`
           INSERT INTO student_semester_results (
             mssv, semester_code, semester_name, semester_gpa_4,
             semester_classification, earned_credits, source
-          ) VALUES ($1, $2, $3, $4, $5, $6, 'bdu_grades')
+          )
+          SELECT
+            $1,
+            t.semester_code,
+            t.semester_name,
+            t.semester_gpa_4,
+            t.semester_classification,
+            t.earned_credits,
+            'bdu_grades'
+          FROM unnest(
+            $2::varchar[],
+            $3::text[],
+            $4::numeric[],
+            $5::text[],
+            $6::numeric[]
+          ) AS t(semester_code, semester_name, semester_gpa_4, semester_classification, earned_credits)
           ON CONFLICT (mssv, semester_code) DO UPDATE SET
             semester_name = EXCLUDED.semester_name,
             semester_gpa_4 = EXCLUDED.semester_gpa_4,
@@ -225,11 +245,11 @@ export const AchievementService = {
             updated_at = NOW();
         `, [
           cleanMssv,
-          semester.semesterCode,
-          semester.semesterName || null,
-          semester.semesterGpa,
-          semester.classification || null,
-          semester.earnedCredits
+          uniqueSemesters.map((s) => s.semesterCode),
+          uniqueSemesters.map((s) => s.semesterName || null),
+          uniqueSemesters.map((s) => s.semesterGpa),
+          uniqueSemesters.map((s) => s.classification || null),
+          uniqueSemesters.map((s) => s.earnedCredits)
         ]);
       }
 
@@ -243,71 +263,77 @@ export const AchievementService = {
         );
       }
 
-      const [definitionsResult, semestersResult] = await Promise.all([
-        client.query(`
-          SELECT id, rule_type, rule_config
-          FROM achievement_definitions
-          WHERE is_active = TRUE
-          ORDER BY sort_order, id;
-        `),
-        client.query(`
-          SELECT semester_code, semester_name, semester_gpa_4,
-                 semester_classification, earned_credits
-          FROM student_semester_results
-          WHERE mssv = $1
-          ORDER BY semester_code;
-        `, [cleanMssv])
-      ]);
+      const definitionsResult = await client.query(`
+        SELECT id, rule_type, rule_config
+        FROM achievement_definitions
+        WHERE is_active = TRUE
+        ORDER BY sort_order, id;
+      `);
+      const semestersResult = await client.query(`
+        SELECT semester_code, semester_name, semester_gpa_4,
+               semester_classification, earned_credits
+        FROM student_semester_results
+        WHERE mssv = $1
+        ORDER BY semester_code;
+      `, [cleanMssv]);
       const semesters = semestersResult.rows.map(mapStoredSemester).sort(semesterSort);
       const newlyUnlocked = [];
 
+      const evaluatedUnlocks = [];
       for (const definition of definitionsResult.rows) {
         const evidence = evaluateAchievement(definition, semesters);
-        if (!evidence) continue;
-        const inserted = await client.query(`
+        if (evidence) {
+          evaluatedUnlocks.push({ id: definition.id, evidence: JSON.stringify(evidence) });
+        }
+      }
+
+      if (evaluatedUnlocks.length > 0) {
+        const insertedEvaluated = await client.query(`
           INSERT INTO student_achievement_unlocks (mssv, achievement_id, evidence)
-          SELECT $1::varchar, $2::text, $3::jsonb
+          SELECT $1::varchar, t.achievement_id, t.evidence
+          FROM unnest($2::text[], $3::jsonb[]) AS t(achievement_id, evidence)
           WHERE EXISTS (
             SELECT 1 FROM students WHERE mssv = $1::varchar AND is_active = TRUE
           ) AND EXISTS (
-            SELECT 1 FROM achievement_definitions WHERE id = $2::text AND is_active = TRUE
+            SELECT 1 FROM achievement_definitions WHERE id = t.achievement_id AND is_active = TRUE
           )
           ON CONFLICT (mssv, achievement_id) DO NOTHING
           RETURNING achievement_id;
-        `, [cleanMssv, definition.id, JSON.stringify(evidence)]);
-        if (inserted.rowCount) newlyUnlocked.push(definition.id);
+        `, [
+          cleanMssv,
+          evaluatedUnlocks.map((item) => item.id),
+          evaluatedUnlocks.map((item) => item.evidence)
+        ]);
+        for (const row of insertedEvaluated.rows) {
+          newlyUnlocked.push(row.achievement_id);
+        }
       }
 
-      const manualGrantsResult = await client.query(`
-        SELECT grants.achievement_id, grants.granted_by,
-               grants.note, grants.granted_at
+      const insertedManual = await client.query(`
+        INSERT INTO student_achievement_unlocks (mssv, achievement_id, evidence)
+        SELECT
+          $1::varchar,
+          grants.achievement_id,
+          jsonb_build_object(
+            'grant_type', 'manual',
+            'granted_by', grants.granted_by,
+            'note', grants.note,
+            'granted_at', grants.granted_at
+          )
         FROM manual_achievement_grants grants
         JOIN achievement_definitions definitions
           ON definitions.id = grants.achievement_id
          AND definitions.is_active = TRUE
-        WHERE grants.mssv = $1
-          AND grants.is_active = TRUE;
-      `, [cleanMssv]);
-
-      for (const grant of manualGrantsResult.rows) {
-        const evidence = {
-          grant_type: 'manual',
-          granted_by: grant.granted_by,
-          note: grant.note,
-          granted_at: grant.granted_at
-        };
-        const inserted = await client.query(`
-          INSERT INTO student_achievement_unlocks (mssv, achievement_id, evidence)
-          SELECT $1::varchar, $2::text, $3::jsonb
-          WHERE EXISTS (
+        WHERE grants.mssv = $1::varchar
+          AND grants.is_active = TRUE
+          AND EXISTS (
             SELECT 1 FROM students WHERE mssv = $1::varchar AND is_active = TRUE
-          ) AND EXISTS (
-            SELECT 1 FROM achievement_definitions WHERE id = $2::text AND is_active = TRUE
           )
-          ON CONFLICT (mssv, achievement_id) DO NOTHING
-          RETURNING achievement_id;
-        `, [cleanMssv, grant.achievement_id, JSON.stringify(evidence)]);
-        if (inserted.rowCount) newlyUnlocked.push(grant.achievement_id);
+        ON CONFLICT (mssv, achievement_id) DO NOTHING
+        RETURNING achievement_id;
+      `, [cleanMssv]);
+      for (const row of insertedManual.rows) {
+        newlyUnlocked.push(row.achievement_id);
       }
 
       return {

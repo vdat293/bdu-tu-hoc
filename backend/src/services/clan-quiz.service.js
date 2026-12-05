@@ -154,11 +154,20 @@ export async function saveClanQuiz(clanId, requesterMssv, config) {
     const quizId = quiz.rows[0].id;
     if (normalized.questions) {
       await client.query('DELETE FROM clan_quiz_questions WHERE quiz_id = $1', [quizId]);
-      for (const [index, question] of normalized.questions.entries()) {
+      if (normalized.questions.length > 0) {
         await client.query(`
           INSERT INTO clan_quiz_questions (quiz_id, question_order, prompt, options, correct_index, explanation)
-          VALUES ($1, $2, $3, $4::jsonb, $5, $6)
-        `, [quizId, index + 1, question.prompt, JSON.stringify(question.options), question.correct_index, question.explanation || null]);
+          SELECT $1, q_order, prompt, options_json::jsonb, correct_index, explanation
+          FROM unnest($2::int[], $3::text[], $4::text[], $5::int[], $6::text[])
+            AS t(q_order, prompt, options_json, correct_index, explanation);
+        `, [
+          quizId,
+          normalized.questions.map((_, index) => index + 1),
+          normalized.questions.map((question) => question.prompt),
+          normalized.questions.map((question) => JSON.stringify(question.options)),
+          normalized.questions.map((question) => question.correct_index),
+          normalized.questions.map((question) => question.explanation || null)
+        ]);
       }
     }
   });

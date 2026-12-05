@@ -248,18 +248,31 @@ export const StudentService = {
           INSERT INTO clan_quiz_submissions (quiz_id, clan_id, mssv, join_request_id, score, total, passed)
           VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;
         `, [quiz.quiz_id, clanId, cleanMssv, joinRequest.id, quizResult.score, quizResult.total, quizResult.passed]);
-        for (const answer of quizResult.results) {
+        if (quizResult.results.length > 0) {
           await client.query(`
             INSERT INTO clan_quiz_submission_answers (submission_id, question_id, selected_index, is_correct)
-            VALUES ($1, $2, $3, $4)
-          `, [submission.rows[0].id, answer.question_id, answer.selected_index, answer.correct]);
+            SELECT $1::bigint, t.question_id, t.selected_index, t.is_correct
+            FROM unnest($2::bigint[], $3::int[], $4::boolean[]) AS t(question_id, selected_index, is_correct)
+          `, [
+            submission.rows[0].id,
+            quizResult.results.map((answer) => answer.question_id),
+            quizResult.results.map((answer) => answer.selected_index),
+            quizResult.results.map((answer) => Boolean(answer.correct))
+          ]);
         }
         if (quizResult.passed) {
-          await client.query(`
-            UPDATE clan_join_requests SET status = 'approved', reviewed_at = NOW(), updated_at = NOW() WHERE id = $1;
-            INSERT INTO student_clans (mssv, clan_id, role, joined_at)
-            VALUES ($1, $2, 'member', NOW()) ON CONFLICT (mssv, clan_id) DO NOTHING;
-          `, [cleanMssv, clanId]);
+          await client.query(
+            `UPDATE clan_join_requests
+             SET status = 'approved', reviewed_at = NOW(), updated_at = NOW()
+             WHERE id = $1`,
+            [joinRequest.id]
+          );
+          await client.query(
+            `INSERT INTO student_clans (mssv, clan_id, role, joined_at)
+             VALUES ($1, $2, 'member', NOW())
+             ON CONFLICT (mssv, clan_id) DO NOTHING`,
+            [cleanMssv, clanId]
+          );
         }
         return {
           request: { ...joinRequest, status: quizResult.passed ? 'approved' : 'pending' },
@@ -486,9 +499,10 @@ export const StudentService = {
       ), clan_requests_agg AS (
         SELECT 
           clan_id,
-          COALESCE(BOOL_OR(mssv = $1::text AND status = 'pending'), false) AS has_pending_request,
-          COUNT(CASE WHEN status = 'pending' THEN 1 ELSE NULL END)::int AS pending_request_count
+          COALESCE(BOOL_OR(mssv = $1::text), false) AS has_pending_request,
+          COUNT(*)::int AS pending_request_count
         FROM clan_join_requests
+        WHERE status = 'pending'
         GROUP BY clan_id
       )
       SELECT 

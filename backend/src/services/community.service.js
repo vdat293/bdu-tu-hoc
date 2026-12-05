@@ -584,6 +584,31 @@ export const CommunityService = {
     // Chuẩn hóa danh sách đính kèm: ảnh R2 + Drive File/Folder/Video...
     const parsedAttachments = parsePostAttachments(attachments);
 
+    let finalPinned = normalizeBoolean(isPinned);
+
+    // Nếu là bài viết trong CLB: kiểm tra 3 quyền trong 1 wave trước khi mở transaction
+    if (cleanScope === 'clan') {
+      if (!/^\d+$/.test(cleanScopeId)) throw httpError('ID CLB không hợp lệ.');
+      const clanPerms = await PermissionService.canAllInClan(cleanMssv, cleanScopeId, [
+        'clan:post_create',
+        'clan:announcement_create',
+        'clan:post_pin'
+      ]);
+      if (!clanPerms['clan:post_create']) {
+        throw httpError('Bạn cần tham gia CLB này trước khi đăng bài.', 403);
+      }
+
+      // Chỉ Bang Chủ hoặc Phó Bang mới được gán nhãn thông báo chính thức hoặc ghim bài
+      if (cleanCategory === 'announcement' && !clanPerms['clan:announcement_create']) {
+        throw httpError('Chỉ Bang Chủ hoặc Phó Bang mới có quyền đăng bài Thông Báo của CLB.', 403);
+      }
+      if (finalPinned && !clanPerms['clan:post_pin']) {
+        finalPinned = false;
+      }
+    } else {
+      finalPinned = false;
+    }
+
     const createdPost = await transaction(async (client) => {
       // Đảm bảo tác giả tồn tại trong bảng students
       await client.query(`
@@ -591,32 +616,6 @@ export const CommunityService = {
         VALUES ($1, '', FALSE)
         ON CONFLICT (mssv) DO NOTHING;
       `, [cleanMssv]);
-
-      let finalPinned = normalizeBoolean(isPinned);
-
-      // Nếu là bài viết trong CLB: Kiểm tra quyền thành viên
-      if (cleanScope === 'clan') {
-        if (!/^\d+$/.test(cleanScopeId)) throw httpError('ID CLB không hợp lệ.');
-        const canPost = await PermissionService.canInClan(cleanMssv, cleanScopeId, 'clan:post_create');
-        if (!canPost) {
-          throw httpError('Bạn cần tham gia CLB này trước khi đăng bài.', 403);
-        }
-
-        const [canAnnounce, canPin] = await Promise.all([
-          PermissionService.canInClan(cleanMssv, cleanScopeId, 'clan:announcement_create'),
-          PermissionService.canInClan(cleanMssv, cleanScopeId, 'clan:post_pin')
-        ]);
-
-        // Chỉ Bang Chủ hoặc Phó Bang mới được gán nhãn thông báo chính thức hoặc ghim bài
-        if (cleanCategory === 'announcement' && !canAnnounce) {
-          throw httpError('Chỉ Bang Chủ hoặc Phó Bang mới có quyền đăng bài Thông Báo của CLB.', 403);
-        }
-        if (finalPinned && !canPin) {
-          finalPinned = false;
-        }
-      } else {
-        finalPinned = false;
-      }
 
       const sql = `
         INSERT INTO community_posts (
@@ -639,7 +638,7 @@ export const CommunityService = {
 
       const postRow = result.rows[0];
 
-      // Nếu có bình chọn, lưu vào community_polls và community_poll_options
+      // Nếu có bình chọn, lưu vào community_polls và batch insert community_poll_options
       if (cleanPoll) {
         const pollRes = await client.query(`
           INSERT INTO community_polls (post_id, question, is_multiple_choice)
@@ -648,12 +647,12 @@ export const CommunityService = {
         `, [postRow.id, cleanPoll.question, cleanPoll.isMultipleChoice]);
         const pollId = pollRes.rows[0].id;
 
-        for (const optText of cleanPoll.options) {
-          await client.query(`
-            INSERT INTO community_poll_options (poll_id, option_text, vote_count)
-            VALUES ($1, $2, 0);
-          `, [pollId, optText]);
-        }
+        await client.query(`
+          INSERT INTO community_poll_options (poll_id, option_text, vote_count)
+          SELECT $1, t.option_text, 0
+          FROM unnest($2::text[]) WITH ORDINALITY AS t(option_text, ord)
+          ORDER BY t.ord;
+        `, [pollId, cleanPoll.options]);
       }
 
       return postRow;
@@ -727,7 +726,7 @@ export const CommunityService = {
       const cleanSource = String(source).trim().toLowerCase();
       if (!POST_SOURCES.has(cleanSource)) throw httpError('Nguồn bài viết không hợp lệ.');
       params.push(cleanSource);
-      conditions.push(`COALESCE(p.source, 'portal') = $${params.length}`);
+      conditions.push(`p.source = $${params.length}`);
     }
 
     if (scope === 'clan' && viewerMssv) {
@@ -739,17 +738,19 @@ export const CommunityService = {
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
-
+    const countParams = [...params];
     const countSql = `SELECT COUNT(*) AS total FROM community_posts p ${whereClause};`;
-    const countResult = await query(countSql, params);
-    const total = Number(countResult.rows[0]?.total || 0);
 
-    params.push(cleanViewerMssv);
-    const viewerParamIndex = params.length;
-    params.push(safeLimit);
-    const limitIndex = params.length;
-    params.push(safeOffset);
-    const offsetIndex = params.length;
+    const listParams = [...params, cleanViewerMssv, safeLimit, safeOffset];
+    const viewerParamIndex = params.length + 1;
+    const limitIndex = params.length + 2;
+    const offsetIndex = params.length + 3;
+
+    const orderByClause = scope === 'clan'
+      ? 'p.is_pinned DESC, p.created_at DESC'
+      : (scope && scope !== 'forum'
+        ? 'p.created_at DESC'
+        : `CASE WHEN p.scope = 'clan' THEN p.is_pinned ELSE false END DESC, p.created_at DESC`);
 
     const listSql = `
       SELECT 
@@ -763,8 +764,8 @@ export const CommunityService = {
         p.like_count,
         p.comment_count,
         COALESCE(p.category, 'discussion') AS category,
-        COALESCE(p.is_pinned, false) AS is_pinned,
-        COALESCE(p.source, 'portal') AS source,
+        p.is_pinned,
+        p.source,
         p.created_at,
         p.updated_at,
         p.edited_at,
@@ -785,19 +786,19 @@ export const CommunityService = {
       LEFT JOIN community_post_likes l 
         ON p.id = l.post_id AND l.mssv = $${viewerParamIndex}::text
       ${whereClause}
-      ORDER BY 
-        CASE WHEN p.scope = 'clan' THEN COALESCE(p.is_pinned, false) ELSE false END DESC,
-        p.created_at DESC
+      ORDER BY ${orderByClause}
       LIMIT $${limitIndex} OFFSET $${offsetIndex};
     `;
 
-    const listResult = await query(listSql, params);
-
-    // Quyền kiểm duyệt toàn hệ thống chỉ cần tra một lần cho cả trang; riêng
-    // quyền theo CLB thì cache theo scope_id để không nổ truy vấn mỗi bài.
-    const moderation = cleanViewerMssv
-      ? await PermissionService.canAll(cleanViewerMssv, ['community:post_update_any', 'community:post_delete_any'])
-      : {};
+    // Chạy song song count, list và tra quyền kiểm duyệt toàn cục trong 1 wave
+    const [countResult, listResult, moderation] = await Promise.all([
+      query(countSql, countParams),
+      query(listSql, listParams),
+      cleanViewerMssv
+        ? PermissionService.canAll(cleanViewerMssv, ['community:post_update_any', 'community:post_delete_any'])
+        : Promise.resolve({})
+    ]);
+    const total = Number(countResult.rows[0]?.total || 0);
     const canEditAny = Boolean(moderation['community:post_update_any']);
     const canDeleteAny = Boolean(moderation['community:post_delete_any']);
     const roleLevels = canDeleteAny && cleanViewerMssv
@@ -862,16 +863,39 @@ export const CommunityService = {
       });
     }
 
-    const enriched = await enrichCommunityIdentities(posts);
-    const withPolls = await attachPollsToPosts(enriched, cleanViewerMssv);
-    const withMentions = await attachMentionsToPosts(withPolls);
+    const [enriched, withPolls, withMentions] = await Promise.all([
+      enrichCommunityIdentities(posts),
+      attachPollsToPosts(posts.map((p) => ({ id: p.id })), cleanViewerMssv),
+      attachMentionsToPosts(posts.map((p) => ({ id: p.id })))
+    ]);
+    const hydratedPosts = enriched.map((post, idx) => ({
+      ...post,
+      poll: withPolls[idx]?.poll ?? null,
+      mentions: withMentions[idx]?.mentions || []
+    }));
 
     return {
       total,
-      posts: withMentions,
+      posts: hydratedPosts,
       limit: safeLimit,
       offset: safeOffset
     };
+  },
+
+  /**
+   * Đọc tối thiểu metadata định tuyến realtime/mention của bài viết (tránh gọi getPostById ~10 query).
+   */
+  async getPostRoutingMeta(postId) {
+    const cleanPostId = normalizePostId(postId);
+    if (!cleanPostId || !isDatabaseConfigured()) return null;
+    const result = await query(
+      `SELECT id, scope, scope_id, COALESCE(category, 'discussion') AS category
+       FROM community_posts
+       WHERE id = $1 AND deleted_at IS NULL
+       LIMIT 1;`,
+      [cleanPostId]
+    );
+    return result.rows[0] || null;
   },
 
   /**
@@ -969,10 +993,17 @@ export const CommunityService = {
         is_anonymous: row.is_anonymous
       }
     };
-    const enriched = await enrichCommunityIdentities([post]);
-    const withPolls = await attachPollsToPosts(enriched, cleanViewerMssv);
-    const withMentions = await attachMentionsToPosts(withPolls);
-    return withMentions[0] || null;
+    const [enriched, withPolls, withMentions] = await Promise.all([
+      enrichCommunityIdentities([post]),
+      attachPollsToPosts([{ id: post.id }], cleanViewerMssv),
+      attachMentionsToPosts([{ id: post.id }])
+    ]);
+    if (!enriched[0]) return null;
+    return {
+      ...enriched[0],
+      poll: withPolls[0]?.poll ?? null,
+      mentions: withMentions[0]?.mentions || []
+    };
   },
 
   /**
@@ -1051,15 +1082,9 @@ export const CommunityService = {
     if (cleanTitle !== null && !cleanTitle) throw httpError('Tiêu đề bài viết không được để trống.');
     if (cleanTitle !== null && cleanTitle.length > MAX_TITLE_LENGTH) throw httpError(`Tiêu đề không được vượt quá ${MAX_TITLE_LENGTH} ký tự.`);
     if (cleanContent !== null && cleanContent.length > MAX_CONTENT_LENGTH) throw httpError(`Nội dung không được vượt quá ${MAX_CONTENT_LENGTH} ký tự.`);
-    if (cleanContent !== null && !cleanContent) {
-      // Cho phép bài chỉ có ảnh: kiểm tra attachments mới (nếu client gửi)
-      // hoặc attachments hiện tại của bài trước khi báo lỗi.
-      const isRichAttachment = (item) => MediaUploadService.isImageAttachment(item) || isGradeCardAttachment(item);
-      const hasRich = Array.isArray(attachments)
-        ? attachments.some(isRichAttachment)
-        : Boolean((await query('SELECT attachments FROM community_posts WHERE id = $1', [cleanPostId]))
-          .rows[0]?.attachments?.some(isRichAttachment));
-      if (!hasRich) throw httpError('Nội dung bài viết không được để trống.');
+    const isRichAttachment = (item) => MediaUploadService.isImageAttachment(item) || isGradeCardAttachment(item);
+    if (cleanContent !== null && !cleanContent && Array.isArray(attachments) && !attachments.some(isRichAttachment)) {
+      throw httpError('Nội dung bài viết không được để trống.');
     }
     if (attachments !== undefined && !Array.isArray(attachments)) throw httpError('Danh sách tệp đính kèm không hợp lệ.');
     if (Array.isArray(attachments) && attachments.length > MAX_ATTACHMENTS) {
@@ -1081,6 +1106,11 @@ export const CommunityService = {
       const postRow = postResult.rows[0];
       if (postRow.deleted_at) throw httpError('Bài viết đã bị xoá và không thể chỉnh sửa.', 410);
       previousAttachments = postRow.attachments;
+
+      if (cleanContent !== null && !cleanContent && !Array.isArray(attachments)) {
+        const hasRich = Array.isArray(postRow.attachments) && postRow.attachments.some(isRichAttachment);
+        if (!hasRich) throw httpError('Nội dung bài viết không được để trống.');
+      }
 
       const isAuthor = postRow.author_mssv === cleanRequester;
       const canEdit = isAuthor || (await PermissionService.can(cleanRequester, 'community:post_update_any'));
@@ -1202,27 +1232,34 @@ export const CommunityService = {
         DO UPDATE SET option_id = EXCLUDED.option_id, created_at = NOW();
       `, [cleanPollId, cleanOptionId, cleanMssv]);
 
-      // 5. Đồng bộ lại vote_count cho toàn bộ options của poll này
-      await client.query(`
-        UPDATE community_poll_options o
-        SET vote_count = (
-          SELECT COUNT(*)::int FROM community_poll_votes v WHERE v.option_id = o.id
-        )
-        WHERE o.poll_id = $1;
-      `, [cleanPollId]);
-
-      // 6. Trả về chi tiết poll đã cập nhật
+      // 5. Đồng bộ vote_count (1 lần aggregate thay vì correlated subquery) và trả về danh sách option
       const updatedOptions = await client.query(`
-        SELECT 
-          o.id,
-          o.option_text AS text,
-          o.vote_count,
-          (v.option_id IS NOT NULL) AS is_voted
-        FROM community_poll_options o
-        LEFT JOIN community_poll_votes v ON o.id = v.option_id AND v.mssv = $2::text
-        WHERE o.poll_id = $1
-        ORDER BY o.id ASC;
-      `, [cleanPollId, cleanMssv]);
+        WITH vote_counts AS (
+          SELECT option_id, COUNT(*)::int AS cnt
+          FROM community_poll_votes
+          WHERE poll_id = $1
+          GROUP BY option_id
+        ),
+        updated AS (
+          UPDATE community_poll_options o
+          SET vote_count = COALESCE(vc.cnt, 0)
+          FROM (
+            SELECT o2.id, vote_counts.cnt
+            FROM community_poll_options o2
+            LEFT JOIN vote_counts ON vote_counts.option_id = o2.id
+            WHERE o2.poll_id = $1
+          ) vc
+          WHERE o.id = vc.id
+          RETURNING o.id, o.option_text AS text, o.vote_count
+        )
+        SELECT
+          u.id,
+          u.text,
+          u.vote_count,
+          (u.id = $2::bigint) AS is_voted
+        FROM updated u
+        ORDER BY u.id ASC;
+      `, [cleanPollId, cleanOptionId]);
 
       const totalVotes = updatedOptions.rows.reduce((sum, o) => sum + Number(o.vote_count || 0), 0);
       const optionsWithPercent = updatedOptions.rows.map((o) => ({
@@ -1247,7 +1284,8 @@ export const CommunityService = {
    * từ các bài viết trong CLB kèm thông tin bài viết gốc.
    */
   async getClanDocuments(clanId, { type = null, search = null, limit = 50, offset = 0, viewerMssv = null } = {}) {
-    if (!isDatabaseConfigured() || !clanId) return { total: 0, documents: [], stats: { total_files: 0, folders: 0, files: 0, videos: 0, links: 0 } };
+    const emptyStats = { total_files: 0, folders: 0, files: 0, videos: 0, links: 0 };
+    if (!isDatabaseConfigured() || !clanId) return { total: 0, documents: [], stats: emptyStats };
     const cleanClanId = String(clanId).trim();
     if (!/^\d+$/.test(cleanClanId)) throw httpError('ID CLB không hợp lệ.');
     if (viewerMssv) {
@@ -1256,94 +1294,120 @@ export const CommunityService = {
     }
     const safeLimit = Math.trunc(Math.max(1, Math.min(100, Number(limit) || 50)));
     const safeOffset = Math.trunc(Math.max(0, Number(offset) || 0));
+    const cleanType = type && type !== 'all' ? String(type).trim() : null;
+    const cleanSearch = search && String(search).trim() ? String(search).trim().toLowerCase() : null;
 
     const sql = `
-      SELECT 
-        p.id AS post_id,
-        p.title AS post_title,
-        p.category,
-        p.created_at AS post_created_at,
-        p.is_anonymous,
-        p.attachments,
-        s.full_name AS author_name,
-        p.author_mssv,
-        sc.role AS author_clan_role,
-        crl.display_name AS author_role_label,
-        crl.color AS author_role_color
-      FROM community_posts p
-      JOIN students s ON p.author_mssv = s.mssv
-      LEFT JOIN student_clans sc ON sc.clan_id = p.scope_id::bigint AND sc.mssv = p.author_mssv
-      LEFT JOIN clan_role_labels crl ON sc.clan_id = crl.clan_id AND sc.role = crl.role_key
-      WHERE p.scope = 'clan' 
-        AND p.scope_id = $1 
-        AND p.deleted_at IS NULL
-        AND jsonb_array_length(p.attachments) > 0
-      ORDER BY 
-        CASE WHEN p.scope = 'clan' THEN COALESCE(p.is_pinned, false) ELSE false END DESC,
-        p.created_at DESC;
+      WITH raw_docs AS (
+        SELECT
+          p.id AS post_id,
+          p.title AS post_title,
+          p.category,
+          p.is_pinned,
+          p.created_at AS post_created_at,
+          p.is_anonymous,
+          p.author_mssv,
+          sc.role AS author_clan_role,
+          crl.display_name AS author_role_label,
+          crl.color AS author_role_color,
+          (att.ord - 1) AS att_idx,
+          COALESCE(NULLIF(att.item->>'type', ''), 'link') AS doc_type,
+          COALESCE(NULLIF(att.item->>'title', ''), 'Tài liệu học tập') AS doc_title,
+          att.item->>'url' AS doc_url,
+          NULLIF(att.item->>'embed_url', '') AS embed_url,
+          COALESCE(NULLIF(att.item->>'direct_url', ''), att.item->>'url') AS direct_url,
+          NULLIF(att.item->>'download_url', '') AS download_url,
+          CASE
+            WHEN p.is_anonymous THEN 'Sinh viên giấu tên'
+            ELSE COALESCE(NULLIF(s.full_name, ''), p.author_mssv)
+          END AS author_display
+        FROM community_posts p
+        JOIN students s ON p.author_mssv = s.mssv
+        LEFT JOIN student_clans sc ON sc.clan_id = $1::bigint AND sc.mssv = p.author_mssv
+        LEFT JOIN clan_role_labels crl ON sc.clan_id = crl.clan_id AND sc.role = crl.role_key
+        CROSS JOIN LATERAL jsonb_array_elements(p.attachments) WITH ORDINALITY AS att(item, ord)
+        WHERE p.scope = 'clan'
+          AND p.scope_id = $1
+          AND p.deleted_at IS NULL
+          AND jsonb_array_length(p.attachments) > 0
+          AND jsonb_typeof(att.item) = 'object'
+          AND COALESCE(att.item->>'url', '') <> ''
+      ),
+      stats AS (
+        SELECT
+          COUNT(*)::int AS total_files,
+          COUNT(*) FILTER (WHERE doc_type = 'drive_folder')::int AS folders,
+          COUNT(*) FILTER (WHERE doc_type = 'drive_file')::int AS files,
+          COUNT(*) FILTER (WHERE doc_type IN ('drive_video', 'youtube'))::int AS videos,
+          COUNT(*) FILTER (WHERE doc_type = 'link')::int AS links
+        FROM raw_docs
+      ),
+      filtered AS (
+        SELECT *
+        FROM raw_docs
+        WHERE ($2::text IS NULL OR ($2 = 'video' AND doc_type IN ('drive_video', 'youtube')) OR ($2 <> 'video' AND doc_type = $2))
+          AND (
+            $3::text IS NULL
+            OR POSITION($3 IN LOWER(doc_title)) > 0
+            OR POSITION($3 IN LOWER(COALESCE(post_title, ''))) > 0
+            OR POSITION($3 IN LOWER(COALESCE(author_display, ''))) > 0
+          )
+      ),
+      paged AS (
+        SELECT *
+        FROM filtered
+        ORDER BY is_pinned DESC, post_created_at DESC, att_idx ASC
+        LIMIT $4 OFFSET $5
+      )
+      SELECT
+        (SELECT COUNT(*)::int FROM filtered) AS total,
+        (SELECT row_to_json(stats) FROM stats) AS stats,
+        COALESCE(
+          (
+            SELECT jsonb_agg(
+              jsonb_build_object(
+                'id', post_id::text || '_' || att_idx::text,
+                'post_id', post_id::text,
+                'post_title', post_title,
+                'category', category,
+                'type', doc_type,
+                'title', doc_title,
+                'url', doc_url,
+                'embed_url', embed_url,
+                'direct_url', direct_url,
+                'download_url', download_url,
+                'author_name', author_display,
+                'author_mssv', CASE WHEN is_anonymous THEN NULL ELSE author_mssv END,
+                'author_clan_role', CASE WHEN is_anonymous THEN NULL ELSE author_clan_role END,
+                'author_role_label', CASE WHEN is_anonymous THEN NULL ELSE author_role_label END,
+                'author_role_color', CASE WHEN is_anonymous THEN NULL ELSE author_role_color END,
+                'created_at', post_created_at
+              )
+              ORDER BY is_pinned DESC, post_created_at DESC, att_idx ASC
+            )
+            FROM paged
+          ),
+          '[]'::jsonb
+        ) AS documents;
     `;
-    const result = await query(sql, [cleanClanId]);
-
-    let docs = [];
-    result.rows.forEach((row) => {
-      const isAnon = Boolean(row.is_anonymous);
-      const authorDisplay = isAnon ? 'Sinh viên giấu tên' : (row.author_name || row.author_mssv);
-      const attachments = Array.isArray(row.attachments) ? row.attachments : [];
-      attachments.forEach((att, idx) => {
-        if (!att || !att.url) return;
-        docs.push({
-          id: `${row.post_id}_${idx}`,
-          post_id: row.post_id,
-          post_title: row.post_title,
-          category: row.category,
-          type: att.type || 'link',
-          title: att.title || 'Tài liệu học tập',
-          url: att.url,
-          embed_url: att.embed_url || null,
-          direct_url: att.direct_url || att.url,
-          download_url: att.download_url || null,
-          author_name: authorDisplay,
-          author_mssv: isAnon ? null : row.author_mssv,
-          author_clan_role: isAnon ? null : row.author_clan_role,
-          author_role_label: isAnon ? null : (row.author_role_label || null),
-          author_role_color: isAnon ? null : (row.author_role_color || null),
-          created_at: row.post_created_at
-        });
-      });
-    });
-
-    const stats = {
-      total_files: docs.length,
-      folders: docs.filter(d => d.type === 'drive_folder').length,
-      files: docs.filter(d => d.type === 'drive_file').length,
-      videos: docs.filter(d => d.type === 'drive_video' || d.type === 'youtube').length,
-      links: docs.filter(d => d.type === 'link').length
-    };
-
-    if (type && type !== 'all') {
-      if (type === 'video') {
-        docs = docs.filter((d) => d.type === 'drive_video' || d.type === 'youtube');
-      } else {
-        docs = docs.filter((d) => d.type === type);
-      }
-    }
-
-    if (search && String(search).trim()) {
-      const q = String(search).trim().toLowerCase();
-      docs = docs.filter((d) => 
-        d.title.toLowerCase().includes(q) || 
-        d.post_title.toLowerCase().includes(q) || 
-        d.author_name.toLowerCase().includes(q)
-      );
-    }
-
-    const total = docs.length;
-    const paginated = docs.slice(safeOffset, safeOffset + safeLimit);
+    const result = await query(sql, [cleanClanId, cleanType, cleanSearch, safeLimit, safeOffset]);
+    const row = result.rows[0] || {};
+    const stats = row.stats || emptyStats;
+    const documents = (Array.isArray(row.documents) ? row.documents : []).map((doc) => ({
+      ...doc,
+      created_at: doc.created_at ? new Date(doc.created_at) : null
+    }));
 
     return {
-      total,
-      documents: paginated,
-      stats
+      total: Number(row.total || 0),
+      documents,
+      stats: {
+        total_files: Number(stats.total_files || 0),
+        folders: Number(stats.folders || 0),
+        files: Number(stats.files || 0),
+        videos: Number(stats.videos || 0),
+        links: Number(stats.links || 0)
+      }
     };
   },
 
@@ -1375,41 +1439,35 @@ export const CommunityService = {
         ON CONFLICT (mssv) DO NOTHING;
       `, [cleanMssv]);
 
-      // Kiểm tra đã like chưa
-      const checkLike = await client.query(
-        'SELECT 1 FROM community_post_likes WHERE post_id = $1 AND mssv = $2',
+      // Xoá trực tiếp để biết trạng thái like trước đó (bỏ 1 SELECT + 1 SELECT sau UPDATE)
+      const deleted = await client.query(
+        'DELETE FROM community_post_likes WHERE post_id = $1 AND mssv = $2 RETURNING 1',
         [cleanPostId, cleanMssv]
       );
 
       let liked = false;
-      if (checkLike.rowCount > 0) {
-        // Đã like -> Hủy like (Unlike)
-        await client.query(
-          'DELETE FROM community_post_likes WHERE post_id = $1 AND mssv = $2',
-          [cleanPostId, cleanMssv]
-        );
-        await client.query(
-          'UPDATE community_posts SET like_count = GREATEST(0, like_count - 1), updated_at = NOW() WHERE id = $1',
+      let updatedPost;
+      if (deleted.rowCount > 0) {
+        updatedPost = await client.query(
+          'UPDATE community_posts SET like_count = GREATEST(0, like_count - 1), updated_at = NOW() WHERE id = $1 RETURNING like_count',
           [cleanPostId]
         );
         liked = false;
       } else {
-        // Chưa like -> Like
         await client.query(
           'INSERT INTO community_post_likes (post_id, mssv) VALUES ($1, $2)',
           [cleanPostId, cleanMssv]
         );
-        await client.query(
-          'UPDATE community_posts SET like_count = like_count + 1, updated_at = NOW() WHERE id = $1',
+        updatedPost = await client.query(
+          'UPDATE community_posts SET like_count = like_count + 1, updated_at = NOW() WHERE id = $1 RETURNING like_count',
           [cleanPostId]
         );
         liked = true;
       }
 
-      const postRow = await client.query('SELECT like_count FROM community_posts WHERE id = $1', [cleanPostId]);
       return {
         liked,
-        like_count: Number(postRow.rows[0]?.like_count || 0)
+        like_count: Number(updatedPost.rows[0]?.like_count || 0)
       };
     });
   },
@@ -1489,18 +1547,20 @@ export const CommunityService = {
         JSON.stringify(cleanAttachments)
       ]);
 
-      await client.query(
-        'UPDATE community_posts SET comment_count = comment_count + 1, updated_at = NOW() WHERE id = $1',
+      const updatedCount = await client.query(
+        'UPDATE community_posts SET comment_count = comment_count + 1, updated_at = NOW() WHERE id = $1 RETURNING comment_count',
         [cleanPostId]
       );
 
-      return result.rows[0];
+      return {
+        row: result.rows[0],
+        comment_count: Number(updatedCount.rows[0]?.comment_count || 0)
+      };
     });
-    const safeComment = await this.getCommentById(createdComment.id, cleanMssv);
-    const countResult = await query('SELECT comment_count FROM community_posts WHERE id = $1', [cleanPostId]);
+    const safeComment = await this.getCommentById(createdComment.row.id, cleanMssv);
     return {
       ...safeComment,
-      comment_count: Number(countResult.rows[0]?.comment_count || 0)
+      comment_count: createdComment.comment_count
     };
   },
 
@@ -1529,10 +1589,12 @@ export const CommunityService = {
       throw httpError('Bạn không có quyền sửa bình luận trong bài viết này.', 403);
     }
 
-    const previous = await query(
-      'SELECT attachments FROM community_post_comments WHERE id = $1 AND post_id = $2 AND author_mssv = $3 AND deleted_at IS NULL',
-      [cleanCommentId, cleanPostId, cleanRequester]
-    );
+    const previous = parsedAttachments !== null
+      ? await query(
+          'SELECT attachments FROM community_post_comments WHERE id = $1 AND post_id = $2 AND author_mssv = $3 AND deleted_at IS NULL',
+          [cleanCommentId, cleanPostId, cleanRequester]
+        )
+      : null;
 
     const result = await query(`
       UPDATE community_post_comments
@@ -1550,7 +1612,7 @@ export const CommunityService = {
     ]);
     if (!result.rowCount) throw httpError('Không tìm thấy bình luận hoặc bạn không có quyền sửa.', 403);
     if (parsedAttachments) {
-      await deleteRemovedImageObjects(previous.rows[0]?.attachments, parsedAttachments, 'comments/');
+      await deleteRemovedImageObjects(previous?.rows?.[0]?.attachments, parsedAttachments, 'comments/');
     }
     return this.getCommentById(cleanCommentId, cleanRequester);
   },
@@ -1585,6 +1647,7 @@ export const CommunityService = {
       if (!canDelete) throw httpError('Bạn không có quyền xóa bình luận này.', 403);
 
       let deletedCount = 0;
+      let nextCommentCount = Number(row.comment_count || 0);
       if (!row.deleted_at) {
         const deletedComments = await client.query(`
           WITH RECURSIVE comment_tree AS (
@@ -1606,19 +1669,20 @@ export const CommunityService = {
           RETURNING comment.id;
         `, [cleanCommentId, cleanPostId, cleanRequester, String(reason || 'user_request').slice(0, 200)]);
         deletedCount = deletedComments.rowCount;
-        await client.query(`
+        const count = await client.query(`
           UPDATE community_posts
           SET comment_count = GREATEST(0, comment_count - $2), updated_at = NOW()
-          WHERE id = $1;
+          WHERE id = $1
+          RETURNING comment_count;
         `, [cleanPostId, deletedCount]);
+        nextCommentCount = Number(count.rows[0]?.comment_count || 0);
       }
-      const count = await client.query('SELECT comment_count FROM community_posts WHERE id = $1', [cleanPostId]);
       return {
         deleted: true,
         id: cleanCommentId,
         post_id: cleanPostId,
         deleted_count: deletedCount,
-        comment_count: Number(count.rows[0]?.comment_count || 0)
+        comment_count: nextCommentCount
       };
     });
   },
@@ -1648,9 +1712,15 @@ export const CommunityService = {
       canModerate = await PermissionService.can(cleanViewer, 'community:comment_delete_any');
     }
     const mapped = mapCommentRow(row, cleanViewer, { canModerate });
-    const withMentions = await attachMentionsToComments([mapped]);
-    const enriched = await enrichCommunityIdentities(withMentions);
-    return enriched[0] || null;
+    const [enriched, withMentions] = await Promise.all([
+      enrichCommunityIdentities([mapped]),
+      attachMentionsToComments([{ id: mapped.id }])
+    ]);
+    if (!enriched[0]) return null;
+    return {
+      ...enriched[0],
+      mentions: withMentions[0]?.mentions || []
+    };
   },
 
   /**
@@ -1696,7 +1766,13 @@ export const CommunityService = {
       canModerate = await PermissionService.can(cleanViewerMssv, 'community:comment_delete_any');
     }
     const comments = result.rows.map((row) => mapCommentRow(row, cleanViewerMssv, { canModerate }));
-    const withMentions = await attachMentionsToComments(comments);
-    return enrichCommunityIdentities(withMentions);
+    const [enriched, withMentions] = await Promise.all([
+      enrichCommunityIdentities(comments),
+      attachMentionsToComments(comments.map((c) => ({ id: c.id })))
+    ]);
+    return enriched.map((comment, idx) => ({
+      ...comment,
+      mentions: withMentions[idx]?.mentions || []
+    }));
   }
 };

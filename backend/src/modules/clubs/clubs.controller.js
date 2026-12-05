@@ -52,7 +52,7 @@ export const ClubsController = {
         description,
         avatarUrl,
         leaderMssv: mssv,
-        enforcePermission: true
+        enforcePermission: false
       });
       return res.status(201).json({ result: true, data: clan });
     } catch (err) {
@@ -151,7 +151,7 @@ export const ClubsController = {
     try {
       const viewerMssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization || '');
       const isMember = await StudentService.isClanMember(req.params.id, viewerMssv);
-      const isModerator = await PermissionService.can(viewerMssv, 'community:mod_access');
+      const isModerator = isMember ? false : await PermissionService.can(viewerMssv, 'community:mod_access');
       if (!isMember && !isModerator) {
         return res.status(403).json({
           result: false,

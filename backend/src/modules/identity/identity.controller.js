@@ -106,8 +106,14 @@ export const IdentityController = {
       if (!mssv) {
         return res.status(400).json({ result: false, message: 'Thiếu MSSV cần xem hồ sơ.' });
       }
-      const presentation = await IdentityPresentationService.getPresentation(mssv);
-      let snapshot = await AcademicSnapshotService.getSnapshot(mssv).catch(() => null);
+      const [presentation, initialSnapshot, ranking] = await Promise.all([
+        IdentityPresentationService.getPresentation(mssv),
+        AcademicSnapshotService.getSnapshot(mssv).catch(() => null),
+        AcademicRankingService.hasDatabase()
+          ? AcademicRankingService.getLatestByMssv(mssv).catch(() => null)
+          : Promise.resolve(null)
+      ]);
+      let snapshot = initialSnapshot;
       // Chính chủ mở hồ sơ mà chưa có snapshot (user cũ chưa đăng nhập lại):
       // chụp ngay từ payload điểm BDU đang có token, để GPA hệ 10 không trống.
       if (!snapshot && requesterMssv === mssv) {
@@ -118,9 +124,6 @@ export const IdentityController = {
           console.warn('[AcademicSnapshot] Không thể chụp học lực khi mở hồ sơ:', snapshotError.message);
         }
       }
-      const ranking = AcademicRankingService.hasDatabase()
-        ? await AcademicRankingService.getLatestByMssv(mssv).catch(() => null)
-        : null;
       const toNumberOrNull = (value) => {
         const number = Number(value);
         return value === null || value === undefined || !Number.isFinite(number) ? null : number;

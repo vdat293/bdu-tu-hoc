@@ -302,21 +302,24 @@ export async function getFeatures({ timeRange } = {}, runner) {
     ${filter}
     GROUP BY feature_id
     ORDER BY requests DESC;`;
-  const currentRes = await exec(currentSql, []);
-
-  // So với kỳ dài bằng ngay trước đó; `all` không có kỳ trước nên bỏ qua.
-  const prevMap = new Map();
-  if (interval) {
-    const prevSql = `
+  const prevSql = interval
+    ? `
       SELECT ${caseSql} AS feature_id, COUNT(*)::int AS requests
       FROM traffic_logs
       WHERE created_at >= NOW() - (${interval} * 2)
         AND created_at < NOW() - ${interval}
-      GROUP BY feature_id;`;
-    const prevRes = await exec(prevSql, []);
-    for (const row of prevRes.rows ?? []) {
-      prevMap.set(featureIdFromRow(row), num(row?.requests));
-    }
+      GROUP BY feature_id;`
+    : null;
+
+  const [currentRes, prevRes] = await Promise.all([
+    exec(currentSql, []),
+    prevSql ? exec(prevSql, []) : Promise.resolve({ rows: [] })
+  ]);
+
+  // So với kỳ dài bằng ngay trước đó; `all` không có kỳ trước nên bỏ qua.
+  const prevMap = new Map();
+  for (const row of prevRes.rows ?? []) {
+    prevMap.set(featureIdFromRow(row), num(row?.requests));
   }
 
   // Gom qua `bucketByFeature` (hàm thuần Task 2) để production và test dùng
@@ -451,35 +454,44 @@ export async function getCohort({ timeRange } = {}, runner) {
     GROUP BY date
     ORDER BY date ASC;`;
   const totalsSql = `
-    WITH window_logs AS (
-      SELECT mssv, created_at FROM traffic_logs
+    WITH window_users AS (
+      SELECT DISTINCT mssv FROM traffic_logs
       WHERE mssv IS NOT NULL AND created_at >= NOW() - ${interval}
     ),
     first_seen AS (
       SELECT mssv, MIN(created_at) AS first_at
-      FROM traffic_logs WHERE mssv IS NOT NULL GROUP BY mssv
+      FROM traffic_logs
+      WHERE mssv IS NOT NULL AND mssv IN (SELECT mssv FROM window_users)
+      GROUP BY mssv
     ),
-    last7 AS (
-      SELECT DISTINCT mssv FROM traffic_logs
-      WHERE mssv IS NOT NULL AND created_at >= NOW() - INTERVAL '7 days'
+    window_agg AS (
+      SELECT
+        COUNT(*)::int AS active,
+        COUNT(*) FILTER (WHERE f.first_at >= NOW() - ${interval})::int AS new,
+        COUNT(*) FILTER (WHERE f.first_at < NOW() - ${interval})::int AS returning
+      FROM window_users w
+      JOIN first_seen f ON f.mssv = w.mssv
     ),
-    prev7 AS (
-      SELECT DISTINCT mssv FROM traffic_logs
-      WHERE mssv IS NOT NULL
-        AND created_at >= NOW() - INTERVAL '14 days'
-        AND created_at < NOW() - INTERVAL '7 days'
+    recent14 AS (
+      SELECT
+        mssv,
+        BOOL_OR(created_at >= NOW() - INTERVAL '1 day') AS in_1d,
+        BOOL_OR(created_at >= NOW() - INTERVAL '7 days') AS in_7d,
+        BOOL_OR(created_at < NOW() - INTERVAL '7 days') AS in_prev7d
+      FROM traffic_logs
+      WHERE mssv IS NOT NULL AND created_at >= NOW() - INTERVAL '14 days'
+      GROUP BY mssv
+    ),
+    retention_agg AS (
+      SELECT
+        COUNT(*) FILTER (WHERE in_1d)::int AS dau,
+        COUNT(*) FILTER (WHERE in_7d)::int AS wau,
+        COUNT(*) FILTER (WHERE in_7d AND in_prev7d)::int AS also_prev,
+        COUNT(*) FILTER (WHERE in_7d)::int AS active7
+      FROM recent14
     )
-    SELECT
-      (SELECT COUNT(DISTINCT mssv)::int FROM window_logs) AS active,
-      (SELECT COUNT(DISTINCT w.mssv)::int FROM window_logs w
-        JOIN first_seen f ON f.mssv = w.mssv WHERE f.first_at >= NOW() - ${interval}) AS new,
-      (SELECT COUNT(DISTINCT w.mssv)::int FROM window_logs w
-        JOIN first_seen f ON f.mssv = w.mssv WHERE f.first_at < NOW() - ${interval}) AS returning,
-      (SELECT COUNT(DISTINCT mssv)::int FROM traffic_logs
-        WHERE mssv IS NOT NULL AND created_at >= NOW() - INTERVAL '1 day') AS dau,
-      (SELECT COUNT(*)::int FROM last7) AS wau,
-      (SELECT COUNT(*)::int FROM last7 l JOIN prev7 p ON p.mssv = l.mssv) AS also_prev,
-      (SELECT COUNT(*)::int FROM last7) AS active7;`;
+    SELECT w.active, w.new, w.returning, r.dau, r.wau, r.also_prev, r.active7
+    FROM window_agg w CROSS JOIN retention_agg r;`;
   const [bucketsRes, totalsRes] = await Promise.all([exec(bucketsSql, []), exec(totalsSql, [])]);
 
   const dayBuckets = (bucketsRes.rows ?? []).map((row) => ({

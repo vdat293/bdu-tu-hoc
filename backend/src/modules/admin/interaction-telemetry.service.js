@@ -530,18 +530,32 @@ export const InteractionTelemetryService = {
     const studentMap = new Map();
 
     const exec = runner ?? (isDatabaseConfigured() ? query : null);
-    if (exec && mssvList.length > 0) {
-      try {
-        const res = await exec(
-          `SELECT mssv, full_name, class_code, faculty_code FROM students WHERE mssv = ANY($1::text[]);`,
-          [mssvList]
-        );
-        for (const row of res.rows ?? []) {
-          studentMap.set(row.mssv, row);
-        }
-      } catch {
-        // Ignore lookup error for live view
-      }
+    const needsDbFeed = Boolean(exec && recentBuffer.length < 25);
+
+    const [studentsRes, dbFeedRes] = await Promise.all([
+      exec && mssvList.length > 0
+        ? exec(
+            `SELECT mssv, full_name, class_code, faculty_code FROM students WHERE mssv = ANY($1::text[]);`,
+            [mssvList]
+          ).catch(() => null)
+        : Promise.resolve(null),
+      needsDbFeed
+        ? exec(`
+            SELECT u.id, u.session_id, u.mssv, COALESCE(u.full_name, s.full_name) AS full_name,
+                   u.event_type, u.event_name, u.feature_id, u.page_path, u.page_title,
+                   u.target_label, u.target_id, u.duration_ms, u.device_type, u.os, u.browser,
+                   u.created_at
+            FROM user_interaction_events u
+            LEFT JOIN students s ON s.mssv = u.mssv
+            WHERE u.created_at >= NOW() - INTERVAL '24 hours'
+            ORDER BY u.created_at DESC
+            LIMIT 40;
+          `, []).catch(() => null)
+        : Promise.resolve(null)
+    ]);
+
+    for (const row of studentsRes?.rows ?? []) {
+      studentMap.set(row.mssv, row);
     }
 
     const onlineUsers = activeEntries.map((entry) => {
@@ -589,51 +603,36 @@ export const InteractionTelemetryService = {
       return st ? { ...item, fullName: st.full_name || item.fullName } : item;
     });
 
-    if (exec && recentFeed.length < 25) {
-      try {
-        const dbRes = await exec(`
-          SELECT u.id, u.session_id, u.mssv, COALESCE(u.full_name, s.full_name) AS full_name,
-                 u.event_type, u.event_name, u.feature_id, u.page_path, u.page_title,
-                 u.target_label, u.target_id, u.duration_ms, u.device_type, u.os, u.browser,
-                 u.created_at
-          FROM user_interaction_events u
-          LEFT JOIN students s ON s.mssv = u.mssv
-          WHERE u.created_at >= NOW() - INTERVAL '24 hours'
-          ORDER BY u.created_at DESC
-          LIMIT 40;
-        `, []);
-        const seenTimeKeys = new Set(
-          recentFeed.map((e) => `${e.sessionId}:${e.eventType}:${e.pagePath}:${e.createdAt}`)
-        );
-        for (const row of dbRes.rows ?? []) {
-          const createdAtIso = new Date(row.created_at).toISOString();
-          const dedupKey = `${row.session_id}:${row.event_type}:${row.page_path}:${createdAtIso}`;
-          if (seenTimeKeys.has(dedupKey)) continue;
-          const mapped = {
-            id: `db-${row.id}`,
-            sessionId: row.session_id,
-            mssv: row.mssv,
-            fullName: row.full_name,
-            eventType: row.event_type,
-            eventName: row.event_name,
-            featureId: row.feature_id,
-            featureLabel: featureLabelForId(row.feature_id),
-            pagePath: row.page_path,
-            pageTitle: row.page_title || describePage(row.page_path).title,
-            targetLabel: row.target_label,
-            targetId: row.target_id,
-            durationMs: row.duration_ms,
-            actionLabel: describeInteractionEvent(row),
-            deviceType: row.device_type,
-            os: row.os,
-            browser: row.browser,
-            createdAt: createdAtIso
-          };
-          recentFeed.push(mapped);
-          if (recentFeed.length >= 40) break;
-        }
-      } catch {
-        // Ignore if table not yet migrated
+    if (dbFeedRes?.rows?.length) {
+      const seenTimeKeys = new Set(
+        recentFeed.map((e) => `${e.sessionId}:${e.eventType}:${e.pagePath}:${e.createdAt}`)
+      );
+      for (const row of dbFeedRes.rows) {
+        const createdAtIso = new Date(row.created_at).toISOString();
+        const dedupKey = `${row.session_id}:${row.event_type}:${row.page_path}:${createdAtIso}`;
+        if (seenTimeKeys.has(dedupKey)) continue;
+        const mapped = {
+          id: `db-${row.id}`,
+          sessionId: row.session_id,
+          mssv: row.mssv,
+          fullName: row.full_name,
+          eventType: row.event_type,
+          eventName: row.event_name,
+          featureId: row.feature_id,
+          featureLabel: featureLabelForId(row.feature_id),
+          pagePath: row.page_path,
+          pageTitle: row.page_title || describePage(row.page_path).title,
+          targetLabel: row.target_label,
+          targetId: row.target_id,
+          durationMs: row.duration_ms,
+          actionLabel: describeInteractionEvent(row),
+          deviceType: row.device_type,
+          os: row.os,
+          browser: row.browser,
+          createdAt: createdAtIso
+        };
+        recentFeed.push(mapped);
+        if (recentFeed.length >= 40) break;
       }
     }
 
@@ -677,25 +676,45 @@ export const InteractionTelemetryService = {
         FROM user_interaction_events
         ${timeFilter}
       ),
+      win_agg AS (
+        SELECT
+          COUNT(DISTINCT mssv) FILTER (WHERE mssv IS NOT NULL)::int AS active_students,
+          COUNT(DISTINCT COALESCE(mssv, client_id, session_id))::int AS active_visitors,
+          COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS page_views,
+          COUNT(*) FILTER (WHERE event_type = 'click')::int AS clicks,
+          COUNT(*) FILTER (WHERE event_type = 'action')::int AS actions,
+          COUNT(*) FILTER (WHERE event_type = 'search')::int AS searches,
+          COUNT(*) FILTER (WHERE event_type = 'error')::int AS client_errors,
+          COALESCE(ROUND(AVG(duration_ms) FILTER (WHERE event_type = 'page_leave' AND duration_ms > 0)::numeric, 0), 0)::float AS avg_dwell_ms
+        FROM win
+      ),
       sess AS (
         SELECT session_id,
           GREATEST(0, EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))) * 1000)::float AS sess_ms,
           COUNT(*) FILTER (WHERE event_type = 'page_view')::int AS views
         FROM win
         GROUP BY session_id
+      ),
+      sess_agg AS (
+        SELECT
+          COUNT(*)::int AS total_sessions,
+          COALESCE(ROUND(AVG(sess_ms)::numeric, 0), 0)::float AS avg_session_ms,
+          COALESCE(ROUND(AVG(views)::numeric, 2), 0)::float AS pages_per_session
+        FROM sess
       )
       SELECT
-        (SELECT COUNT(DISTINCT mssv)::int FROM win WHERE mssv IS NOT NULL) AS active_students,
-        (SELECT COUNT(DISTINCT COALESCE(mssv, client_id, session_id))::int FROM win) AS active_visitors,
-        (SELECT COUNT(*)::int FROM sess) AS total_sessions,
-        (SELECT COUNT(*)::int FROM win WHERE event_type = 'page_view') AS page_views,
-        (SELECT COUNT(*)::int FROM win WHERE event_type = 'click') AS clicks,
-        (SELECT COUNT(*)::int FROM win WHERE event_type = 'action') AS actions,
-        (SELECT COUNT(*)::int FROM win WHERE event_type = 'search') AS searches,
-        (SELECT COUNT(*)::int FROM win WHERE event_type = 'error') AS client_errors,
-        (SELECT COALESCE(ROUND(AVG(duration_ms)::numeric, 0), 0)::float FROM win WHERE event_type = 'page_leave' AND duration_ms > 0) AS avg_dwell_ms,
-        (SELECT COALESCE(ROUND(AVG(sess_ms)::numeric, 0), 0)::float FROM sess) AS avg_session_ms,
-        (SELECT COALESCE(ROUND(AVG(views)::numeric, 2), 0)::float FROM sess) AS pages_per_session;
+        w.active_students,
+        w.active_visitors,
+        s.total_sessions,
+        w.page_views,
+        w.clicks,
+        w.actions,
+        w.searches,
+        w.client_errors,
+        w.avg_dwell_ms,
+        s.avg_session_ms,
+        s.pages_per_session
+      FROM win_agg w CROSS JOIN sess_agg s;
     `;
 
     const prevSql = interval
@@ -1167,11 +1186,14 @@ export const InteractionTelemetryService = {
       )`);
     }
 
+    const hasSearch = Boolean(search && search.trim());
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const countFromClause = hasSearch
+      ? 'FROM user_interaction_events u LEFT JOIN students s ON s.mssv = u.mssv'
+      : 'FROM user_interaction_events u';
     const countSql = `
       SELECT COUNT(*)::int AS total
-      FROM user_interaction_events u
-      LEFT JOIN students s ON s.mssv = u.mssv
+      ${countFromClause}
       ${whereClause};
     `;
     const dataSql = `

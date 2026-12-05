@@ -54,18 +54,28 @@ export default function MaintenanceGate({ children }) {
   // vẫn là request mới nhất: nếu không, response mount đến muộn có thể ghi đè
   // trạng thái khoá vừa nhận từ event và tự mở khoá sai.
   const seqRef = useRef(0);
+  const abortRef = useRef(null);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+  }, []);
 
   // Gọi /api/status (công khai, không cần token) để lấy trạng thái của MỌI nhóm
   // một lần, nhờ đó điều hướng giữa các trang không phải gọi lại. Lỗi mạng hoặc
   // payload hỏng thì giữ nguyên trạng thái đang hiển thị: một lần gọi hỏng không
   // được tự thoát màn hình bảo trì, cũng không được tự khoá giao diện bình thường.
   const checkStatus = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    abortRef.current = controller;
     const id = ++seqRef.current;
     setChecking(true);
     try {
-      const payload = await request('/api/status');
+      const payload = await request('/api/status', controller ? { signal: controller.signal } : {});
       // Có request/event mới hơn xen vào trong lúc chờ ⇒ bỏ qua response cũ này.
-      if (id !== seqRef.current) return;
+      if (id !== seqRef.current || controller?.signal?.aborted) return;
       const status = unwrap(payload, null);
       // Không có map `groups` (server cũ trả `{locked}` phẳng, hoặc body rác) thì
       // bỏ qua, KHÔNG coi là "tất cả nhóm đã mở": tự mở khoá oan khi deploy lệch
@@ -118,8 +128,25 @@ export default function MaintenanceGate({ children }) {
   // checkStatus); điều hướng đổi pathname thì `group` suy ra lại ngay.
   useEffect(() => {
     if (!group) return undefined;
-    const timer = window.setInterval(checkStatus, POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      checkStatus();
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        checkStatus();
+      }
+    };
+    const timer = window.setInterval(poll, POLL_INTERVAL_MS);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      window.clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
   }, [group, checkStatus]);
 
   if (!locked) return children;

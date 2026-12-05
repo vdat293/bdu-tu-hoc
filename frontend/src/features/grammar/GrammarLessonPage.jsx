@@ -79,10 +79,11 @@ export default function GrammarLessonPage() {
       if (variables?.silent) return; // autosave nền: chỉ báo khi thoát/hoàn thành
       notify(friendlyErrorMessage(error, 'Không thể lưu tiến độ.'), 'error');
     },
-    onSuccess: () => {
-      client.invalidateQueries({ queryKey: ['grammar-path'] });
-      client.invalidateQueries({ queryKey: ['grammar-groups'] });
-      client.invalidateQueries({ queryKey: ['grammar-lesson', lessonId] });
+    onSuccess: (_data, variables) => {
+      const refetchType = variables?.silent ? 'none' : 'active';
+      client.invalidateQueries({ queryKey: ['grammar-path'], refetchType });
+      client.invalidateQueries({ queryKey: ['grammar-groups'], refetchType });
+      client.invalidateQueries({ queryKey: ['grammar-lesson', lessonId], refetchType });
     }
   });
 
@@ -92,7 +93,12 @@ export default function GrammarLessonPage() {
       if (variables?.silent) return; // autosave nền: chỉ báo khi thoát/hoàn thành
       notify(friendlyErrorMessage(error, 'Không thể lưu tiến độ luyện thêm.'), 'error');
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: ['grammar-lesson', lessonId] })
+    onSuccess: (_data, variables) => {
+      client.invalidateQueries({
+        queryKey: ['grammar-lesson', lessonId],
+        refetchType: variables?.silent ? 'none' : 'active'
+      });
+    }
   });
 
   const backToPath = () => {
@@ -217,7 +223,10 @@ export default function GrammarLessonPage() {
           isExtra={isExtraPractice}
           onCheckAnswer={(questionId, response) => checkGrammarAnswer(auth.token, lessonId, questionId, response)}
           onQuizSave={isExtraPractice ? saveExtraQuiz : saveMainQuiz}
-          onBackToTheory={() => setPhase('theory')}
+          onBackToTheory={() => {
+            setPhase('theory');
+            client.refetchQueries({ queryKey: ['grammar-lesson', lessonId], stale: true, type: 'active' });
+          }}
           onExitToPath={backToPath}
         />
       </section>

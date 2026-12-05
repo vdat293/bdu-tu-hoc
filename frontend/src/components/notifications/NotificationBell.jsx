@@ -56,8 +56,8 @@ export default function NotificationBell() {
   const listQuery = useQuery({
     queryKey: ['notifications'],
     queryFn: ({ signal }) => getNotifications(token, { limit: 20, offset: 0, signal }),
-    enabled: Boolean(token),
-    refetchInterval: wsFallbackInterval,
+    enabled: Boolean(token && open),
+    refetchInterval: open ? wsFallbackInterval : false,
     staleTime: 30_000
   });
 
@@ -76,8 +76,6 @@ export default function NotificationBell() {
     const handle = (event) => {
       const message = event?.detail;
       if (message?.type !== 'notification.created') return;
-      client.invalidateQueries({ queryKey: ['notifications'] });
-      client.invalidateQueries({ queryKey: ['notifications-unread'] });
       const actor = message?.data?.actor_name;
       const isAnon = Boolean(message?.data?.actor_is_anonymous);
       const actorLabel = actor || (isAnon ? 'Người ẩn danh' : '');
@@ -90,7 +88,7 @@ export default function NotificationBell() {
     };
     window.addEventListener('bdu:realtime', handle);
     return () => window.removeEventListener('bdu:realtime', handle);
-  }, [client, notify]);
+  }, [notify]);
 
   useEffect(() => {
     if (!open) return undefined;

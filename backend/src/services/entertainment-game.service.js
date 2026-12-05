@@ -182,28 +182,52 @@ async function recordMatchResult(client, room, state, players, stateVersion) {
   if (!room?.id || !Number(stateVersion) || !Array.isArray(players) || !players.length) return;
   const winnerSeat = Number(state?.winner_seat || 0);
   const draw = !winnerSeat || state?.result === 'draw';
-  for (const player of players) {
-    const seat = Number(player.seat);
-    if (seat !== 1 && seat !== 2) continue;
-    const outcome = draw ? 'draw' : (seat === winnerSeat ? 'win' : 'loss');
-    const inserted = await client.query(`
+  const entries = players
+    .map((player) => ({ seat: Number(player.seat), mssv: player.mssv }))
+    .filter((player) => player.seat === 1 || player.seat === 2)
+    .map((player) => ({
+      ...player,
+      outcome: draw ? 'draw' : (player.seat === winnerSeat ? 'win' : 'loss')
+    }));
+  if (!entries.length) return;
+
+  await client.query(`
+    WITH input_rows AS (
+      SELECT *
+      FROM unnest($3::smallint[], $4::varchar[], $6::text[])
+        AS t(seat, mssv, outcome)
+    ),
+    inserted AS (
       INSERT INTO game_match_results (room_id, state_version, seat, mssv, game_type, outcome)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      SELECT $1, $2, seat, mssv, $5, outcome
+      FROM input_rows
       ON CONFLICT (room_id, state_version, seat) DO NOTHING
-      RETURNING 1
-    `, [room.id, Number(stateVersion), seat, player.mssv, room.game_type, outcome]);
-    if (!inserted.rowCount) continue;
-    await client.query(`
-      INSERT INTO game_player_stats (mssv, games_played, wins, losses, draws, updated_at)
-      VALUES ($1, 1, $2, $3, $4, NOW())
-      ON CONFLICT (mssv) DO UPDATE SET
-        games_played = game_player_stats.games_played + 1,
-        wins = game_player_stats.wins + EXCLUDED.wins,
-        losses = game_player_stats.losses + EXCLUDED.losses,
-        draws = game_player_stats.draws + EXCLUDED.draws,
-        updated_at = NOW()
-    `, [player.mssv, outcome === 'win' ? 1 : 0, outcome === 'loss' ? 1 : 0, outcome === 'draw' ? 1 : 0]);
-  }
+      RETURNING mssv, outcome
+    )
+    INSERT INTO game_player_stats (mssv, games_played, wins, losses, draws, updated_at)
+    SELECT
+      mssv,
+      COUNT(*)::int,
+      COUNT(*) FILTER (WHERE outcome = 'win')::int,
+      COUNT(*) FILTER (WHERE outcome = 'loss')::int,
+      COUNT(*) FILTER (WHERE outcome = 'draw')::int,
+      NOW()
+    FROM inserted
+    GROUP BY mssv
+    ON CONFLICT (mssv) DO UPDATE SET
+      games_played = game_player_stats.games_played + EXCLUDED.games_played,
+      wins = game_player_stats.wins + EXCLUDED.wins,
+      losses = game_player_stats.losses + EXCLUDED.losses,
+      draws = game_player_stats.draws + EXCLUDED.draws,
+      updated_at = NOW();
+  `, [
+    room.id,
+    Number(stateVersion),
+    entries.map((entry) => entry.seat),
+    entries.map((entry) => entry.mssv),
+    room.game_type,
+    entries.map((entry) => entry.outcome)
+  ]);
 }
 
 // Gắn khung, danh hiệu trưng bày, thống kê thắng/thua và danh hiệu Game Hub vào
@@ -295,10 +319,21 @@ function spectatorCountFor(roomCode, players) {
     : 0;
 }
 
+function roomRefPredicate(normalizedRef, alias = '') {
+  const prefix = alias ? `${alias}.` : '';
+  return /^\d{1,18}$/.test(normalizedRef)
+    ? `(${prefix}room_code = $1 OR ${prefix}id = $1::bigint)`
+    : `${prefix}room_code = $1`;
+}
+
 async function roomAndPlayers(roomRef, client = null, lock = false) {
   const runner = client || { query };
   const suffix = lock ? ' FOR UPDATE' : '';
-  const room = await runner.query(`SELECT * FROM game_rooms WHERE room_code = $1 OR id::text = $1 LIMIT 1${suffix}`, [normalizeRoomRef(roomRef)]);
+  const cleanRef = normalizeRoomRef(roomRef);
+  const room = await runner.query(
+    `SELECT * FROM game_rooms WHERE ${roomRefPredicate(cleanRef)} LIMIT 1${suffix}`,
+    [cleanRef]
+  );
   if (!room.rowCount) throw error('Không tìm thấy phòng.', 404, 'ROOM_NOT_FOUND');
   const players = await runner.query(`
     SELECT p.mssv, p.seat, p.joined_at, COALESCE(NULLIF(s.full_name, ''), p.mssv) AS full_name
@@ -369,7 +404,7 @@ export const EntertainmentGameService = {
     const cleanName = String(name || '').trim().slice(0, 80) || null;
     const ttl = ttlSeconds(requestedTtl);
     const turn = engine.meta.clock === false ? 0 : turnSeconds(requestedTurnSeconds, DEFAULT_TURN_SECONDS);
-    return transaction(async (client) => {
+    const created = await transaction(async (client) => {
       await ensureStudent(client, owner);
       let room;
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -385,11 +420,13 @@ export const EntertainmentGameService = {
         }
       }
       await client.query('INSERT INTO game_room_players (room_id, mssv, seat) VALUES ($1, $2, 1)', [room.rows[0].id, owner]);
-      const studentNameRes = await client.query('SELECT full_name FROM students WHERE mssv = $1', [owner]);
-      const fullName = studentNameRes.rows[0]?.full_name || owner;
-      const players = await enrichPlayers([{ mssv: owner, full_name: fullName, seat: 1, joined_at: new Date().toISOString() }].map(mapPlayer));
-      return roomView(room.rows[0], players, { role: 'player', viewerSeat: 1 });
+      return {
+        room: room.rows[0],
+        rawPlayers: [{ mssv: owner, full_name: owner, seat: 1, joined_at: new Date().toISOString() }]
+      };
     });
+    const players = await enrichPlayers(created.rawPlayers.map(mapPlayer));
+    return roomView(created.room, players, { role: 'player', viewerSeat: 1 });
   },
 
   async getRoom(roomRef, { mssv = null, includeState = true } = {}) {
@@ -427,7 +464,11 @@ export const EntertainmentGameService = {
     params.push(Math.max(0, Number.parseInt(offset, 10) || 0));
     const offsetIndex = params.length;
     const result = await query(`
-      SELECT r.*, COUNT(p.mssv)::int AS player_count
+      SELECT
+        r.id, r.room_code, r.name, r.game_type, r.visibility, r.allow_spectators, r.allow_chat,
+        r.status, r.created_by_mssv, r.state_version, r.winner_seat, r.result, r.turn_seconds,
+        r.turn_deadline, r.expires_at, r.last_activity_at, r.created_at, r.updated_at,
+        COUNT(p.mssv)::int AS player_count
       FROM game_rooms r
       LEFT JOIN game_room_players p ON p.room_id = r.id AND p.left_at IS NULL
       WHERE ${conditions.join(' AND ')} AND (r.visibility = 'public' OR r.created_by_mssv = $${params.length + 1})
@@ -445,20 +486,18 @@ export const EntertainmentGameService = {
     assertDatabase();
     const player = cleanMssv(mssv);
     if (!player) throw error('MSSV người chơi là bắt buộc.', 401, 'AUTH_REQUIRED');
-    return transaction(async (client) => {
+    const outcome = await transaction(async (client) => {
       const found = await roomAndPlayers(roomRef, client, true);
       const room = found.room;
       const players = found.players;
       const existing = players.find((item) => item.mssv === player);
       if (existing) {
-        const enriched = await enrichPlayers(players.map(mapPlayer));
-        return roomView(room, enriched, { role: 'player', viewerSeat: Number(existing.seat), spectatorCount: spectatorCountFor(room.room_code, players) });
+        return { room, rawPlayers: players, role: 'player', viewerSeat: Number(existing.seat), spectatorPlayers: players };
       }
       const canTakeSeat = (room.status === 'waiting' || room.status === 'active') && players.length < 2;
       if (!canTakeSeat) {
         if (room.allow_spectators === false) throw error('Phòng này không cho phép khán giả.', 403, 'ROOM_FORBIDDEN');
-        const enriched = await enrichPlayers(players.map(mapPlayer));
-        return roomView(room, enriched, { role: 'spectator', viewerSeat: null, spectatorCount: spectatorCountFor(room.room_code, players) });
+        return { room, rawPlayers: players, role: 'spectator', viewerSeat: null, spectatorPlayers: players };
       }
       await ensureStudent(client, player);
       const seat = players.some((item) => Number(item.seat) === 1) ? 2 : 1;
@@ -473,10 +512,19 @@ export const EntertainmentGameService = {
         WHERE id = $1
         RETURNING *
       `, [room.id, seconds, placing]);
-      const studentNameRes = await client.query('SELECT full_name FROM students WHERE mssv = $1', [player]);
-      const fullName = studentNameRes.rows[0]?.full_name || player;
-      const enriched = await enrichPlayers([...players, { mssv: player, full_name: fullName, seat, joined_at: new Date().toISOString() }].map(mapPlayer));
-      return roomView(updated.rows[0], enriched, { role: 'player', viewerSeat: seat, spectatorCount: spectatorCountFor(room.room_code, players) });
+      return {
+        room: updated.rows[0],
+        rawPlayers: [...players, { mssv: player, full_name: player, seat, joined_at: new Date().toISOString() }],
+        role: 'player',
+        viewerSeat: seat,
+        spectatorPlayers: players
+      };
+    });
+    const enriched = await enrichPlayers(outcome.rawPlayers.map(mapPlayer));
+    return roomView(outcome.room, enriched, {
+      role: outcome.role,
+      viewerSeat: outcome.viewerSeat,
+      spectatorCount: spectatorCountFor(outcome.room.room_code, outcome.spectatorPlayers)
     });
   },
 
@@ -684,7 +732,7 @@ export const EntertainmentGameService = {
       this.clearRematchTimer(code);
       this.rematchRequests.delete(code);
 
-      return transaction(async (client) => {
+      const updatedRoom = await transaction(async (client) => {
         const engine = engineFor(room.game_type);
         const nextState = engine.initialState();
         const nextVersion = Number(room.state_version) + 1;
@@ -696,13 +744,14 @@ export const EntertainmentGameService = {
           [room.id, JSON.stringify(nextState), nextVersion, deadline]
         );
         await client.query(`DELETE FROM game_room_moves WHERE room_id = $1`, [room.id]);
-        const enriched = await enrichPlayers(players.map(mapPlayer));
-        return {
-          room_code: code,
-          ready: true,
-          room: roomView(updated.rows[0], enriched, { viewerSeat: Number(player.seat) })
-        };
+        return updated.rows[0];
       });
+      const enriched = await enrichPlayers(players.map(mapPlayer));
+      return {
+        room_code: code,
+        ready: true,
+        room: roomView(updatedRoom, enriched, { viewerSeat: Number(player.seat) })
+      };
     }
 
     return { room_code: code, ready: false, votes: [...votes], actor };
@@ -762,7 +811,7 @@ export const EntertainmentGameService = {
   async acceptChallenge(challengeId, mssv, inviteCode = null) {
     assertDatabase();
     const player = cleanMssv(mssv);
-    return transaction(async (client) => {
+    const outcome = await transaction(async (client) => {
       const challenge = await client.query(`SELECT c.*, r.room_code, r.status AS room_status FROM game_challenges c JOIN game_rooms r ON r.id = c.room_id WHERE c.id = $1 FOR UPDATE`, [String(challengeId)]);
       if (!challenge.rowCount) throw error('Không tìm thấy challenge.', 404, 'CHALLENGE_NOT_FOUND');
       const row = challenge.rows[0];
@@ -779,13 +828,14 @@ export const EntertainmentGameService = {
         WHERE p.room_id = $1 AND p.left_at IS NULL
         ORDER BY p.seat FOR UPDATE
       `, [row.room_id]);
-      if (players.rows.some((item) => item.mssv === player)) return roomView(room.rows[0], await enrichPlayers(players.rows.map(mapPlayer)), { role: 'player', viewerSeat: Number(players.rows.find((item) => item.mssv === player).seat) });
+      const existing = players.rows.find((item) => item.mssv === player);
+      if (existing) {
+        return { room: room.rows[0], rawPlayers: players.rows, viewerSeat: Number(existing.seat) };
+      }
       if (players.rows.length >= 2) throw error('Phòng đã đủ người chơi.', 409, 'ROOM_FULL');
       await ensureStudent(client, player);
       const seat = players.rows.some((item) => Number(item.seat) === 1) ? 2 : 1;
       await client.query('INSERT INTO game_room_players (room_id, mssv, seat) VALUES ($1, $2, $3)', [row.room_id, player, seat]);
-      const studentNameRes = await client.query('SELECT full_name FROM students WHERE mssv = $1', [player]);
-      const fullName = studentNameRes.rows[0]?.full_name || player;
       const seconds = Number(room.rows[0].turn_seconds || 0);
       const placing = room.rows[0].state?.phase === 'placing';
       const updated = await client.query(`
@@ -796,24 +846,55 @@ export const EntertainmentGameService = {
         WHERE id = $1
         RETURNING *
       `, [row.room_id, seconds, placing]);
-      const enriched = await enrichPlayers([...players.rows, { mssv: player, full_name: fullName, seat, joined_at: new Date().toISOString() }].map(mapPlayer));
-      return roomView(updated.rows[0], enriched, { role: 'player', viewerSeat: seat });
+      return {
+        room: updated.rows[0],
+        rawPlayers: [...players.rows, { mssv: player, full_name: player, seat, joined_at: new Date().toISOString() }],
+        viewerSeat: seat
+      };
     });
+    const enriched = await enrichPlayers(outcome.rawPlayers.map(mapPlayer));
+    return roomView(outcome.room, enriched, { role: 'player', viewerSeat: outcome.viewerSeat });
   },
 
   async expireStale() {
     if (!isDatabaseConfigured()) return { challenges: [], rooms: [], timeouts: [] };
-    const expiredChallenges = await query(`UPDATE game_challenges SET status = 'expired', updated_at = NOW() WHERE status = 'pending' AND expires_at <= NOW() RETURNING id, room_id, confession_post_id`);
-    const expiredRooms = await query(`UPDATE game_rooms SET status = 'expired', result = 'expired', updated_at = NOW(), finished_at = COALESCE(finished_at, NOW()), turn_deadline = NULL WHERE status IN ('waiting', 'active') AND expires_at <= NOW() RETURNING id, room_code`);
-    for (const row of expiredChallenges.rows) {
-      if (row.confession_post_id) await query(`UPDATE community_posts SET deleted_at = COALESCE(deleted_at, NOW()), deleted_by_mssv = NULL, delete_reason = 'challenge_expired', updated_at = NOW() WHERE id = $1`, [row.confession_post_id]);
-    }
-    const challengeEvents = [];
-    for (const row of expiredChallenges.rows) {
-      const room = await query('SELECT room_code FROM game_rooms WHERE id = $1', [row.room_id]);
-      challengeEvents.push({ id: String(row.id), room_id: String(row.room_id), room_code: room.rows[0]?.room_code || null });
-    }
-    const staleTurns = await query(`SELECT * FROM game_rooms WHERE status = 'active' AND turn_deadline IS NOT NULL AND turn_deadline <= NOW() AND COALESCE(state->>'phase', '') <> 'placing' LIMIT ${MAX_TIMEOUT_SWEEP}`);
+    const [expiredChallenges, expiredRooms] = await Promise.all([
+      query(`
+        UPDATE game_challenges c
+        SET status = 'expired', updated_at = NOW()
+        FROM game_rooms r
+        WHERE c.room_id = r.id AND c.status = 'pending' AND c.expires_at <= NOW()
+        RETURNING c.id, c.room_id, c.confession_post_id, r.room_code
+      `),
+      query(`
+        UPDATE game_rooms
+        SET status = 'expired', result = 'expired', updated_at = NOW(), finished_at = COALESCE(finished_at, NOW()), turn_deadline = NULL
+        WHERE status IN ('waiting', 'active') AND expires_at <= NOW()
+        RETURNING id, room_code
+      `)
+    ]);
+
+    const confessionPostIds = expiredChallenges.rows
+      .map((row) => row.confession_post_id)
+      .filter(Boolean);
+
+    const [, staleTurns] = await Promise.all([
+      confessionPostIds.length
+        ? query(`
+            UPDATE community_posts
+            SET deleted_at = COALESCE(deleted_at, NOW()), deleted_by_mssv = NULL, delete_reason = 'challenge_expired', updated_at = NOW()
+            WHERE id = ANY($1::bigint[])
+          `, [confessionPostIds])
+        : Promise.resolve(),
+      query(`SELECT * FROM game_rooms WHERE status = 'active' AND turn_deadline IS NOT NULL AND turn_deadline <= NOW() AND COALESCE(state->>'phase', '') <> 'placing' LIMIT ${MAX_TIMEOUT_SWEEP}`)
+    ]);
+
+    const challengeEvents = expiredChallenges.rows.map((row) => ({
+      id: String(row.id),
+      room_id: String(row.room_id),
+      room_code: row.room_code || null
+    }));
+
     const timeouts = [];
     for (const row of staleTurns.rows) {
       const updated = await finishTimedOutRoom(row);

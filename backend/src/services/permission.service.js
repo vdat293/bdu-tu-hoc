@@ -174,32 +174,46 @@ export const PermissionService = {
     const caps = new Set();
     if (!cleanMssv || !isDatabaseConfigured()) return caps;
 
-    // 1. Kiểm tra Owner
-    if (await this.isSystemOwner(cleanMssv)) {
+    // 1. Kiểm tra Owner từ ENV không cần chạm DB
+    if (process.env.SYSTEM_OWNER_MSSV && cleanMssv === normalizeMssv(process.env.SYSTEM_OWNER_MSSV)) {
       caps.add('*');
       return caps;
     }
 
-    // 2. Lấy System Roles từ DB
-    const roleRows = await query(
-      'SELECT role FROM system_roles WHERE mssv = $1 AND is_active = TRUE',
-      [cleanMssv]
-    );
+    // 2. Nạp song song System Roles, entitlements, legacy achievements và displayed_title_ids
+    // trong 1 wave duy nhất (tránh waterfall 5 query tuần tự + tránh query system_roles 2 lần)
+    const [roleRows, grantRows, achRes, studentRes] = await Promise.all([
+      query(
+        'SELECT role FROM system_roles WHERE mssv = $1 AND is_active = TRUE',
+        [cleanMssv]
+      ),
+      query(`
+        SELECT items.id AS item_id, items.metadata
+        FROM identity_entitlement_grants grants
+        JOIN identity_items items ON items.id = grants.item_id AND items.is_active = TRUE
+        WHERE grants.mssv = $1
+          AND grants.revoked_at IS NULL
+          AND grants.starts_at <= NOW()
+          AND (grants.expires_at IS NULL OR grants.expires_at > NOW());
+      `, [cleanMssv]),
+      query(`
+        SELECT achievement_id FROM manual_achievement_grants
+        WHERE mssv = $1 AND is_active = TRUE
+        UNION
+        SELECT achievement_id FROM student_achievement_unlocks
+        WHERE mssv = $1;
+      `, [cleanMssv]),
+      query('SELECT displayed_title_ids FROM students WHERE mssv = $1', [cleanMssv])
+    ]);
+
     for (const row of roleRows.rows) {
+      if (row.role === 'owner') {
+        caps.add('*');
+        return caps;
+      }
       const roleCaps = SYSTEM_ROLE_CAPABILITIES[row.role] || [];
       roleCaps.forEach((c) => caps.add(c));
     }
-
-    // 3. Lấy danh hiệu / entitlements từ identity_entitlement_grants
-    const grantRows = await query(`
-      SELECT items.id AS item_id, items.metadata
-      FROM identity_entitlement_grants grants
-      JOIN identity_items items ON items.id = grants.item_id AND items.is_active = TRUE
-      WHERE grants.mssv = $1
-        AND grants.revoked_at IS NULL
-        AND grants.starts_at <= NOW()
-        AND (grants.expires_at IS NULL OR grants.expires_at > NOW());
-    `, [cleanMssv]);
 
     for (const row of grantRows.rows) {
       // Từ metadata.capabilities
@@ -211,22 +225,11 @@ export const PermissionService = {
       mappedCaps.forEach((c) => caps.add(c));
     }
 
-    // 4. Kiểm tra manual_achievement_grants và student_achievement_unlocks (fallback cho legacy ttcds)
-    const achRes = await query(`
-      SELECT achievement_id FROM manual_achievement_grants
-      WHERE mssv = $1 AND is_active = TRUE
-      UNION
-      SELECT achievement_id FROM student_achievement_unlocks
-      WHERE mssv = $1;
-    `, [cleanMssv]);
-
     for (const row of achRes.rows) {
       const mappedCaps = TITLE_CAPABILITIES_MAP[row.achievement_id] || [];
       mappedCaps.forEach((c) => caps.add(c));
     }
 
-    // 5. Kiểm tra displayed_title_ids
-    const studentRes = await query('SELECT displayed_title_ids FROM students WHERE mssv = $1', [cleanMssv]);
     const titles = Array.isArray(studentRes.rows[0]?.displayed_title_ids) ? studentRes.rows[0].displayed_title_ids : [];
     for (const titleId of titles) {
       const mappedCaps = TITLE_CAPABILITIES_MAP[titleId] || [];
@@ -261,30 +264,50 @@ export const PermissionService = {
   },
 
   /**
+   * Kiểm tra nhiều capability trong ngữ cảnh một CLB cùng lúc trong 1 wave song song
+   * (1 lần nạp global capabilities + 1 JOIN clans/student_clans).
+   */
+  async canAllInClan(mssv, clanId, capabilities = []) {
+    const cleanMssv = normalizeMssv(mssv);
+    if (!cleanMssv || !Array.isArray(capabilities) || capabilities.length === 0) return {};
+    if (!clanId || !isDatabaseConfigured()) {
+      return Object.fromEntries(capabilities.map((capability) => [capability, false]));
+    }
+
+    const [globalCaps, clanRes] = await Promise.all([
+      this.getGlobalCapabilities(cleanMssv),
+      query(`
+        SELECT c.leader_mssv, sc.role
+        FROM clans c
+        LEFT JOIN student_clans sc ON sc.clan_id = c.id AND sc.mssv = $2
+        WHERE c.id = $1;
+      `, [clanId, cleanMssv])
+    ]);
+
+    let clanRoleCaps = null;
+    if (clanRes.rows.length > 0) {
+      const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
+      const effectiveRole = isLeader ? 'leader' : clanRes.rows[0].role;
+      if (effectiveRole && CLAN_ROLE_CAPABILITIES[effectiveRole]) {
+        clanRoleCaps = new Set(CLAN_ROLE_CAPABILITIES[effectiveRole]);
+      }
+    }
+
+    return Object.fromEntries(capabilities.map((capability) => [
+      capability,
+      matchCapability(globalCaps, capability) || (clanRoleCaps ? matchCapability(clanRoleCaps, capability) : false)
+    ]));
+  },
+
+  /**
    * Kiểm tra capability trong ngữ cảnh một CLB cụ thể (ví dụ: 'clan:review_join', 'clan:disband')
    */
   async canInClan(mssv, clanId, capability) {
     const cleanMssv = normalizeMssv(mssv);
     if (!cleanMssv || !clanId || !isDatabaseConfigured()) return false;
 
-    // 1. Nếu có quyền toàn hệ thống (như Owner hoặc clan:* toàn cục), cho phép luôn
-    if (await this.can(cleanMssv, capability)) return true;
-
-    // 2. Lấy thông tin CLB và vai trò của sinh viên trong CLB
-    const [clanRes, memberRes] = await Promise.all([
-      query('SELECT leader_mssv FROM clans WHERE id = $1', [clanId]),
-      query('SELECT role FROM student_clans WHERE clan_id = $1 AND mssv = $2', [clanId, cleanMssv])
-    ]);
-
-    if (clanRes.rows.length === 0) return false;
-
-    const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
-    const effectiveRole = isLeader ? 'leader' : memberRes.rows[0]?.role;
-
-    if (!effectiveRole) return false;
-
-    const roleCaps = new Set(CLAN_ROLE_CAPABILITIES[effectiveRole] || []);
-    return matchCapability(roleCaps, capability);
+    const results = await this.canAllInClan(cleanMssv, clanId, [capability]);
+    return Boolean(results[capability]);
   },
 
   /**
@@ -316,19 +339,26 @@ export const PermissionService = {
     const cleanMssv = normalizeMssv(mssv);
     if (!cleanMssv) return [];
 
-    const caps = await this.getGlobalCapabilities(cleanMssv);
+    if (!clanId || !isDatabaseConfigured()) {
+      const caps = await this.getGlobalCapabilities(cleanMssv);
+      return Array.from(caps);
+    }
 
-    if (clanId && isDatabaseConfigured()) {
-      const [clanRes, memberRes] = await Promise.all([
-        query('SELECT leader_mssv FROM clans WHERE id = $1', [clanId]),
-        query('SELECT role FROM student_clans WHERE clan_id = $1 AND mssv = $2', [clanId, cleanMssv])
-      ]);
-      if (clanRes.rows.length > 0) {
-        const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
-        const role = isLeader ? 'leader' : memberRes.rows[0]?.role;
-        if (role && CLAN_ROLE_CAPABILITIES[role]) {
-          CLAN_ROLE_CAPABILITIES[role].forEach((c) => caps.add(c));
-        }
+    const [caps, clanRes] = await Promise.all([
+      this.getGlobalCapabilities(cleanMssv),
+      query(`
+        SELECT c.leader_mssv, sc.role
+        FROM clans c
+        LEFT JOIN student_clans sc ON sc.clan_id = c.id AND sc.mssv = $2
+        WHERE c.id = $1;
+      `, [clanId, cleanMssv])
+    ]);
+
+    if (clanRes.rows.length > 0) {
+      const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
+      const role = isLeader ? 'leader' : clanRes.rows[0].role;
+      if (role && CLAN_ROLE_CAPABILITIES[role]) {
+        CLAN_ROLE_CAPABILITIES[role].forEach((c) => caps.add(c));
       }
     }
 

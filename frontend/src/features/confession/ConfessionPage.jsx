@@ -106,6 +106,32 @@ export function invalidateForumFallbackQueries(client, queryKey) {
  * cảm xúc thì làm mới đúng thread đang mở, và chỉ làm mới feed khi bài đó đang
  * nằm trong danh sách hiển thị.
  */
+function patchConfessionPostInCache(client, postId, patch) {
+  const targetId = String(postId);
+  client.setQueriesData({ queryKey: ['confession'] }, (old) => {
+    if (!old) return old;
+    if (Array.isArray(old)) {
+      let changed = false;
+      const next = old.map((post) => {
+        if (String(post?.id) !== targetId) return post;
+        changed = true;
+        return { ...post, ...patch };
+      });
+      return changed ? next : old;
+    }
+    if (Array.isArray(old.posts)) {
+      let changed = false;
+      const nextPosts = old.posts.map((post) => {
+        if (String(post?.id) !== targetId) return post;
+        changed = true;
+        return { ...post, ...patch };
+      });
+      return changed ? { ...old, posts: nextPosts } : old;
+    }
+    return old;
+  });
+}
+
 function useCommunityRealtimeSync(client) {
   useEffect(() => {
     const handle = (event) => {
@@ -121,6 +147,11 @@ function useCommunityRealtimeSync(client) {
 
       if (!data.postId) return;
       const postId = String(data.postId);
+
+      if (type === 'community.reaction.updated' && data.likeCount != null && Number.isFinite(Number(data.likeCount))) {
+        patchConfessionPostInCache(client, postId, { like_count: Number(data.likeCount) });
+        return;
+      }
 
       if (type.startsWith('community.comment.')) {
         client.invalidateQueries({ queryKey: ['post-comments', postId] });
@@ -1120,7 +1151,16 @@ export default function ConfessionPage() {
 
   const like = useMutation({
     mutationFn: (postId) => toggleCommunityPostLike(auth.token, postId),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['confession'] }),
+    onSuccess: (res, postId) => {
+      if (res?.like_count != null && Number.isFinite(Number(res.like_count))) {
+        patchConfessionPostInCache(client, postId, {
+          is_liked: Boolean(res.liked),
+          like_count: Number(res.like_count)
+        });
+      } else {
+        client.invalidateQueries({ queryKey: ['confession'] });
+      }
+    },
     onError: (error) => notify(error.message, 'error')
   });
 

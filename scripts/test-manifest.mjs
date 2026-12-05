@@ -10,6 +10,7 @@ export const SAFE_NODE_TESTS = [
   'test-service-domain-paths.js',
   'test-db-maintenance-guards.mjs',
   'test-migration-ledger.mjs',
+  'test-query-optimizations.mjs',
   'test-enrollment-migration.js',
   'test-enrollment-priority.js',
   'test-enrollment-schedule.js',
