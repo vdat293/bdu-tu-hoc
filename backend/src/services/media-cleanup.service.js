@@ -65,17 +65,24 @@ async function referencedKeys(keys) {
   const unique = [...new Set(keys.filter((key) => typeof key === 'string' && key))];
   if (unique.length === 0) return new Set();
   const result = await query(`
-    SELECT k AS object_key
-    FROM unnest($1::text[]) AS candidate(k)
-    WHERE EXISTS (
-      SELECT 1 FROM community_posts
-      WHERE deleted_at IS NULL
-        AND attachments @> jsonb_build_array(jsonb_build_object('key', k))
+    WITH candidates AS MATERIALIZED (
+      SELECT k AS object_key, jsonb_build_array(jsonb_build_object('key', k)) AS needle
+      FROM unnest($1::text[]) AS t(k)
     )
-    OR EXISTS (
-      SELECT 1 FROM community_post_comments
-      WHERE deleted_at IS NULL
-        AND attachments @> jsonb_build_array(jsonb_build_object('key', k))
+    SELECT c.object_key
+    FROM candidates c
+    WHERE EXISTS (
+      SELECT 1 FROM community_posts p
+      WHERE p.deleted_at IS NULL
+        AND p.attachments @> c.needle
+    )
+    UNION
+    SELECT c.object_key
+    FROM candidates c
+    WHERE EXISTS (
+      SELECT 1 FROM community_post_comments cm
+      WHERE cm.deleted_at IS NULL
+        AND cm.attachments @> c.needle
     );
   `, [unique]);
   return new Set(result.rows.map((row) => row.object_key));

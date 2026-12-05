@@ -7,6 +7,7 @@ import { TrafficService } from '../backend/src/services/traffic.service.js';
 import { TtcdsStudentInternals, TtcdsStudentService } from '../backend/src/services/ttcds-student.service.js';
 import { PermissionService } from '../backend/src/services/permission.service.js';
 import { CommunityService } from '../backend/src/services/community.service.js';
+import { MediaCleanupService } from '../backend/src/services/media-cleanup.service.js';
 import { dedupeRoleLabelsByKey } from '../backend/src/services/clan-role.service.js';
 import { serializeDigestPayload } from '../backend/src/services/reminder-digest.service.js';
 import { serializeScheduleRaw } from '../backend/src/services/schedule-snapshot.service.js';
@@ -307,4 +308,44 @@ test('isUnaccentAvailable resets negative cache after transient DB failure and c
   } finally {
     TtcdsStudentInternals.resetUnaccentCache();
   }
+});
+
+test('PG16 runtime fixes: getClanDocuments $1::text cast, referencedKeys MATERIALIZED UNION GIN unlock, and getPosts CTE pagination before likes join', async () => {
+  const [commSrc, cleanupSrc] = await Promise.all([
+    fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'community.service.js'), 'utf8'),
+    fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'media-cleanup.service.js'), 'utf8')
+  ]);
+
+  // 1. getClanDocuments must cast $1 as text first so PG16 extended protocol does not infer $1 as bigint against varchar scope_id
+  const clanDocsFn = commSrc.slice(
+    commSrc.indexOf('async getClanDocuments('),
+    commSrc.indexOf('async toggleLike(')
+  );
+  assert.match(clanDocsFn, /sc\.clan_id\s*=\s*\(\$1::text\)::bigint/);
+  assert.match(clanDocsFn, /p\.scope_id\s*=\s*\$1::text/);
+  assert.doesNotMatch(clanDocsFn, /sc\.clan_id\s*=\s*\$1::bigint/);
+
+  // 2. MediaCleanupService.referencedKeys must use MATERIALIZED CTE + UNION (not EXISTS OR EXISTS) so PG16 uses both 080 GIN indexes
+  const refFn = cleanupSrc.slice(
+    cleanupSrc.indexOf('async function referencedKeys('),
+    cleanupSrc.indexOf('async function runOnce(')
+  );
+  assert.match(refFn, /WITH\s+candidates\s+AS\s+MATERIALIZED/i);
+  assert.match(refFn, /UNION[\s\S]*FROM\s+candidates[\s\S]*community_post_comments/i);
+  assert.doesNotMatch(refFn, /OR\s+EXISTS\s*\(/i);
+  const emptyRefs = await MediaCleanupService.referencedKeys([]);
+  assert.equal(emptyRefs instanceof Set && emptyRefs.size === 0, true);
+
+  // 3. CommunityService.getPosts must paginate community_posts in a MATERIALIZED CTE before joining community_post_likes
+  const getPostsFn = commSrc.slice(
+    commSrc.indexOf('async getPosts('),
+    commSrc.indexOf('async getPostRoutingMeta(')
+  );
+  const cteIdx = getPostsFn.indexOf('WITH paged_posts AS MATERIALIZED');
+  const limitIdx = getPostsFn.indexOf('LIMIT $${limitIndex} OFFSET $${offsetIndex}');
+  const likesJoinIdx = getPostsFn.indexOf('LEFT JOIN community_post_likes');
+  const outerOrderIdx = getPostsFn.lastIndexOf('ORDER BY ${orderByClause}');
+  assert.ok(cteIdx > 0, 'getPosts must use WITH paged_posts AS MATERIALIZED');
+  assert.ok(limitIdx > cteIdx && likesJoinIdx > limitIdx, 'getPosts must paginate inside paged_posts BEFORE LEFT JOIN community_post_likes');
+  assert.ok(outerOrderIdx > likesJoinIdx, 'getPosts must preserve outer ORDER BY after joins');
 });

@@ -783,6 +783,29 @@ export const CommunityService = {
       : 'p.created_at DESC';
 
     const listSql = `
+      WITH paged_posts AS MATERIALIZED (
+        SELECT
+          p.id,
+          p.title,
+          p.content,
+          p.scope,
+          p.scope_id,
+          p.is_anonymous,
+          p.attachments,
+          p.like_count,
+          p.comment_count,
+          p.category,
+          p.is_pinned,
+          p.source,
+          p.created_at,
+          p.updated_at,
+          p.edited_at,
+          p.author_mssv
+        FROM community_posts p
+        ${whereClause}
+        ORDER BY ${orderByClause}
+        LIMIT $${limitIndex} OFFSET $${offsetIndex}
+      )
       SELECT 
         p.id,
         p.title,
@@ -808,16 +831,14 @@ export const CommunityService = {
           WHEN $${viewerParamIndex}::text IS NOT NULL AND l.post_id IS NOT NULL THEN true 
           ELSE false 
         END AS is_liked_by_viewer
-      FROM community_posts p
+      FROM paged_posts p
       JOIN students s ON p.author_mssv = s.mssv
       LEFT JOIN student_clans sc 
         ON p.scope = 'clan' AND p.scope_id ~ '^[0-9]+$' AND sc.clan_id = p.scope_id::bigint AND sc.mssv = p.author_mssv
       LEFT JOIN clan_role_labels crl ON sc.clan_id = crl.clan_id AND sc.role = crl.role_key
       LEFT JOIN community_post_likes l 
         ON p.id = l.post_id AND l.mssv = $${viewerParamIndex}::text
-      ${whereClause}
-      ORDER BY ${orderByClause}
-      LIMIT $${limitIndex} OFFSET $${offsetIndex};
+      ORDER BY ${orderByClause};
     `;
 
     // Chạy song song count, list và tra quyền kiểm duyệt toàn cục trong 1 wave
@@ -1355,11 +1376,11 @@ export const CommunityService = {
           END AS author_display
         FROM community_posts p
         JOIN students s ON p.author_mssv = s.mssv
-        LEFT JOIN student_clans sc ON sc.clan_id = $1::bigint AND sc.mssv = p.author_mssv
+        LEFT JOIN student_clans sc ON sc.clan_id = ($1::text)::bigint AND sc.mssv = p.author_mssv
         LEFT JOIN clan_role_labels crl ON sc.clan_id = crl.clan_id AND sc.role = crl.role_key
         CROSS JOIN LATERAL jsonb_array_elements(p.attachments) WITH ORDINALITY AS att(item, ord)
         WHERE p.scope = 'clan'
-          AND p.scope_id = $1
+          AND p.scope_id = $1::text
           AND p.deleted_at IS NULL
           AND jsonb_array_length(p.attachments) > 0
           AND jsonb_typeof(att.item) = 'object'
