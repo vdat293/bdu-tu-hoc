@@ -145,6 +145,15 @@ export async function getRoleLabels(clanId) {
   });
 }
 
+export function dedupeRoleLabelsByKey(items = []) {
+  const byRoleKey = new Map();
+  for (const item of items) {
+    if (!item?.role_key) continue;
+    byRoleKey.set(item.role_key, item);
+  }
+  return [...byRoleKey.values()];
+}
+
 /**
  * Cập nhật tên hiển thị per-CLB (chỉ leader: 'clan:role_assign').
  * Upsert toàn bộ role trong 1 câu SQL rồi trả về danh sách đầy đủ.
@@ -157,7 +166,7 @@ export async function updateRoleLabels(clanId, requesterMssv, roles) {
   }
   if (!isDatabaseConfigured()) throw new Error('Database chưa được cấu hình.');
 
-  const normalized = validateRoleLabels(roles);
+  const normalized = dedupeRoleLabelsByKey(validateRoleLabels(roles));
 
   await PermissionService.requireInClan(
     cleanRequester,

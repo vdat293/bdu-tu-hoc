@@ -35,14 +35,25 @@ const MSSV_MATCH = 'mssv = $1::bigint';
 
 let unaccentSupportedPromise = null;
 
-async function isUnaccentAvailable() {
+async function isUnaccentAvailable(exec = query) {
   if (!unaccentSupportedPromise) {
-    unaccentSupportedPromise = query("SELECT 1 FROM pg_extension WHERE extname = 'unaccent' LIMIT 1")
-      .then((res) => res.rows.length > 0)
-      .catch(() => false);
+    unaccentSupportedPromise = Promise.resolve()
+      .then(() => exec("SELECT 1 FROM pg_extension WHERE extname = 'unaccent' LIMIT 1"))
+      .then((res) => Boolean(res?.rows?.length))
+      .catch(() => {
+        unaccentSupportedPromise = null;
+        return false;
+      });
   }
   return unaccentSupportedPromise;
 }
+
+export const TtcdsStudentInternals = {
+  isUnaccentAvailable,
+  resetUnaccentCache() {
+    unaccentSupportedPromise = null;
+  }
+};
 
 function statusError(message, status) {
   const error = new Error(message);

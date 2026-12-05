@@ -6,6 +6,31 @@ function normalizeMssv(value) {
   return String(value || '').trim().toUpperCase();
 }
 
+export function serializeScheduleRaw(item, maxLength = 8000) {
+  const safeItem = item && typeof item === 'object' ? item : {};
+  const full = JSON.stringify(safeItem);
+  if (full.length <= maxLength) return full;
+
+  const compact = {
+    occurrenceKey: String(safeItem.occurrenceKey || '').slice(0, 500),
+    courseCode: String(safeItem.courseCode || '').slice(0, 64),
+    courseName: String(safeItem.courseName || '').slice(0, 255),
+    date: String(safeItem.date || '').slice(0, 32),
+    startTime: String(safeItem.startTime || '').slice(0, 16),
+    endTime: String(safeItem.endTime || '').slice(0, 16),
+    room: String(safeItem.room || '').slice(0, 120),
+    lecturer: String(safeItem.lecturer || '').slice(0, 255),
+    weekNumber: safeItem.weekNumber ?? null,
+    truncated: true
+  };
+  const compactJson = JSON.stringify(compact);
+  if (compactJson.length <= maxLength) return compactJson;
+  return JSON.stringify({
+    occurrenceKey: compact.occurrenceKey.slice(0, 200),
+    truncated: true
+  });
+}
+
 // Snapshot lịch học tại lúc user online.
 // Chỉ gọi khi đã consent — caller (login / /schedule) phải check trước.
 export const ScheduleSnapshotService = {
@@ -37,7 +62,7 @@ export const ScheduleSnapshotService = {
         room: String(item.room || '').slice(0, 120),
         lecturer: String(item.lecturer || '').slice(0, 255),
         week_number: item.weekNumber ? Number.parseInt(item.weekNumber, 10) || null : null,
-        raw: JSON.stringify(item).slice(0, 8000)
+        raw: serializeScheduleRaw(item)
       });
     }
     const records = [...deduped.values()];

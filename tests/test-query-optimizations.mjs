@@ -4,9 +4,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { loadMigrationFiles, runMigrations } from '../backend/scripts/migration-ledger.mjs';
 import { TrafficService } from '../backend/src/services/traffic.service.js';
-import { TtcdsStudentService } from '../backend/src/services/ttcds-student.service.js';
+import { TtcdsStudentInternals, TtcdsStudentService } from '../backend/src/services/ttcds-student.service.js';
 import { PermissionService } from '../backend/src/services/permission.service.js';
 import { CommunityService } from '../backend/src/services/community.service.js';
+import { dedupeRoleLabelsByKey } from '../backend/src/services/clan-role.service.js';
+import { serializeDigestPayload } from '../backend/src/services/reminder-digest.service.js';
+import { serializeScheduleRaw } from '../backend/src/services/schedule-snapshot.service.js';
 import { TrafficInsightsService } from '../backend/src/modules/admin/traffic-insights.service.js';
 import { InteractionTelemetryService } from '../backend/src/modules/admin/interaction-telemetry.service.js';
 
@@ -218,4 +221,90 @@ test('optimized admin analytics SQL preserves contracts and omits students JOIN 
   assert.equal(featureCalls.length, 2);
   assert.equal(featureRes.items[0].id, 'wordfmt');
   assert.equal(featureRes.items[0].deltaPct, 0);
+});
+
+test('dedupeRoleLabelsByKey prevents SQLSTATE 21000 on duplicate role_key (last-wins)', () => {
+  const deduped = dedupeRoleLabelsByKey([
+    { role_key: 'member', display_name: 'Hội viên 1', color: '#111111' },
+    { role_key: 'elder', display_name: 'Trưởng lão', color: '#222222' },
+    { role_key: 'member', display_name: 'Hội viên 2', color: '#333333' }
+  ]);
+  assert.equal(deduped.length, 2);
+  assert.deepEqual(
+    deduped.map((item) => [item.role_key, item.display_name]),
+    [['member', 'Hội viên 2'], ['elder', 'Trưởng lão']]
+  );
+});
+
+test('digest and schedule JSONB batch serializers always emit valid JSON <= 8000 chars', async () => {
+  const hugeText = 'Lịch học '.repeat(2000);
+  const hugeRows = Array.from({ length: 80 }, (_, idx) => ({
+    course_code: `CS${idx}`,
+    course_name: 'Môn học rất dài '.repeat(15),
+    start_time: '07:30',
+    end_time: '09:30',
+    room: 'A101',
+    lecturer: 'GV A'
+  }));
+  const serializedDigest = serializeDigestPayload({ text: hugeText, date: '2026-12-05', count: 80, rows: hugeRows });
+  assert.ok(serializedDigest.length <= 8000, `Expected <= 8000 chars, got ${serializedDigest.length}`);
+  const parsedDigest = JSON.parse(serializedDigest);
+  assert.equal(parsedDigest.truncated, true);
+  assert.equal(parsedDigest.date, '2026-12-05');
+  assert.equal(parsedDigest.count, 80);
+
+  const hugeItem = {
+    occurrenceKey: '2026-12-05|07:30|CS101',
+    courseCode: 'CS101',
+    courseName: 'Cơ sở dữ liệu',
+    date: '2026-12-05',
+    startTime: '07:30',
+    endTime: '09:30',
+    room: 'B202',
+    lecturer: 'TS. Nguyễn Văn A',
+    weekNumber: 12,
+    extraBlob: 'x'.repeat(12000)
+  };
+  const serializedRaw = serializeScheduleRaw(hugeItem);
+  assert.ok(serializedRaw.length <= 8000, `Expected <= 8000 chars, got ${serializedRaw.length}`);
+  const parsedRaw = JSON.parse(serializedRaw);
+  assert.equal(parsedRaw.truncated, true);
+  assert.equal(parsedRaw.occurrenceKey, hugeItem.occurrenceKey);
+
+  // Verify classesOnBatch strips mssv before pushing row into payload.rows
+  const reminderSrc = await fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'reminder-digest.service.js'), 'utf8');
+  assert.match(reminderSrc, /const\s*\{\s*mssv:\s*rowMssv,\s*\.\.\.classRow\s*\}\s*=\s*row/);
+  assert.doesNotMatch(reminderSrc, /JSON\.stringify\([^)]*\)\.slice\(/);
+  const snapshotSrc = await fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'schedule-snapshot.service.js'), 'utf8');
+  assert.doesNotMatch(snapshotSrc, /JSON\.stringify\([^)]*\)\.slice\(/);
+});
+
+test('isUnaccentAvailable resets negative cache after transient DB failure and caches success', async () => {
+  TtcdsStudentInternals.resetUnaccentCache();
+  let calls = 0;
+  try {
+    const first = await TtcdsStudentInternals.isUnaccentAvailable(async () => {
+      calls += 1;
+      throw new Error('transient connection reset');
+    });
+    assert.equal(first, false);
+    assert.equal(calls, 1);
+
+    const second = await TtcdsStudentInternals.isUnaccentAvailable(async () => {
+      calls += 1;
+      return { rows: [{ '?column?': 1 }] };
+    });
+    assert.equal(second, true);
+    assert.equal(calls, 2);
+
+    // Cached result should not hit DB a third time
+    const third = await TtcdsStudentInternals.isUnaccentAvailable(async () => {
+      calls += 1;
+      return { rows: [] };
+    });
+    assert.equal(third, true);
+    assert.equal(calls, 2);
+  } finally {
+    TtcdsStudentInternals.resetUnaccentCache();
+  }
 });

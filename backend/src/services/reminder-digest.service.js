@@ -17,6 +17,31 @@ function fmtRow(r) {
   return `• ${r.start_time}-${r.end_time} | ${r.course_code || ''} ${r.course_name || ''} | 🏫 ${r.room || 'Chưa xếp phòng'}`;
 }
 
+export function serializeDigestPayload(payload, maxLength = 8000) {
+  const safePayload = payload && typeof payload === 'object' ? payload : {};
+  const full = JSON.stringify(safePayload);
+  if (full.length <= maxLength) return full;
+
+  const compact = {
+    ...(safePayload.date !== undefined ? { date: safePayload.date } : {}),
+    ...(safePayload.count !== undefined ? { count: safePayload.count } : {}),
+    text: String(safePayload.text || ''),
+    truncated: true
+  };
+  const compactJson = JSON.stringify(compact);
+  if (compactJson.length <= maxLength) return compactJson;
+
+  let text = compact.text.slice(0, Math.min(compact.text.length, maxLength));
+  let step = Math.max(64, Math.floor(maxLength / 2));
+  while (text.length > 0) {
+    const candidate = JSON.stringify({ ...compact, text });
+    if (candidate.length <= maxLength) return candidate;
+    text = text.slice(0, Math.max(0, text.length - step));
+    step = Math.max(32, Math.floor(step / 2));
+  }
+  return JSON.stringify({ truncated: true });
+}
+
 // Enqueue chung vào outbox. Bot (discord) và server (email) poll bảng này để gửi.
 async function enqueue({ mssv, channel, type, occurrence_key, remind_offset = 0, scheduled_for = null, payload = {} }) {
   if (!isDatabaseConfigured()) return null;
@@ -31,7 +56,7 @@ async function enqueue({ mssv, channel, type, occurrence_key, remind_offset = 0,
     String(occurrence_key).slice(0, 500),
     remind_offset,
     scheduled_for,
-    JSON.stringify(payload || {}).slice(0, 8000)
+    serializeDigestPayload(payload)
   ]);
   return true;
 }
@@ -66,7 +91,7 @@ async function enqueueBatch(entries) {
     entries.map((e) => String(e.occurrence_key).slice(0, 500)),
     entries.map((e) => e.remind_offset ?? 0),
     entries.map((e) => e.scheduled_for ?? null),
-    entries.map((e) => JSON.stringify(e.payload || {}).slice(0, 8000))
+    entries.map((e) => serializeDigestPayload(e.payload))
   ]);
   return entries.length;
 }
@@ -99,9 +124,10 @@ async function classesOnBatch(mssvs, dateISO, { fromTime = null } = {}) {
     ORDER BY mssv ASC, start_time ASC;
   `, params);
   for (const row of res.rows) {
-    const key = normalizeMssv(row.mssv);
+    const { mssv: rowMssv, ...classRow } = row;
+    const key = normalizeMssv(rowMssv);
     if (!byMssv.has(key)) byMssv.set(key, []);
-    byMssv.get(key).push(row);
+    byMssv.get(key).push(classRow);
   }
   return byMssv;
 }
