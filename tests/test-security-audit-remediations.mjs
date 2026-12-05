@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import EventEmitter from 'node:events';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import AdmZip from 'adm-zip';
 import { createApp } from '../backend/src/app.js';
 import { ALLOWED_ITEM_CAPABILITIES, CLAN_ROLE_RANK } from '../backend/src/services/permission.service.js';
@@ -8,7 +11,7 @@ import { MediaStorageService, MediaStorageInternals } from '../backend/src/servi
 import { MediaUploadService } from '../backend/src/services/media-upload.service.js';
 import { inBounds } from '../backend/src/services/games/shared.js';
 import { initialState as xiangqiInitialState, applyMove as xiangqiApplyMove } from '../backend/src/services/games/xiangqi.js';
-import { CommunityRealtime } from '../backend/src/services/community-realtime.service.js';
+import { CommunityRealtime, resolveWsClientIp } from '../backend/src/services/community-realtime.service.js';
 import { ServiceLockService } from '../backend/src/services/service-lock.service.js';
 import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
 import { BduService } from '../backend/src/services/bdu.service.js';
@@ -25,6 +28,8 @@ import { SurveyService } from '../backend/src/modules/survey/survey.service.js';
 import { AsyncQueue } from '../backend/src/utils/async-queue.js';
 import { assertSafeDocxArchive, readDocxEntryBufferBounded } from '../backend/src/utils/docx-archive-guard.js';
 import { extractSafeMediaMap } from '../backend/src/utils/docx-preview-renderer.js';
+import { WordFmtService } from '../backend/src/services/wordfmt.service.js';
+import { WordFmtController } from '../backend/src/modules/wordfmt/wordfmt.controller.js';
 import { EnglishExerciseInternals } from '../backend/src/modules/english/english-exercise.service.js';
 
 let passed = 0;
@@ -169,19 +174,52 @@ await check('WebSocket /ws/community enforces games lock, clan eviction, room ca
     assert.equal(c1.ws.sent.at(-1)?.code, 'ROOM_FORBIDDEN');
     assert.equal(c1.requestedRooms.has('clan:999'), false, 'Denied subscribe must not retain room in requestedRooms');
 
+    // Transient canJoin throw must clean up requestedRooms (no leak)
+    CommunityRealtime.canJoin = async () => { throw new Error('transient db error'); };
+    await assert.rejects(
+      () => CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'clan:777' }))),
+      /transient db error/
+    );
+    assert.equal(c1.requestedRooms.has('clan:777'), false, 'canJoin throw must not leak room in requestedRooms');
+
     // Over-long room name rejected
     await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'clan:' + '1'.repeat(200) })));
     assert.equal(c1.ws.sent.at(-1)?.code, 'ROOM_INVALID');
 
-    // Clan eviction detaches active WS client and sends room.revoked
-    CommunityRealtime.join(c1, 'clan:42');
-    c1.requestedRooms.add('clan:42');
-    assert.equal(c1.rooms.has('clan:42'), true);
-    const evicted = CommunityRealtime.evictFromClan('24050901', 42);
-    assert.equal(evicted, 1);
-    assert.equal(c1.rooms.has('clan:42'), false);
-    assert.equal(c1.requestedRooms.has('clan:42'), false);
-    assert.equal(c1.ws.sent.at(-1)?.type, 'room.revoked');
+    // Clan eviction detaches BOTH clan:<id> AND clan-scoped community-post:<id>, while keeping public posts
+    const origQuery = CommunityRealtime.query;
+    const origIsClanMember = CommunityRealtime.isClanMember;
+    CommunityRealtime.canJoin = origCanJoin;
+    CommunityRealtime.query = async (sql, params) => {
+      if (sql.includes('FROM community_posts')) {
+        if (String(params[0]) === '701') return { rowCount: 1, rows: [{ scope: 'clan', scope_id: 42 }] };
+        if (String(params[0]) === '702') return { rowCount: 1, rows: [{ scope: 'public', scope_id: null }] };
+      }
+      return { rowCount: 0, rows: [] };
+    };
+    CommunityRealtime.isClanMember = async (_mssv, cid) => String(cid) === '42';
+    try {
+      await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'clan:42' })));
+      await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'community-post:701' })));
+      await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'community-post:702' })));
+      assert.equal(c1.rooms.has('clan:42'), true);
+      assert.equal(c1.rooms.has('community-post:701'), true);
+      assert.equal(c1.rooms.has('community-post:702'), true);
+
+      const evicted = CommunityRealtime.evictFromClan('24050901', 42);
+      assert.equal(evicted, 2, 'evictFromClan must detach clan room and clan-scoped community-post room');
+      assert.equal(c1.rooms.has('clan:42'), false);
+      assert.equal(c1.requestedRooms.has('clan:42'), false);
+      assert.equal(c1.rooms.has('community-post:701'), false);
+      assert.equal(c1.requestedRooms.has('community-post:701'), false);
+      assert.equal(c1.clanPostRooms.has('community-post:701'), false);
+      assert.equal(c1.rooms.has('community-post:702'), true, 'Public post room must stay subscribed');
+      const revokedRooms = c1.ws.sent.filter((m) => m.type === 'room.revoked').map((m) => m.room).sort();
+      assert.deepEqual(revokedRooms, ['clan:42', 'community-post:701']);
+    } finally {
+      CommunityRealtime.query = origQuery;
+      CommunityRealtime.isClanMember = origIsClanMember;
+    }
 
     // Games maintenance eviction detaches game rooms
     CommunityRealtime.join(c1, 'game:TEST1');
@@ -204,6 +242,81 @@ await check('WebSocket /ws/community enforces games lock, clan eviction, room ca
     ServiceLockService.getStatus = origGetStatus;
     CommunityRealtime.canJoin = origCanJoin;
     CommunityRealtime.removeClient(c1);
+  }
+});
+
+// 7b. WS per-IP cap behind Nginx reverse proxy (rightmost TRUST_PROXY hop, spoof-resistant)
+await check('WebSocket per-IP cap uses bounded rightmost TRUST_PROXY hop behind reverse proxy without blocking distinct users or allowing leftmost XFF spoofing', async () => {
+  const prevTrust = process.env.TRUST_PROXY;
+  const origGetStatus = ServiceLockService.getStatus;
+  const server = new EventEmitter();
+  const createdSockets = [];
+  try {
+    process.env.TRUST_PROXY = '1';
+    ServiceLockService.getStatus = async () => ({ groups: { community: { locked: false }, games: { locked: false } } });
+
+    // Unit verification of resolveWsClientIp
+    assert.equal(
+      resolveWsClientIp({ socket: { remoteAddress: '172.18.0.2' }, headers: { 'x-forwarded-for': '1.2.3.4, 203.0.113.55' } }),
+      '203.0.113.55',
+      'TRUST_PROXY=1 must select rightmost XFF entry and ignore spoofed leftmost IP'
+    );
+    process.env.TRUST_PROXY = '0';
+    assert.equal(
+      resolveWsClientIp({ socket: { remoteAddress: '172.18.0.2' }, headers: { 'x-forwarded-for': '203.0.113.55' } }),
+      '172.18.0.2',
+      'TRUST_PROXY=0 must ignore XFF and use raw socket remoteAddress'
+    );
+
+    // End-to-end upgrade handler test behind shared Nginx bridge IP 172.18.0.2
+    process.env.TRUST_PROXY = '1';
+    CommunityRealtime.attach(server);
+    const origHandleUpgrade = CommunityRealtime.wss.handleUpgrade.bind(CommunityRealtime.wss);
+    CommunityRealtime.wss.handleUpgrade = (req, _sock, _head, cb) => {
+      const ws = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send() {}, close() {}, terminate() {}, ping() {} });
+      createdSockets.push(ws);
+      cb(ws);
+    };
+
+    const runUpgrade = (xff) => new Promise((resolve) => {
+      let ended = null;
+      const req = {
+        url: '/ws/community',
+        headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': xff },
+        socket: { remoteAddress: '172.18.0.2' }
+      };
+      const sock = {
+        end(payload) { ended = String(payload || ''); resolve({ accepted: false, ended }); },
+        destroy() { resolve({ accepted: false, destroyed: true }); }
+      };
+      const before = CommunityRealtime.clients.size;
+      server.emit('upgrade', req, sock, Buffer.alloc(0));
+      setImmediate(() => {
+        if (ended === null) resolve({ accepted: CommunityRealtime.clients.size > before, ended: null });
+      });
+    });
+
+    // (a) 30 distinct students behind the same Nginx IP (172.18.0.2) must ALL succeed (> default 25/IP cap)
+    for (let i = 1; i <= 30; i += 1) {
+      const res = await runUpgrade(`203.0.113.${i}`);
+      assert.equal(res.accepted, true, `Distinct proxied client #${i} should be accepted behind shared Nginx IP`);
+    }
+
+    // (b) One attacker rotating forged leftmost XFF values while Nginx appends real IP 198.51.100.77
+    // must hit the 25-per-IP cap on connection #26
+    for (let i = 1; i <= 25; i += 1) {
+      const res = await runUpgrade(`10.99.0.${i}, 198.51.100.77`);
+      assert.equal(res.accepted, true, `Connection #${i} from 198.51.100.77 within cap should succeed`);
+    }
+    const blocked = await runUpgrade('10.99.0.250, 198.51.100.77');
+    assert.equal(blocked.accepted, false, '26th connection with rotated leftmost forged XFF must be rejected');
+    assert.match(blocked.ended || '', /429 Too Many Requests/);
+
+    CommunityRealtime.wss.handleUpgrade = origHandleUpgrade;
+  } finally {
+    if (prevTrust === undefined) delete process.env.TRUST_PROXY; else process.env.TRUST_PROXY = prevTrust;
+    ServiceLockService.getStatus = origGetStatus;
+    CommunityRealtime.close();
   }
 });
 
@@ -354,7 +467,7 @@ await check('R2 media proxy enforces public prefix allowlist & rate limiter; upl
 });
 
 // 14. wordfmt:docx-zip-bomb-dos
-await check('WordFmt archive guard rejects excess entries, path traversal, and oversized deflated XML/media', () => {
+await check('WordFmt archive guard rejects excess entries, path traversal, oversized deflated XML/media, and /preview zip-bomb bypass with HTTP 413/503 status preservation', async () => {
   // Too many entries
   const manyZip = new AdmZip();
   for (let i = 0; i < 1005; i += 1) manyZip.addFile(`word/e${i}.txt`, Buffer.from('x'));
@@ -370,6 +483,51 @@ await check('WordFmt archive guard rejects excess entries, path traversal, and o
     () => assertSafeDocxArchive(new AdmZip(bombZip.toBuffer())),
     (err) => err?.status === 413 && err?.code === 'DOCX_LIMIT_EXCEEDED'
   );
+
+  // WordFmtService.previewStructure with renderDocument:true & roleOverrides must reject bomb BEFORE stamping/mutating XML
+  const bombPath = path.join(os.tmpdir(), `bdu-bomb-test-${Date.now()}-${Math.random().toString(36).slice(2)}.docx`);
+  const bombPathCtrl = path.join(os.tmpdir(), `bdu-bomb-ctrl-${Date.now()}-${Math.random().toString(36).slice(2)}.docx`);
+  fs.writeFileSync(bombPath, bombZip.toBuffer());
+  fs.writeFileSync(bombPathCtrl, bombZip.toBuffer());
+  try {
+    await assert.rejects(
+      () => WordFmtService.previewStructure(bombPath, { renderDocument: true, roleOverrides: { 0: 'heading1' } }),
+      (err) => err?.status === 413 && err?.code === 'DOCX_LIMIT_EXCEEDED'
+    );
+
+    // WordFmtController must preserve HTTP 413 DOCX_LIMIT_EXCEEDED (not flatten to 400)
+    const previewRes = makeRes();
+    await WordFmtController.previewDocxStructure(
+      { file: { path: bombPathCtrl }, body: { renderDocument: 'true' } },
+      previewRes
+    );
+    assert.equal(previewRes.statusCode, 413, 'previewDocxStructure must preserve HTTP 413 for zip-bomb DOCX');
+    assert.equal(previewRes.body?.code, 'DOCX_LIMIT_EXCEEDED');
+
+    // WordFmtController must preserve HTTP 503 QUEUE_FULL across scan/preview/format
+    const origScan = WordFmtService.scanCover;
+    const origFormat = WordFmtService.formatDocx;
+    const queueFullErr = Object.assign(new Error('Hàng đợi quá tải'), { status: 503, code: 'QUEUE_FULL' });
+    try {
+      WordFmtService.scanCover = async () => { throw queueFullErr; };
+      WordFmtService.formatDocx = async () => { throw queueFullErr; };
+      const scanRes = makeRes();
+      await WordFmtController.scanDocxCover({ file: { path: bombPath } }, scanRes);
+      assert.equal(scanRes.statusCode, 503);
+      assert.equal(scanRes.body?.code, 'QUEUE_FULL');
+
+      const fmtRes = makeRes();
+      await WordFmtController.formatDocx({ file: { path: bombPath }, body: {}, headers: {}, verifiedMssv: '24050001' }, fmtRes);
+      assert.equal(fmtRes.statusCode, 503);
+      assert.equal(fmtRes.body?.code, 'QUEUE_FULL');
+    } finally {
+      WordFmtService.scanCover = origScan;
+      WordFmtService.formatDocx = origFormat;
+    }
+  } finally {
+    try { if (fs.existsSync(bombPath)) fs.unlinkSync(bombPath); } catch {}
+    try { if (fs.existsSync(bombPathCtrl)) fs.unlinkSync(bombPathCtrl); } catch {}
+  }
 
   // Bounded entry inflation cap (including spoofed entry.header.size smaller than real inflated payload)
   const boundedZip = new AdmZip(bombZip.toBuffer());

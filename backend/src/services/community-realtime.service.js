@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { WebSocketServer } from 'ws';
 import { query } from '../db/database.js';
 import { BduIdentityService } from './bdu-identity.service.js';
@@ -71,6 +72,121 @@ function firstHeaderValue(value) {
   return String(Array.isArray(value) ? value[0] : value || '')
     .split(',')[0]
     .trim();
+}
+
+function normalizeIpAddress(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  if (value.toLowerCase().startsWith('::ffff:')) {
+    const v4 = value.slice(7);
+    if (net.isIP(v4) === 4) return v4;
+  }
+  return value;
+}
+
+function addTrustedTokensToBlockList(blockList, rawSpec) {
+  const tokens = String(rawSpec || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+  for (const token of tokens) {
+    if (token === 'loopback') {
+      blockList.addSubnet('127.0.0.0', 8, 'ipv4');
+      blockList.addAddress('::1', 'ipv6');
+      continue;
+    }
+    if (token === 'linklocal') {
+      blockList.addSubnet('169.254.0.0', 16, 'ipv4');
+      blockList.addSubnet('fe80::', 10, 'ipv6');
+      continue;
+    }
+    if (token === 'uniquelocal') {
+      blockList.addSubnet('10.0.0.0', 8, 'ipv4');
+      blockList.addSubnet('172.16.0.0', 12, 'ipv4');
+      blockList.addSubnet('192.168.0.0', 16, 'ipv4');
+      blockList.addSubnet('fc00::', 7, 'ipv6');
+      continue;
+    }
+    const cidrMatch = token.match(/^([^/]+)\/(\d+)$/);
+    if (cidrMatch) {
+      const addr = normalizeIpAddress(cidrMatch[1]);
+      const prefix = Number.parseInt(cidrMatch[2], 10);
+      const family = net.isIP(addr);
+      if (family === 4 && prefix >= 0 && prefix <= 32) {
+        blockList.addSubnet(addr, prefix, 'ipv4');
+      } else if (family === 6 && prefix >= 0 && prefix <= 128) {
+        blockList.addSubnet(addr, prefix, 'ipv6');
+      }
+      continue;
+    }
+    const addr = normalizeIpAddress(token);
+    const family = net.isIP(addr);
+    if (family === 4) blockList.addAddress(addr, 'ipv4');
+    else if (family === 6) blockList.addAddress(addr, 'ipv6');
+  }
+}
+
+/**
+ * Xác định IP client cho kết nối WebSocket nhất quán với cấu hình `TRUST_PROXY`
+ * trong `app.js`: đọc `X-Forwarded-For` từ PHẢI sang TRÁI theo số hop tin cậy
+ * (mặc định 1 khi `TRUST_PROXY=true` hoặc `NODE_ENV=production`), không bao giờ
+ * tin phần tử ngoài cùng bên trái có thể bị client giả mạo.
+ */
+export function resolveWsClientIp(request) {
+  const socketIp = normalizeIpAddress(request?.socket?.remoteAddress);
+  if (!socketIp) return null;
+
+  const trustProxy = String(process.env.TRUST_PROXY || '').trim().toLowerCase();
+  let mode = 'none';
+  let hopCount = 0;
+  let trustedBlockList = null;
+
+  if (trustProxy === 'false' || trustProxy === '0') {
+    mode = 'none';
+  } else if (/^\d+$/.test(trustProxy)) {
+    hopCount = Number(trustProxy);
+    mode = hopCount > 0 ? 'hops' : 'none';
+  } else if (trustProxy === 'true' || (!trustProxy && process.env.NODE_ENV === 'production')) {
+    hopCount = 1;
+    mode = 'hops';
+  } else if (trustProxy) {
+    trustedBlockList = new net.BlockList();
+    addTrustedTokensToBlockList(trustedBlockList, trustProxy);
+    mode = 'subnets';
+  }
+
+  if (mode === 'none') return socketIp;
+
+  const rawXff = request?.headers?.['x-forwarded-for'];
+  const xffHeader = Array.isArray(rawXff) ? rawXff.join(',') : String(rawXff || '');
+  const rawEntries = xffHeader
+    .split(',')
+    .map((part) => normalizeIpAddress(part))
+    .filter(Boolean);
+
+  if (rawEntries.length === 0) return socketIp;
+
+  const chain = [socketIp, ...rawEntries.slice().reverse()];
+
+  if (mode === 'hops') {
+    let resolved = socketIp;
+    const limit = Math.min(hopCount, chain.length - 1);
+    for (let i = 1; i <= limit; i += 1) {
+      if (net.isIP(chain[i]) === 0) break;
+      resolved = chain[i];
+    }
+    return resolved;
+  }
+
+  let resolved = socketIp;
+  for (let i = 0; i < chain.length - 1; i += 1) {
+    const addr = chain[i];
+    const family = net.isIP(addr);
+    if (family === 0) break;
+    const isTrusted = trustedBlockList.check(addr, family === 4 ? 'ipv4' : 'ipv6');
+    if (!isTrusted) return addr;
+    const next = chain[i + 1];
+    if (net.isIP(next) === 0) return addr;
+    resolved = next;
+  }
+  return resolved;
 }
 
 function getForwardedHost(request) {
@@ -284,7 +400,7 @@ class CommunityRealtimeGateway {
           socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
           return;
         }
-        const remoteIp = request.socket?.remoteAddress || null;
+        const remoteIp = resolveWsClientIp(request);
         if (remoteIp && this.countClientsByIp(remoteIp) >= maxWsClientsPerIp()) {
           socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
           return;
@@ -323,7 +439,7 @@ class CommunityRealtimeGateway {
     const client = {
       ws,
       mssv: null,
-      remoteIp: request?.socket?.remoteAddress || null,
+      remoteIp: resolveWsClientIp(request),
       authenticated: false,
       authenticating: false,
       authenticatedAt: 0,
@@ -332,6 +448,7 @@ class CommunityRealtimeGateway {
       rooms: new Set(),
       requestedRooms: new Set(),
       playerGameRooms: new Set(),
+      clanPostRooms: new Map(),
       msgWindowStart: 0,
       msgCount: 0,
       isAlive: true,
@@ -570,11 +687,18 @@ class CommunityRealtimeGateway {
         return;
       }
       client.requestedRooms.add(room);
-      const access = await this.canJoin(client, room);
-      // canJoin cũ trả boolean; bản mới trả { allowed, isPlayer } để phục vụ
-      // thông báo khán giả vào xem. Chấp nhận cả hai kiểu cho tương thích.
+      let access;
+      try {
+        access = await this.canJoin(client, room);
+      } catch (err) {
+        client.requestedRooms.delete(room);
+        throw err;
+      }
+      // canJoin cũ trả boolean; bản mới trả { allowed, isPlayer, clanId } để phục vụ
+      // thông báo khán giả vào xem và thu hồi room bài viết clan khi bị kick/rời clan.
       const allowed = access === true || access?.allowed === true;
       const isPlayer = access !== null && typeof access === 'object' && access.isPlayer === true;
+      const clanId = access !== null && typeof access === 'object' && access.clanId != null ? String(access.clanId) : null;
       if (allowed) {
         // `unsubscribe` may arrive while canJoin is waiting on PostgreSQL.
         // Honor the newest client intent rather than adding a ghost room.
@@ -582,6 +706,10 @@ class CommunityRealtimeGateway {
         if (isPlayer && this.isGameRoom(room)) {
           if (!client.playerGameRooms) client.playerGameRooms = new Set();
           client.playerGameRooms.add(room);
+        }
+        if (clanId && room.startsWith('community-post:')) {
+          if (!client.clanPostRooms) client.clanPostRooms = new Map();
+          client.clanPostRooms.set(room, clanId);
         }
         const alreadySubscribed = client.rooms.has(room);
         this.join(client, room);
@@ -644,7 +772,7 @@ class CommunityRealtimeGateway {
     }
     const communityPostMatch = room.match(/^community-post:(\d+)$/);
     if (communityPostMatch) {
-      const result = await query(`
+      const result = await runQuery(`
         SELECT scope, scope_id
         FROM community_posts
         WHERE id = $1 AND deleted_at IS NULL
@@ -654,7 +782,12 @@ class CommunityRealtimeGateway {
       if (!result.rowCount) return denied;
       const post = result.rows[0];
       if (post.scope !== 'clan') return { allowed: true, isPlayer: false };
-      return { allowed: await this.isClanMember(client.mssv, post.scope_id), isPlayer: false };
+      const allowed = await this.isClanMember(client.mssv, post.scope_id);
+      return {
+        allowed,
+        isPlayer: false,
+        clanId: allowed && post.scope_id != null ? String(post.scope_id) : null
+      };
     }
     const coursePostMatch = room.match(/^course-post:(\d+)$/);
     if (coursePostMatch) {
@@ -722,6 +855,7 @@ class CommunityRealtimeGateway {
   detachRoom(client, room) {
     if (!room || !client.rooms.has(room)) return false;
     client.rooms.delete(room);
+    client.clanPostRooms?.delete(room);
     const members = this.rooms.get(room);
     members?.delete(client);
     if (members && members.size === 0) this.rooms.delete(room);
@@ -788,6 +922,7 @@ class CommunityRealtimeGateway {
     clearTimeout(client.authTimer);
     for (const room of [...client.rooms]) this.leave(client, room);
     client.requestedRooms.clear();
+    client.clanPostRooms?.clear();
     this.clients.delete(client);
   }
 
@@ -1194,15 +1329,25 @@ class CommunityRealtimeGateway {
   evictFromClan(mssv, clanId) {
     const clean = normalizeMssv(mssv);
     if (!clean || clanId == null) return 0;
+    const targetClanId = String(clanId);
     const room = clanRoom(clanId);
     let evicted = 0;
     for (const client of [...this.clients]) {
       if (client.mssv !== clean) continue;
-      client.requestedRooms?.delete(room);
-      if (this.detachRoom(client, room)) {
-        evicted += 1;
-        if (this.isClientAttached(client)) {
-          jsonSend(client.ws, { type: 'room.revoked', room, reason: 'clan_membership_revoked' });
+      const roomsToEvict = [room];
+      if (client.clanPostRooms) {
+        for (const [postRoom, postClanId] of client.clanPostRooms.entries()) {
+          if (postClanId === targetClanId) roomsToEvict.push(postRoom);
+        }
+      }
+      for (const targetRoom of roomsToEvict) {
+        client.requestedRooms?.delete(targetRoom);
+        client.clanPostRooms?.delete(targetRoom);
+        if (this.detachRoom(client, targetRoom)) {
+          evicted += 1;
+          if (this.isClientAttached(client)) {
+            jsonSend(client.ws, { type: 'room.revoked', room: targetRoom, reason: 'clan_membership_revoked' });
+          }
         }
       }
     }

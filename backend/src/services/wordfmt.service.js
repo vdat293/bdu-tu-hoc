@@ -502,6 +502,7 @@ export const WordFmtService = {
       let archive;
       try {
         archive = new AdmZip(inputPath);
+        assertSafeDocxArchive(archive);
         if (renderDocument || mutations.count > 0) stampSourceParagraphBookmarks(archive);
         if (styleKeys.length) stampCustomStyleBookmarks(archive, styleKeys);
         if (Object.keys(overrides).length) applyRoleOverrides(archive, overrides);
@@ -512,7 +513,8 @@ export const WordFmtService = {
             customStyleKeys: styleKeys
           });
         }
-      } catch {
+      } catch (err) {
+        if (err?.status) throw err;
         throw new Error('File Word không hợp lệ hoặc bị hỏng.');
       }
 
@@ -593,6 +595,7 @@ export const WordFmtService = {
         }, stampedAnalysis);
 
         const formattedArchive = new AdmZip(tempOutPath);
+        assertSafeDocxArchive(formattedArchive);
         const document = buildRenderedDocxPreview(formattedArchive, {
           sourcePreview: structurePreview,
           overrides,
@@ -603,6 +606,7 @@ export const WordFmtService = {
           document
         };
       } catch (renderErr) {
+        if (renderErr?.status === 413) throw renderErr;
         console.warn('WordFmt live document render fallback:', renderErr?.message);
         return {
           ...structurePreview,
