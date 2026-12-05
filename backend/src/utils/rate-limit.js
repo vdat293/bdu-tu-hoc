@@ -37,3 +37,12 @@ export const telemetryLimiter = rateLimit({
   legacyHeaders: false,
   message: { result: false, message: 'Quá nhiều sự kiện telemetry. Vui lòng thử lại sau.' }
 });
+
+// Dedicated bucket for unauthenticated /media/r2/* proxy reads.
+export const mediaReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { result: false, message: 'Quá nhiều yêu cầu tải ảnh. Vui lòng thử lại sau.' }
+});

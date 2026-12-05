@@ -581,7 +581,8 @@ export const BduService = {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded'
       },
-      body: params.toString()
+      body: params.toString(),
+      signal: profileTimeoutSignal()
     });
 
     const data = await response.json();
@@ -627,7 +628,8 @@ export const BduService = {
         'idpc': '0',
         'Content-Type': 'text/plain'
       },
-      body: ''
+      body: '',
+      signal: profileTimeoutSignal()
     });
 
     const data = await response.json();
@@ -777,7 +779,8 @@ export const BduService = {
           'idpc': '0',
           'Content-Type': 'text/plain'
         },
-        body: ''
+        body: '',
+        signal: profileTimeoutSignal()
       });
 
       const data = await response.json();
@@ -814,7 +817,8 @@ export const BduService = {
             paging: { limit: 100, page: 1 },
             ordering: [{ name: null, order_type: null }]
           }
-        })
+        }),
+        signal: profileTimeoutSignal()
       });
 
       const data = await response.json();

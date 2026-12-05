@@ -17,6 +17,7 @@ const ANSWERS_FILE = path.resolve(
   process.env.ENGLISH_ANSWERS_PATH || path.join(REPO_ROOT, 'data', 'english-answers.json')
 );
 const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+const MAX_ENGLISH_SESSIONS = Math.max(10, Number(process.env.MAX_ENGLISH_SESSIONS) || 500);
 const sessions = new Map();
 
 export function normalizeEnglishQuestion(text) {
@@ -406,8 +407,12 @@ async function runAutoFinishAllCourses(session, job, config) {
 }
 
 export class EnglishExerciseQueueManager {
-  constructor(maxConcurrency = Math.max(1, Number(process.env.MAX_CONCURRENT_ENGLISH_JOBS) || 5)) {
+  constructor(
+    maxConcurrency = Math.max(1, Number(process.env.MAX_CONCURRENT_ENGLISH_JOBS) || 5),
+    maxWaitingSize = Math.max(1, Number(process.env.MAX_WAITING_ENGLISH_JOBS) || 50)
+  ) {
     this.maxConcurrency = maxConcurrency;
+    this.maxWaitingSize = maxWaitingSize;
     this.runningJobs = new Map();
     this.waitingQueue = [];
   }
@@ -429,6 +434,15 @@ export class EnglishExerciseQueueManager {
     if (this.runningJobs.size < this.maxConcurrency) {
       this._startJob(job);
     } else {
+      if (this.waitingQueue.length >= this.maxWaitingSize) {
+        if (job?.session && job.session.job?.id === job.id) {
+          job.session.job = null;
+        }
+        const err = new Error('Hàng chờ bài tập tiếng Anh đang quá tải, vui lòng thử lại sau.');
+        err.status = 503;
+        err.code = 'QUEUE_FULL';
+        throw err;
+      }
       job.status = 'queued';
       this.waitingQueue.push(job);
       const pos = this.waitingQueue.length;
@@ -563,6 +577,29 @@ export const EnglishExerciseService = {
       subscribers: new Set(),
       job: null
     };
+    const nowMs = Date.now();
+    if (sessions.size >= MAX_ENGLISH_SESSIONS) {
+      for (const [sid, existing] of sessions) {
+        if (nowMs - existing.lastActiveAt > SESSION_TTL_MS && !existing.job) {
+          sessions.delete(sid);
+        }
+      }
+      if (sessions.size >= MAX_ENGLISH_SESSIONS) {
+        let oldestIdleId = null;
+        let oldestIdleAt = Infinity;
+        for (const [sid, existing] of sessions) {
+          if (!existing.job && existing.lastActiveAt < oldestIdleAt) {
+            oldestIdleAt = existing.lastActiveAt;
+            oldestIdleId = sid;
+          }
+        }
+        if (oldestIdleId) {
+          sessions.delete(oldestIdleId);
+        } else {
+          throw Object.assign(new Error('Hệ thống bài tập tiếng Anh đang quá tải phiên, vui lòng thử lại sau.'), { status: 503, code: 'SESSIONS_FULL' });
+        }
+      }
+    }
     sessions.set(session.id, session);
     log(session, `Đăng nhập Moodle thành công: ${session.username}. Tìm thấy ${courses.length} khóa học.`, 'success');
     return {

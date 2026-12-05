@@ -100,7 +100,8 @@ export const SAFE_NODE_TESTS = [
   'test-wordfmt-advanced-options.js',
   'test-wordfmt-2026-fixes.js',
   'test-wordfmt-cover-scan.js',
-  'test-wordfmt-rich-typography.js'
+  'test-wordfmt-rich-typography.js',
+  'test-security-audit-remediations.mjs'
 ];
 
 export const SAFE_ALIAS_TESTS = [

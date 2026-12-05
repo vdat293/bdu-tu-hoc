@@ -21,50 +21,13 @@ export const SurveyController = {
   },
 
   async streamSurvey(req, res) {
-    const { token, mssv, ratingLevel, genderLevel, attendanceLevel } = req.query;
-    let selectedSurveys = null;
-    let courseRatings = null;
-    try {
-      if (req.query.selected) selectedSurveys = JSON.parse(req.query.selected);
-      if (req.query.courseRatings) courseRatings = JSON.parse(req.query.courseRatings);
-    } catch {
-      selectedSurveys = null;
-    }
-
-    res.setHeader('Content-Type', 'text/event-stream');
-    // CDN/WAF có thể nén hoặc đệm luồng streaming; giữ nguyên byte để log
-    // tiến độ hiện ra tức thời thay vì dồn thành từng cục.
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('X-Accel-Buffering', 'no');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders();
-
-    const sendEvent = (data) => {
-      res.write(`data: ${JSON.stringify(data)}\n\n`);
-    };
-
-    try {
-      const result = await SurveyService.runAutoSurvey({
-        token,
-        mssv,
-        ratingLevel: ratingLevel || '5',
-        genderLevel: genderLevel || '0',
-        attendanceLevel: attendanceLevel || '1',
-        courseRatings: courseRatings || {},
-        selectedSurveys,
-        onLog: (logData) => {
-          sendEvent({ type: 'log', logType: logData.type, message: logData.message, timestamp: logData.timestamp });
-        },
-        onCourseDone: (courseData) => {
-          sendEvent({ type: 'course_done', ...courseData });
-        }
-      });
-      sendEvent({ type: result.success ? 'done' : 'error', message: result.message, result });
-      res.end();
-    } catch (err) {
-      sendEvent({ type: 'error', message: err.message || 'Lỗi khi thực hiện khảo sát.' });
-      res.end();
-    }
+    // Đã ngừng hỗ trợ endpoint GET /api/survey/stream nhận bearer token qua query string.
+    // Luồng an toàn dùng POST /api/survey/runs (Authorization header) + GET /api/tool-runs/:runId/events.
+    return res.status(410).json({
+      result: false,
+      code: 'ENDPOINT_DEPRECATED',
+      message: 'Endpoint GET /api/survey/stream đã ngừng hỗ trợ vì lý do bảo mật. Vui lòng dùng POST /api/survey/runs.'
+    });
   },
 
   // Survey runs are created with an authenticated POST. SSE only observes an

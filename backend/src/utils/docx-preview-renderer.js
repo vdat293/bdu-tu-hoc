@@ -9,6 +9,7 @@
  */
 
 import { load } from 'cheerio';
+import { readDocxEntryBufferBounded } from './docx-archive-guard.js';
 
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -213,7 +214,24 @@ export function extractSafeMediaMap(archive, relsMap) {
     }
     const entry = archive.getEntry(entryName);
     if (!entry) continue;
-    const buf = entry.getData();
+    const declaredSize = Number(entry.header?.size) || 0;
+    const remainingBudget = MAX_TOTAL_MEDIA_BYTES - totalBytes;
+    const entryBudget = Math.min(MAX_IMAGE_BYTES, Math.max(0, remainingBudget));
+    if (declaredSize > entryBudget || entryBudget <= 0) {
+      const oversized = { src: null, placeholder: true, reason: 'size_cap', entryName };
+      dataUrlByEntry.set(entryName, oversized);
+      mediaByRelId.set(relId, oversized);
+      continue;
+    }
+    let buf;
+    try {
+      buf = readDocxEntryBufferBounded(entry, entryBudget);
+    } catch {
+      const oversized = { src: null, placeholder: true, reason: 'size_cap', entryName };
+      dataUrlByEntry.set(entryName, oversized);
+      mediaByRelId.set(relId, oversized);
+      continue;
+    }
     const mime = detectSafeRasterMime(buf);
     if (!mime) {
       const unsupported = { src: null, placeholder: true, reason: 'unsupported_format', entryName };

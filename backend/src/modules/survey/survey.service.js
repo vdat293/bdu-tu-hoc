@@ -40,6 +40,14 @@ function isExpiredPayload(payload, status) {
     || payload?.message === 'loggedoff' || /logged.?off|hết hạn|expired/i.test(String(payload?.message || ''));
 }
 
+const DEFAULT_SURVEY_FETCH_TIMEOUT_MS = 20_000;
+
+function surveyTimeoutSignal() {
+  const parsed = Number.parseInt(String(process.env.SURVEY_FETCH_TIMEOUT_MS || ''), 10);
+  const timeoutMs = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_SURVEY_FETCH_TIMEOUT_MS;
+  return AbortSignal.timeout(timeoutMs);
+}
+
 async function postJson(url, token, body) {
   if (!token) throw apiError('Thiếu mã xác thực (Token). Vui lòng đăng nhập lại.', 401);
 
@@ -53,7 +61,8 @@ async function postJson(url, token, body) {
         idpc: '0',
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: surveyTimeoutSignal()
     });
   } catch (cause) {
     const error = apiError('Không thể kết nối máy chủ khảo sát BDU.', 503);

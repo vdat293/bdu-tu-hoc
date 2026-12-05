@@ -267,9 +267,15 @@ export function sanitizeInteractionEvent(raw = {}, ctx = {}) {
   const clientId = safeText(raw.client_id ?? raw.clientId ?? ctx.clientId, 64);
   const viewport = safeText(raw.viewport ?? ctx.viewport, 32);
 
-  const createdAt = raw.at && Number.isFinite(Date.parse(raw.at))
-    ? new Date(raw.at)
-    : new Date();
+  const nowMs = Date.now();
+  const parsedAt = raw.at ? Date.parse(raw.at) : Number.NaN;
+  const maxFutureSkewMs = 5 * 60 * 1000;
+  const maxPastSkewMs = 24 * 60 * 60 * 1000;
+  const createdAt = Number.isFinite(parsedAt)
+    && parsedAt <= nowMs + maxFutureSkewMs
+    && parsedAt >= nowMs - maxPastSkewMs
+    ? new Date(parsedAt)
+    : new Date(nowMs);
 
   return {
     sessionId,
@@ -311,12 +317,16 @@ function prunePresence(nowMs = Date.now()) {
   }
 }
 
+const MAX_PRESENCE_ENTRIES = 2000;
+
 function updateLiveState(item, nowMs = Date.now()) {
   const key = item.mssv || item.sessionId;
   const prev = presenceMap.get(key);
   const samePage = prev && prev.pagePath === item.pagePath;
 
   const actionLabel = describeInteractionEvent(item);
+  // Xoá trước khi set lại để duy trì thứ tự LRU theo lần hoạt động gần nhất.
+  if (prev) presenceMap.delete(key);
   presenceMap.set(key, {
     key,
     mssv: item.mssv || prev?.mssv || null,
@@ -337,8 +347,13 @@ function updateLiveState(item, nowMs = Date.now()) {
     lastSeenMs: nowMs
   });
 
-  if (presenceMap.size > 2000) {
+  if (presenceMap.size > MAX_PRESENCE_ENTRIES) {
     prunePresence(nowMs);
+    while (presenceMap.size > MAX_PRESENCE_ENTRIES) {
+      const oldestKey = presenceMap.keys().next().value;
+      if (oldestKey === undefined) break;
+      presenceMap.delete(oldestKey);
+    }
   }
 
   recentBuffer.unshift({

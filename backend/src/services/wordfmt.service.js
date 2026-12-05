@@ -9,6 +9,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { AsyncQueue } from '../utils/async-queue.js';
 import AdmZip from 'adm-zip';
+import { assertSafeDocxArchive } from '../utils/docx-archive-guard.js';
 import {
   analyzeDocxStructure, extractCoverMetadata, formatStructuredDocx, applyRoleOverrides, applyParagraphNotes, applyParagraphMutations, buildStructurePreview, ROLE_OVERRIDE_KEYS
 } from '../utils/docx-structure.js';
@@ -36,11 +37,20 @@ const TEMP_DIR = process.env.WORDFMT_TEMP_DIR
   : path.join(ROOT_DIR, 'temp');
 const PROFILES_DIR = path.join(ROOT_DIR, 'profiles');
 const DLL_PATH = path.join(ROOT_DIR, 'bin', 'wordfmt', 'wordfmt.dll');
+const MAX_OUTPUT_OWNERS = 2000;
 const outputOwners = new Map();
 
 function rememberOutputOwner(outputFile, ownerMssv) {
   const owner = String(ownerMssv || '').trim().toUpperCase();
-  if (owner) outputOwners.set(path.basename(outputFile), owner);
+  if (!owner) return;
+  const key = path.basename(outputFile);
+  outputOwners.delete(key);
+  outputOwners.set(key, owner);
+  while (outputOwners.size > MAX_OUTPUT_OWNERS) {
+    const oldestKey = outputOwners.keys().next().value;
+    if (oldestKey === undefined) break;
+    outputOwners.delete(oldestKey);
+  }
 }
 
 const MAX_ROLE_OVERRIDES = 5000;
@@ -156,6 +166,7 @@ function withRoleOverrides(inputPath, overrides, targetPath, notes = {}, mutatio
   const hasCustomStyles = styleKeys.length > 0;
   if (!Object.keys(overrides).length && !Object.keys(notes).length && !hasMutations && !hasCustomStyles) return inputPath;
   const archive = new AdmZip(inputPath);
+  assertSafeDocxArchive(archive);
   if (hasCustomStyles) stampCustomStyleBookmarks(archive, styleKeys);
   applyRoleOverrides(archive, overrides);
   applyParagraphNotes(archive, notes);
@@ -168,8 +179,10 @@ function withRoleOverrides(inputPath, overrides, targetPath, notes = {}, mutatio
 
 // Concurrency Queue: max 3 concurrent dotnet processes by default (configurable via env)
 const MAX_CONCURRENCY = parseInt(process.env.WORDFMT_CONCURRENCY || '3', 10);
+const MAX_QUEUE_SIZE = Math.max(1, parseInt(process.env.WORDFMT_MAX_QUEUE_SIZE || '50', 10));
 const wordFmtQueue = new AsyncQueue({
   concurrency: MAX_CONCURRENCY,
+  maxQueueSize: MAX_QUEUE_SIZE,
   name: 'WordFmtQueue'
 });
 
@@ -280,9 +293,9 @@ export const WordFmtService = {
     };
     const normalizedTypography = normalizeTypographyOverrides(typographyOverrides);
     const effectiveProfile = applyTypographyOverridesToProfile(runtimeProfile, normalizedTypography);
-    const structure = analyzeDocxStructure(inputPath);
-    if (documentType === 'do_an_tot_nghiep' || documentType === 'tieu_luan' || structure.requiresStructuredFormatting || onlyExistingCaptions || skipProposal) {
-      return wordFmtQueue.enqueue(async () => {
+    return wordFmtQueue.enqueue(async () => {
+      const structure = analyzeDocxStructure(inputPath);
+      if (documentType === 'do_an_tot_nghiep' || documentType === 'tieu_luan' || structure.requiresStructuredFormatting || onlyExistingCaptions || skipProposal) {
         const overridePath = path.join(TEMP_DIR, `overrides_${id}.docx`);
         try {
           const overrides = normalizeRoleOverrides(roleOverrides);
@@ -310,65 +323,64 @@ export const WordFmtService = {
         } finally {
           try { if (fs.existsSync(overridePath)) fs.unlinkSync(overridePath); } catch { /* best effort */ }
         }
-      });
-    }
-    fs.writeFileSync(runtimeProfilePath, JSON.stringify(runtimeProfile, null, 2));
-
-    let sourceListNormalization;
-    try {
-      sourceListNormalization = normalizeSourceLists(inputPath, preparedInputPath);
-    } catch (listError) {
-      console.error('Source list normalization error:', listError);
-      try {
-        if (fs.existsSync(runtimeProfilePath)) fs.unlinkSync(runtimeProfilePath);
-      } catch (cleanupError) {
-        console.warn('Failed to clean runtime profile:', cleanupError);
       }
-      throw new Error('Không thể chuẩn hóa danh sách trong DOCX đầu vào.');
-    }
 
-    const cleanupWorkingFiles = () => {
+      fs.writeFileSync(runtimeProfilePath, JSON.stringify(runtimeProfile, null, 2));
+
+      let sourceListNormalization;
       try {
-        if (fs.existsSync(preparedInputPath)) fs.unlinkSync(preparedInputPath);
-        if (fs.existsSync(runtimeProfilePath)) fs.unlinkSync(runtimeProfilePath);
-        if (fs.existsSync(reportPath)) fs.unlinkSync(reportPath);
-      } catch (cleanupError) {
-        console.warn('Failed to clean WordFmt working files:', cleanupError);
+        sourceListNormalization = normalizeSourceLists(inputPath, preparedInputPath);
+      } catch (listError) {
+        console.error('Source list normalization error:', listError);
+        try {
+          if (fs.existsSync(runtimeProfilePath)) fs.unlinkSync(runtimeProfilePath);
+        } catch (cleanupError) {
+          console.warn('Failed to clean runtime profile:', cleanupError);
+        }
+        throw new Error('Không thể chuẩn hóa danh sách trong DOCX đầu vào.');
       }
-    };
 
-    const args = [
-      DLL_PATH,
-      'format',
-      preparedInputPath,
-      '--output', outputPath,
-      '--instructor', instructor.trim(),
-      '--student', student.trim(),
-      '--profile', runtimeProfilePath,
-      '--report', reportPath
-    ];
+      const cleanupWorkingFiles = () => {
+        try {
+          if (fs.existsSync(preparedInputPath)) fs.unlinkSync(preparedInputPath);
+          if (fs.existsSync(runtimeProfilePath)) fs.unlinkSync(runtimeProfilePath);
+          if (fs.existsSync(reportPath)) fs.unlinkSync(reportPath);
+        } catch (cleanupError) {
+          console.warn('Failed to clean WordFmt working files:', cleanupError);
+        }
+      };
 
-    if (studentId && studentId.trim()) {
-      args.push('--student-id', studentId.trim());
-    }
+      const args = [
+        DLL_PATH,
+        'format',
+        preparedInputPath,
+        '--output', outputPath,
+        '--instructor', instructor.trim(),
+        '--student', student.trim(),
+        '--profile', runtimeProfilePath,
+        '--report', reportPath
+      ];
 
-    if (topic && topic.trim()) {
-      args.push('--topic', topic.trim());
-    }
+      if (studentId && studentId.trim()) {
+        args.push('--student-id', studentId.trim());
+      }
 
-    if (className && className.trim()) {
-      args.push('--class-name', className.trim());
-    }
+      if (topic && topic.trim()) {
+        args.push('--topic', topic.trim());
+      }
 
-    if (documentTitle && documentTitle.trim()) {
-      args.push('--document-title', documentTitle.trim());
-    }
+      if (className && className.trim()) {
+        args.push('--class-name', className.trim());
+      }
 
-    if (frontMatter && frontMatter.trim()) {
-      args.push('--front-matter', frontMatter.trim());
-    }
+      if (documentTitle && documentTitle.trim()) {
+        args.push('--document-title', documentTitle.trim());
+      }
 
-    return wordFmtQueue.enqueue(() => {
+      if (frontMatter && frontMatter.trim()) {
+        args.push('--front-matter', frontMatter.trim());
+      }
+
       return new Promise((resolve, reject) => {
         execFile('dotnet', args, { cwd: ROOT_DIR }, (error, stdout, stderr) => {
           let reportData = null;
@@ -438,18 +450,22 @@ export const WordFmtService = {
     if (!fs.existsSync(inputPath)) {
       throw new Error('Không tìm thấy file tải lên.');
     }
-    let archive;
-    try {
-      archive = new AdmZip(inputPath);
-    } catch {
-      throw new Error('File Word không hợp lệ hoặc bị hỏng.');
-    }
-    try {
-      const analysis = analyzeDocxStructure(archive);
-      return extractCoverMetadata(analysis);
-    } catch (err) {
-      throw new Error(err?.message || 'Không thể đọc cấu trúc trang bìa của file Word.');
-    }
+    return wordFmtQueue.enqueue(async () => {
+      let archive;
+      try {
+        archive = new AdmZip(inputPath);
+      } catch {
+        throw new Error('File Word không hợp lệ hoặc bị hỏng.');
+      }
+      assertSafeDocxArchive(archive);
+      try {
+        const analysis = analyzeDocxStructure(archive);
+        return extractCoverMetadata(analysis);
+      } catch (err) {
+        if (err?.status) throw err;
+        throw new Error(err?.message || 'Không thể đọc cấu trúc trang bìa của file Word.');
+      }
+    });
   },
 
   /**
@@ -679,6 +695,7 @@ export const WordFmtService = {
       const now = Date.now();
       const maxAge = 30 * 60 * 1000;
 
+      const remainingFiles = new Set();
       for (const file of files) {
         const filePath = path.join(TEMP_DIR, file);
         const stats = fs.statSync(filePath);
@@ -688,7 +705,13 @@ export const WordFmtService = {
           } else {
             fs.unlinkSync(filePath);
           }
+          outputOwners.delete(file);
+        } else {
+          remainingFiles.add(file);
         }
+      }
+      for (const file of outputOwners.keys()) {
+        if (!remainingFiles.has(file)) outputOwners.delete(file);
       }
     } catch (err) {
       console.error('Error cleaning temp files:', err);

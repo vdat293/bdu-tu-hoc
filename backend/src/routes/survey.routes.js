@@ -13,6 +13,6 @@ export function registerSurveyRoutes(router, deps = {}) {
   // Keep the SSE path neutral so browser content filters do not mistake it for
   // an external tracking/survey endpoint. It only observes an existing run.
   router.get('/tool-runs/:runId/events', ApiController.streamSurveyRun);
-  // Legacy static portal compatibility. The React portal uses the run API above.
+  // Legacy GET /survey/stream now returns HTTP 410 Gone (no query-string bearer tokens).
   router.get('/survey/stream', ApiController.streamSurvey);
 }

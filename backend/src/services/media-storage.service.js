@@ -24,6 +24,12 @@ import {
 
 const KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
 const DEFAULT_PROXY_PATH = '/media/r2';
+const PUBLIC_READ_PREFIXES = ['posts/', 'comments/', 'avatars/'];
+
+export function isPublicReadMediaKey(key) {
+  const clean = normalizeMediaKey(key);
+  return Boolean(clean && PUBLIC_READ_PREFIXES.some((prefix) => clean.startsWith(prefix)));
+}
 
 function envValue(name) {
   return String(process.env[name] || '').trim();
@@ -195,9 +201,11 @@ async function deleteObject(key) {
 }
 
 async function getObject(key) {
-  assertConfigured();
   const cleanKey = normalizeMediaKey(key);
-  if (!cleanKey) throw httpError('Không tìm thấy ảnh.', 404);
+  if (!cleanKey || !PUBLIC_READ_PREFIXES.some((prefix) => cleanKey.startsWith(prefix))) {
+    throw httpError('Không tìm thấy ảnh.', 404);
+  }
+  assertConfigured();
   const config = getMediaConfig();
   try {
     const result = await getClient().send(new GetObjectCommand({ Bucket: config.bucket, Key: cleanKey }));
@@ -231,6 +239,8 @@ export const MediaStorageService = {
 
 export const MediaStorageInternals = {
   KEY_PATTERN,
+  PUBLIC_READ_PREFIXES,
+  isPublicReadMediaKey,
   normalizeMediaKey,
   publicUrl,
   mediaKeyFromUrl

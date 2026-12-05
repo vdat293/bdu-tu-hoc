@@ -19,5 +19,5 @@ export function assertSeat(state, move, seat) {
 }
 
 export function inBounds(board, row, col) {
-  return row >= 0 && row < board.length && col >= 0 && col < board[0].length;
+  return Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < board.length && col >= 0 && col < board[0].length;
 }

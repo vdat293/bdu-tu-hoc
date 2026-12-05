@@ -133,10 +133,16 @@ function assertUploadQuota(mssv) {
     throw httpError(`Bạn đã tải lên quá nhiều ảnh (${limit} ảnh/giờ). Vui lòng thử lại sau.`, 429);
   }
   recent.push(now);
+  uploadWindows.delete(key);
   uploadWindows.set(key, recent);
   if (uploadWindows.size > 5000) {
     for (const [mapKey, times] of uploadWindows) {
       if (!times.some((time) => time > oneHourAgo)) uploadWindows.delete(mapKey);
+    }
+    while (uploadWindows.size > 5000) {
+      const oldestKey = uploadWindows.keys().next().value;
+      if (oldestKey === undefined) break;
+      uploadWindows.delete(oldestKey);
     }
   }
 }
@@ -154,8 +160,9 @@ async function uploadImage({ mssv, file, kind = 'post' }) {
   if (!cleanMssv) throw httpError('Thiếu người tải ảnh.', 401);
   if (!file?.buffer?.length) throw httpError('Vui lòng chọn file ảnh.');
 
-  const processed = await processImageBuffer(file.buffer);
+  // Kiểm tra hạn mức TRƯỚC khi chạy Sharp để user vượt quota không đốt CPU/RAM.
   assertUploadQuota(cleanMssv);
+  const processed = await processImageBuffer(file.buffer);
 
   const key = MediaStorageService.buildKey(kindPrefix(kind), processed.extension);
   const stored = await MediaStorageService.putObject({

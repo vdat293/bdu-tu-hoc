@@ -42,6 +42,20 @@ export const SYSTEM_ROLE_LEVELS = {
   moderator: 1
 };
 
+export const CLAN_ROLE_RANK = {
+  leader: 4,
+  vice_leader: 3,
+  elder: 2,
+  member: 1,
+  recruit: 0
+};
+
+export const ALLOWED_ITEM_CAPABILITIES = new Set([
+  'clan:create',
+  'clan:verified_tag',
+  'ttcds:access'
+]);
+
 export const CLAN_ROLE_CAPABILITIES = {
   leader: [
     'clan:*',
@@ -202,9 +216,11 @@ export const PermissionService = {
     `, [cleanMssv]);
 
     for (const row of grantRows.rows) {
-      // Từ metadata.capabilities
+      // Chỉ nhận capability nằm trong allowlist để tránh leo thang quyền qua metadata.capabilities
       const itemCaps = Array.isArray(row.metadata?.capabilities) ? row.metadata.capabilities : [];
-      itemCaps.forEach((c) => caps.add(c));
+      itemCaps
+        .filter((c) => typeof c === 'string' && ALLOWED_ITEM_CAPABILITIES.has(c))
+        .forEach((c) => caps.add(c));
 
       // Từ default mapping
       const mappedCaps = TITLE_CAPABILITIES_MAP[row.item_id] || [];
@@ -225,13 +241,8 @@ export const PermissionService = {
       mappedCaps.forEach((c) => caps.add(c));
     }
 
-    // 5. Kiểm tra displayed_title_ids
-    const studentRes = await query('SELECT displayed_title_ids FROM students WHERE mssv = $1', [cleanMssv]);
-    const titles = Array.isArray(studentRes.rows[0]?.displayed_title_ids) ? studentRes.rows[0].displayed_title_ids : [];
-    for (const titleId of titles) {
-      const mappedCaps = TITLE_CAPABILITIES_MAP[titleId] || [];
-      mappedCaps.forEach((c) => caps.add(c));
-    }
+    // Không suy luận capability từ cột hiển thị students.displayed_title_ids;
+    // quyền hạn chỉ bắt nguồn từ system_roles và grant/achievement còn hiệu lực.
 
     return caps;
   },
@@ -278,10 +289,11 @@ export const PermissionService = {
 
     if (clanRes.rows.length === 0) return false;
 
-    const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
-    const effectiveRole = isLeader ? 'leader' : memberRes.rows[0]?.role;
+    const memberRole = memberRes.rows[0]?.role;
+    if (!memberRole) return false;
 
-    if (!effectiveRole) return false;
+    const isLeader = normalizeMssv(clanRes.rows[0].leader_mssv) === cleanMssv && memberRole === 'leader';
+    const effectiveRole = isLeader ? 'leader' : memberRole;
 
     const roleCaps = new Set(CLAN_ROLE_CAPABILITIES[effectiveRole] || []);
     return matchCapability(roleCaps, capability);
@@ -323,9 +335,10 @@ export const PermissionService = {
         query('SELECT leader_mssv FROM clans WHERE id = $1', [clanId]),
         query('SELECT role FROM student_clans WHERE clan_id = $1 AND mssv = $2', [clanId, cleanMssv])
       ]);
-      if (clanRes.rows.length > 0) {
-        const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
-        const role = isLeader ? 'leader' : memberRes.rows[0]?.role;
+      if (clanRes.rows.length > 0 && memberRes.rows[0]?.role) {
+        const memberRole = memberRes.rows[0].role;
+        const isLeader = normalizeMssv(clanRes.rows[0].leader_mssv) === cleanMssv && memberRole === 'leader';
+        const role = isLeader ? 'leader' : memberRole;
         if (role && CLAN_ROLE_CAPABILITIES[role]) {
           CLAN_ROLE_CAPABILITIES[role].forEach((c) => caps.add(c));
         }

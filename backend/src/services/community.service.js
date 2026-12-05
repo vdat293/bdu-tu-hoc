@@ -502,15 +502,26 @@ function imageKeysOf(attachments) {
 
 /**
  * Xoá best-effort các object R2 không còn được tham chiếu sau khi sửa bài
- * viết/bình luận. Chỉ đụng tới key đúng prefix của luồng (posts/, comments/).
+ * viết/bình luận. Chỉ đụng tới key đúng prefix của luồng (posts/, comments/)
+ * và bỏ qua mọi key vẫn đang được bài viết hoặc bình luận chưa xoá khác dùng.
+ * Fail-closed: nếu kiểm tra tham chiếu lỗi thì không xoá object nào.
  */
 async function deleteRemovedImageObjects(previousAttachments, nextAttachments, prefix) {
   const previousKeys = imageKeysOf(previousAttachments);
   if (previousKeys.size === 0) return;
   const nextKeys = imageKeysOf(nextAttachments);
-  for (const key of previousKeys) {
-    if (nextKeys.has(key)) continue;
-    if (prefix && !String(key).startsWith(prefix)) continue;
+  const candidates = [...previousKeys].filter(
+    (key) => !nextKeys.has(key) && (!prefix || String(key).startsWith(prefix))
+  );
+  if (candidates.length === 0) return;
+  let referenced;
+  try {
+    referenced = await MediaCleanupService.referencedKeys(candidates);
+  } catch {
+    return;
+  }
+  for (const key of candidates) {
+    if (referenced.has(key)) continue;
     await MediaStorageService.deleteObject(key);
   }
 }
@@ -669,6 +680,7 @@ export const CommunityService = {
     scope = null,
     scopeId = null,
     viewerMssv = null,
+    requesterMssv = null,
     authorMssv = null,
     isAnonymous = null,
     category = null,
@@ -680,7 +692,12 @@ export const CommunityService = {
   } = {}) {
     if (!isDatabaseConfigured()) return { total: 0, posts: [] };
 
-    const cleanViewerMssv = viewerMssv ? normalizeMssv(viewerMssv) : null;
+    const effectiveViewer = viewerMssv || requesterMssv;
+    const cleanViewerMssv = effectiveViewer ? normalizeMssv(effectiveViewer) : null;
+    const cleanScope = scope ? String(scope).trim().toLowerCase() : null;
+    const cleanScopeId = scopeId !== null && scopeId !== undefined && String(scopeId).trim() !== ''
+      ? String(scopeId).trim()
+      : null;
     const safeLimit = Math.trunc(Math.max(1, Math.min(100, Number(limit) || 20)));
     const safeOffset = Math.trunc(Math.max(0, Number(offset) || 0));
 
@@ -691,17 +708,21 @@ export const CommunityService = {
     // appear in public feeds.
     conditions.push('p.deleted_at IS NULL');
 
-    if (scope) {
-      if (scope === 'forum') {
+    if (cleanScope) {
+      if (cleanScope === 'forum') {
         conditions.push(`p.scope IN ('school', 'institute', 'faculty')`);
       } else {
-        if (!POST_SCOPES.has(scope)) throw httpError('Phạm vi bài viết không hợp lệ.');
-        params.push(scope);
+        if (!POST_SCOPES.has(cleanScope)) throw httpError('Phạm vi bài viết không hợp lệ.');
+        params.push(cleanScope);
         conditions.push(`p.scope = $${params.length}`);
       }
+    } else {
+      // Khi bỏ trống scope, luôn loại trừ bài viết nội bộ CLB (scope='clan')
+      // để không bao giờ rò rỉ feed CLB ra ngoài khi thiếu kiểm tra thành viên.
+      conditions.push(`p.scope <> 'clan'`);
     }
-    if (scopeId) {
-      params.push(String(scopeId).trim());
+    if (cleanScopeId) {
+      params.push(cleanScopeId);
       conditions.push(`p.scope_id = $${params.length}`);
     }
     if (authorMssv) {
@@ -730,12 +751,23 @@ export const CommunityService = {
       conditions.push(`COALESCE(p.source, 'portal') = $${params.length}`);
     }
 
-    if (scope === 'clan' && viewerMssv) {
+    if (cleanScope === 'clan') {
+      if (!cleanViewerMssv) {
+        throw httpError('Vui lòng đăng nhập để xem bài viết CLB.', 401);
+      }
+      if (!cleanScopeId || !/^\d+$/.test(cleanScopeId)) {
+        throw httpError('ID CLB không hợp lệ.', 400);
+      }
       const member = await query(
         'SELECT 1 FROM student_clans WHERE clan_id = $1 AND mssv = $2 LIMIT 1',
-        [String(scopeId || '').trim(), cleanViewerMssv]
+        [cleanScopeId, cleanViewerMssv]
       );
-      if (!member.rowCount) throw httpError('Bạn cần tham gia CLB để xem bài viết.', 403);
+      if (!member.rowCount) {
+        const isGlobalMod = await PermissionService.can(cleanViewerMssv, 'community:mod_access');
+        if (!isGlobalMod) {
+          throw httpError('Bạn cần tham gia CLB để xem bài viết.', 403);
+        }
+      }
     }
 
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -994,7 +1026,8 @@ export const CommunityService = {
       if (!postResult.rowCount) throw httpError('Không tìm thấy bài viết.', 404);
       const postRow = postResult.rows[0];
 
-      let canDelete = postRow.author_mssv === cleanRequester;
+      let canDelete = postRow.author_mssv === cleanRequester
+        && (postRow.scope !== 'clan' || (await canAccessPost(postRow, cleanRequester, client)));
       if (!canDelete && postRow.scope === 'clan' && postRow.scope_id && /^\d+$/.test(postRow.scope_id)) {
         canDelete = await PermissionService.canInClan(cleanRequester, postRow.scope_id, 'clan:post_delete_any');
       }
@@ -1082,7 +1115,8 @@ export const CommunityService = {
       if (postRow.deleted_at) throw httpError('Bài viết đã bị xoá và không thể chỉnh sửa.', 410);
       previousAttachments = postRow.attachments;
 
-      const isAuthor = postRow.author_mssv === cleanRequester;
+      const isAuthor = postRow.author_mssv === cleanRequester
+        && (postRow.scope !== 'clan' || (await canAccessPost(postRow, cleanRequester, client)));
       const canEdit = isAuthor || (await PermissionService.can(cleanRequester, 'community:post_update_any'));
       if (!canEdit) throw httpError('Bạn không có quyền chỉnh sửa bài viết này.', 403);
 
