@@ -190,6 +190,10 @@ html[data-ui-style="claymorphism"] .sidebar-mobile-search {
   .notif-reminder-btn:hover {
     transform: none;
   }
+
+  .leaderboard-table tbody tr:hover:not(.is-current-student) {
+    background: transparent;
+  }
 }
 
 /* --------------------------------------------------------------------------

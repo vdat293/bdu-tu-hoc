@@ -57,6 +57,42 @@ assert.equal(overallLeaderboard[0].gpa_tich_luy, 3.8);
 assert.equal(overallLeaderboard[0].tin_chi_tich_luy, 78);
 assert.equal('gia_tri' in overallLeaderboard[0], false);
 
+// Tie-break in overall mode: equal overall score (4.00 * 90 === 3.60 * 100 === 360)
+// keeps the same rank (hang = 1) but orders higher GPA ahead of alphabetical name.
+const overallTieBreak = AcademicRankingInternals.buildLeaderboard([
+  { mssv: '24050011', full_name: 'An Nguyễn', class_code: '27TH01', faculty_code: 'TH', institute_code: 'TH-DT', cohort: 27, cumulative_gpa_4: '3.60', cumulative_earned_credits: '100' },
+  { mssv: '24050012', full_name: 'Vũ Trần', class_code: '27TH01', faculty_code: 'TH', institute_code: 'TH-DT', cohort: 27, cumulative_gpa_4: '4.00', cumulative_earned_credits: '90' }
+], { scope: 'school', metric: 'overall', viewerMssv: '24050011' });
+assert.equal(overallTieBreak[0].hang, 1);
+assert.equal(overallTieBreak[1].hang, 1);
+assert.equal(overallTieBreak[0].ho_ten, 'Vũ Trần');
+assert.equal(overallTieBreak[0].gpa_tich_luy, 4);
+assert.equal(overallTieBreak[1].ho_ten, 'An Nguyễn');
+
+// Consistent 2-decimal GPA rounding in prepareRankingStudents -> rankAllStudents
+// matches PostgreSQL NUMERIC(5,2) and gpaLevel thresholds (3.596 -> 3.60 -> Xuất sắc).
+const preparedRounded = AcademicRankingInternals.prepareRankingStudents(
+  [
+    { mssv: '24050101', nkhk: 25261, ma_lop: '27TH01', ten_sinh_vien: 'A', dtb_tich_luy_he_4: 3.596, so_tin_chi_dat_tich_luy: 80 },
+    { mssv: '24050102', nkhk: 25261, ma_lop: '27TH01', ten_sinh_vien: 'B', dtb_tich_luy_he_4: 3.604, so_tin_chi_dat_tich_luy: 80 }
+  ],
+  [
+    { mssv: '24050101', ten_day_du: 'A', ma_lop: '27TH01', ma_khoa: 'TH', hien_dien: 'Đang học' },
+    { mssv: '24050102', ten_day_du: 'B', ma_lop: '27TH01', ma_khoa: 'TH', hien_dien: 'Đang học' }
+  ],
+  25261,
+  new Map()
+);
+assert.equal(preparedRounded[0].gpa_tich_luy_he_4, 3.6);
+assert.equal(preparedRounded[0].xep_loai_tich_luy, 'Xuất sắc');
+assert.equal(preparedRounded[1].gpa_tich_luy_he_4, 3.6);
+assert.equal(preparedRounded[1].xep_loai_tich_luy, 'Xuất sắc');
+const rankedRounded = AcademicRankingInternals.rankAllStudents(preparedRounded);
+assert.equal(rankedRounded[0].xep_hang.gpa_tich_luy.truong.hang, 1);
+assert.equal(rankedRounded[1].xep_hang.gpa_tich_luy.truong.hang, 1);
+assert.equal(rankedRounded[0].xep_hang.tong_hop.truong.hang, 1);
+assert.equal(rankedRounded[1].xep_hang.tong_hop.truong.hang, 1);
+
 assert.equal(
   BduIdentityInternals.findMssv({ data: { thong_tin_sinh_vien: { ma_sinh_vien: '24050001' } } }),
   '24050001'

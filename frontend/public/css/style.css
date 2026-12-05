@@ -1366,23 +1366,25 @@ body.theme-dark .leaderboard-refresh-error {
 }
 
 .leaderboard-table-wrap {
-  max-height: 430px;
+  display: flex;
+  flex-direction: column;
+  max-height: 520px;
   overflow: hidden;
   position: relative;
 }
 
 .leaderboard-table-scroll {
-  max-height: 430px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   position: relative;
 }
 
-.leaderboard-table-scroll.has-sticky-current-rank {
-  padding-bottom: 62px;
-}
-
 .leaderboard-table {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   min-width: 680px;
   table-layout: fixed;
   width: 100%;
@@ -1456,10 +1458,12 @@ body.theme-dark .leaderboard-refresh-error {
 }
 
 .leaderboard-table tbody tr {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 62px;
   transition: background .12s ease;
 }
 
-.leaderboard-table tbody tr:hover {
+.leaderboard-table tbody tr:hover:not(.is-current-student) {
   background: var(--bg-surface-alt);
 }
 
@@ -1481,10 +1485,13 @@ body.theme-dark .leaderboard-table tr.is-current-student {
   display: inline-flex;
   font-family: var(--font-mono);
   font-size: .76rem;
+  font-variant-numeric: tabular-nums;
   font-weight: 900;
   height: 32px;
   justify-content: center;
   min-width: 42px;
+  padding: 0 6px;
+  white-space: nowrap;
   box-shadow: 2px 2px 0 var(--nb-shadow-color);
 }
 
@@ -1506,13 +1513,15 @@ body.theme-dark .leaderboard-table tr.is-current-student {
 .leaderboard-student-identity {
   align-items: center;
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(0, max-content) auto;
   gap: 2px 8px;
 }
 
 .leaderboard-student-identity strong {
   font-size: .84rem;
   grid-column: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .leaderboard-student-identity span {
@@ -1545,8 +1554,15 @@ body.theme-dark .leaderboard-table tr.is-current-student {
   color: var(--bdu-primary) !important;
   font-family: var(--font-mono);
   font-size: .92rem !important;
+  font-variant-numeric: tabular-nums;
   font-weight: 800;
   text-align: right;
+  white-space: nowrap;
+}
+
+body.theme-dark .leaderboard-table tr.is-current-student .leaderboard-score-cell,
+body.theme-dark .leaderboard-current-rank .leaderboard-score-cell {
+  color: #60A5FA !important;
 }
 
 .leaderboard-value-heading {
@@ -1560,15 +1576,19 @@ body.theme-dark .leaderboard-table tr.is-current-student {
 .leaderboard-current-rank {
   background: #FEF9C3;
   border-top: 3px solid var(--border-color);
-  bottom: 0;
   box-shadow: inset 5px 0 0 #1D4ED8;
   color: #111111;
-  left: 0;
+  cursor: pointer;
+  flex-shrink: 0;
   overflow-x: auto;
-  position: absolute;
+  position: static;
   scrollbar-width: none;
   width: 100%;
-  z-index: 4;
+}
+
+.leaderboard-current-rank:focus-visible {
+  outline: 2px solid var(--bdu-primary);
+  outline-offset: -2px;
 }
 
 .leaderboard-current-rank::-webkit-scrollbar {
@@ -1633,7 +1653,21 @@ body.theme-dark .leaderboard-current-rank {
 
   .leaderboard-segments {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  #leaderboard-metric-buttons button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .leaderboard-segments button {
+    min-height: 44px;
+    padding: 9px 12px;
+  }
+
+  .leaderboard-retry {
+    min-height: 44px;
   }
 
   .leaderboard-board-head {
@@ -1648,6 +1682,210 @@ body.theme-dark .leaderboard-current-rank {
 
   .leaderboard-current-rank {
     max-width: 100%;
+  }
+}
+
+@media (max-width: 680px) {
+  .leaderboard-board-head {
+    padding: 16px;
+    gap: 10px;
+  }
+
+  .leaderboard-table-wrap {
+    max-height: min(68dvh, 560px);
+  }
+
+  .leaderboard-table-scroll {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .leaderboard-table thead {
+    border: 0;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  .leaderboard-table,
+  .leaderboard-table.is-overall {
+    display: block;
+    min-width: 0;
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .leaderboard-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .leaderboard-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 3px;
+    padding: 12px 14px;
+    border-bottom: 1.5px solid var(--border-subtle);
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .leaderboard-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .leaderboard-table td {
+    border-bottom: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .leaderboard-table td:nth-child(1) .skeleton-line {
+    width: 42px;
+    height: 32px;
+  }
+
+  .leaderboard-table td:nth-child(4) .skeleton-line,
+  .leaderboard-table td:nth-child(5) .skeleton-line {
+    width: 52px;
+  }
+
+  .leaderboard-table td:nth-child(1) {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .leaderboard-table td:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .leaderboard-table td:nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+
+  .leaderboard-table td:nth-child(4) {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .leaderboard-table.is-overall td:nth-child(4) {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: end;
+    justify-self: end;
+  }
+
+  .leaderboard-table.is-overall td:nth-child(5) {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: start;
+    justify-self: end;
+    text-align: right;
+    font-size: 0.74rem !important;
+    color: var(--text-muted) !important;
+    font-weight: 700;
+  }
+
+  .leaderboard-table.is-overall tr.is-current-student td:nth-child(5) {
+    color: #334155 !important;
+  }
+
+  body.theme-dark .leaderboard-table.is-overall tr.is-current-student td:nth-child(5) {
+    color: #CBD5E1 !important;
+  }
+
+  .leaderboard-current-rank {
+    overflow: visible;
+  }
+
+  .leaderboard-current-rank-row,
+  .leaderboard-current-rank.is-overall .leaderboard-current-rank-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 3px;
+    min-width: 0;
+    width: 100%;
+    padding: 12px 14px;
+    box-sizing: border-box;
+  }
+
+  .leaderboard-current-rank-cell,
+  .leaderboard-current-student-cell,
+  .leaderboard-current-group-cell,
+  .leaderboard-current-value-cell,
+  .leaderboard-current-credit-cell {
+    min-height: 0;
+    padding: 0;
+    min-width: 0;
+  }
+
+  .leaderboard-current-rank-cell {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .leaderboard-current-student-cell {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .leaderboard-current-group-cell {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+
+  .leaderboard-current-value-cell {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .leaderboard-current-rank.is-overall .leaderboard-current-value-cell {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: end;
+    justify-self: end;
+  }
+
+  .leaderboard-current-rank.is-overall .leaderboard-current-credit-cell {
+    grid-column: 3;
+    grid-row: 2;
+    align-self: start;
+    justify-self: end;
+    text-align: right;
+    font-size: 0.74rem !important;
+    color: #334155 !important;
+    font-weight: 700;
+  }
+
+  body.theme-dark .leaderboard-current-rank.is-overall .leaderboard-current-credit-cell {
+    color: #CBD5E1 !important;
   }
 }
 

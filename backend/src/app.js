@@ -14,7 +14,7 @@ import { TrafficService } from './services/traffic.service.js';
 import { ServiceLockService } from './services/service-lock.service.js';
 import { createServiceLockGuard } from './utils/service-lock-guard.js';
 import { attachRequestContext } from './utils/request-context.js';
-import { globalLimiter, authLimiter, heavyLimiter, telemetryLimiter, mediaReadLimiter } from './utils/rate-limit.js';
+import { globalLimiter, authLimiter, heavyLimiter, rankingReadLimiter, telemetryLimiter, mediaReadLimiter } from './utils/rate-limit.js';
 import { Inf1003DeployController } from './modules/learning/inf1003-deploy.controller.js';
 import { TelemetryController } from './modules/admin/telemetry.controller.js';
 
@@ -73,7 +73,7 @@ export function createApp() {
   });
 
   app.use('/api/login', authLimiter);
-  app.use('/api/rankings', heavyLimiter);
+  app.use('/api/rankings', rankingReadLimiter);
   app.use('/api/odp', heavyLimiter);
   app.post('/api/telemetry/events', telemetryLimiter, TelemetryController.ingestEvents);
   app.use('/api', globalLimiter);

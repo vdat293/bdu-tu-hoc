@@ -186,7 +186,8 @@ function profileIndex(profileRows) {
 }
 
 function normalizedStudent(gpaRow, profile, earnedCredits) {
-  const cumulativeGpa = toNumber(rowValue(gpaRow, 'dtb_tich_luy_he_4'));
+  const rawCumulativeGpa = toNumber(rowValue(gpaRow, 'dtb_tich_luy_he_4'));
+  const cumulativeGpa = rawCumulativeGpa === null ? null : Number(rawCumulativeGpa.toFixed(2));
   const sourceCredits = toNumber(rowValue(gpaRow, 'so_tin_chi_dat_tich_luy'));
   const cumulativeCredits = earnedCredits ?? sourceCredits;
   const mssv = studentKey(rowValue(gpaRow, 'mssv', 'ma_sinh_vien'));
@@ -488,11 +489,20 @@ function buildLeaderboard(rows, { scope, metric, viewerMssv }) {
     return entry;
   });
 
-  entries.sort((left, right) => (
-    left.hang - right.hang
-    || right.gia_tri - left.gia_tri
-    || String(left.ho_ten || '').localeCompare(String(right.ho_ten || ''), 'vi')
-  ));
+  entries.sort((left, right) => {
+    const rankDiff = left.hang - right.hang;
+    if (rankDiff !== 0) return rankDiff;
+    if (metric === 'overall') {
+      const gpaDiff = (right.gpa_tich_luy ?? 0) - (left.gpa_tich_luy ?? 0);
+      if (gpaDiff !== 0) return gpaDiff;
+      const creditsDiff = (right.tin_chi_tich_luy ?? 0) - (left.tin_chi_tich_luy ?? 0);
+      if (creditsDiff !== 0) return creditsDiff;
+    } else {
+      const valueDiff = (right.gia_tri ?? 0) - (left.gia_tri ?? 0);
+      if (valueDiff !== 0) return valueDiff;
+    }
+    return String(left.ho_ten || '').localeCompare(String(right.ho_ten || ''), 'vi');
+  });
   return entries;
 }
 

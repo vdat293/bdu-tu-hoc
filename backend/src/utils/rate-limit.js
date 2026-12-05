@@ -18,7 +18,7 @@ export const authLimiter = rateLimit({
   message: { result: false, message: 'Quá nhiều lần đăng nhập. Vui lòng thử lại sau 15 phút.' }
 });
 
-// Limiter for heavy / expensive endpoints (ranking, ODP sync). Vocab progress
+// Limiter for heavy / expensive endpoints (ODP sync). Vocab progress
 // is a per-click write and must NOT use this 30 req/15 min bucket.
 export const heavyLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -26,6 +26,17 @@ export const heavyLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { result: false, message: 'Endpoint nặng: vui lòng thử lại sau.' }
+});
+
+// Dedicated bucket for academic ranking reads (/api/rankings/*): allows
+// frequent scope/metric switching and foreground refreshes without tripping
+// the strict 30 req/15 min heavyLimiter bucket.
+export const rankingReadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { result: false, message: 'Quá nhiều yêu cầu xem bảng xếp hạng. Vui lòng thử lại sau.' }
 });
 
 // Dedicated bucket for batched UI interaction telemetry so analytics traffic

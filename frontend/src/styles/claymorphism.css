@@ -616,11 +616,17 @@ html[data-ui-style="claymorphism"] .mssv-badge,
 html[data-ui-style="claymorphism"] .sch-room-pill,
 html[data-ui-style="claymorphism"] .survey-list-kicker,
 html[data-ui-style="claymorphism"] .leaderboard-eyebrow,
-html[data-ui-style="claymorphism"] .leaderboard-current-rank .badge,
 html[data-ui-style="claymorphism"] .enroll-chip {
   border: 1px solid var(--clay-border);
   border-radius: 999px;
   box-shadow: var(--clay-shadow-xs);
+}
+
+html[data-ui-style="claymorphism"] .leaderboard-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  background: var(--clay-surface-pill);
 }
 
 html[data-ui-style="claymorphism"] .hero-avatar {
@@ -629,15 +635,50 @@ html[data-ui-style="claymorphism"] .hero-avatar {
   box-shadow: var(--clay-shadow-sm);
 }
 
+html[data-ui-style="claymorphism"] .leaderboard-segments {
+  border: 1px solid var(--clay-border);
+  border-radius: 16px;
+  background: var(--clay-well);
+  box-shadow: var(--clay-shadow-well);
+}
+
 html[data-ui-style="claymorphism"] .leaderboard-segments button {
   border: 1px solid transparent;
   border-radius: 14px;
 }
 
-html[data-ui-style="claymorphism"] .leaderboard-segments button.active,
+html[data-ui-style="claymorphism"] .leaderboard-segments button.active {
+  background: var(--clay-accent-gradient);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 12px;
+  box-shadow: var(--clay-shadow-btn);
+  color: #ffffff;
+}
+
 html[data-ui-style="claymorphism"] .enroll-chip.is-active {
   border: 1px solid rgba(255, 255, 255, 0.45);
   border-radius: 999px;
+  box-shadow: var(--clay-shadow-xs);
+}
+
+html[data-ui-style="claymorphism"] .leaderboard-board-head {
+  background: var(--clay-surface-soft);
+  border-bottom: 1px solid var(--clay-divider);
+}
+
+html[data-ui-style="claymorphism"] .leaderboard-table tr.is-current-student {
+  background: rgba(79, 134, 255, 0.12);
+  box-shadow: inset 4px 0 0 var(--clay-accent);
+}
+
+html[data-ui-style="claymorphism"] body.theme-dark .leaderboard-table tr.is-current-student {
+  background: rgba(96, 165, 250, 0.16);
+  box-shadow: inset 4px 0 0 var(--clay-accent);
+}
+
+html[data-ui-style="claymorphism"] .leaderboard-retry {
+  border: 1px solid var(--clay-border);
+  border-radius: 12px;
   box-shadow: var(--clay-shadow-xs);
 }
 
@@ -700,10 +741,32 @@ html[data-ui-style="claymorphism"] #tab-enrollment .enroll-terminal {
 }
 
 html[data-ui-style="claymorphism"] .leaderboard-current-rank {
-  border: 1px solid var(--clay-border);
+  border: 0;
   border-top: 1px solid var(--clay-divider);
   border-radius: 0 0 22px 22px;
-  box-shadow: var(--clay-shadow-xs);
+  background: var(--clay-surface-pill);
+  color: var(--clay-ink);
+  box-shadow: inset 4px 0 0 var(--clay-accent), var(--clay-shadow-xs);
+}
+
+html[data-ui-style="claymorphism"] body.theme-dark .leaderboard-current-rank {
+  background: var(--clay-surface-pill);
+  color: var(--clay-ink);
+  box-shadow: inset 4px 0 0 var(--clay-accent), var(--clay-shadow-xs);
+}
+
+@media (max-width: 680px) {
+  html[data-ui-style="claymorphism"] .leaderboard-table tbody tr {
+    border-bottom: 1px solid var(--clay-divider);
+  }
+
+  html[data-ui-style="claymorphism"] .leaderboard-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  html[data-ui-style="claymorphism"] .leaderboard-table td {
+    border-bottom: 0;
+  }
 }
 
 html[data-ui-style="claymorphism"] .gpa-flex-btn,
