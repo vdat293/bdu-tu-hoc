@@ -86,14 +86,16 @@ const RANKING_SETTING_KEY = 'ranking_sync';
  */
 async function buildRankingSyncStatus() {
   const envEnabled = process.env.RANKING_SYNC_ENABLED !== 'false';
-  const record = await SystemSettingsService.getRecord(RANKING_SETTING_KEY).catch(() => null);
+  const [record, status] = await Promise.all([
+    SystemSettingsService.getRecord(RANKING_SETTING_KEY).catch(() => null),
+    AcademicRankingService.getStatus().catch(() => ({
+      configured: false,
+      latestRun: null
+    }))
+  ]);
   const adminEnabled = record && typeof record.value?.enabled === 'boolean'
     ? record.value.enabled
     : true;
-  const status = await AcademicRankingService.getStatus().catch(() => ({
-    configured: false,
-    latestRun: null
-  }));
   const latest = status.latestRun;
   return {
     enabled: adminEnabled,
@@ -161,8 +163,10 @@ export const AdminDashboardController = {
         const cleanUser = normalizeMssv(username);
         const isOwner = Boolean(ownerMssv) && cleanUser === ownerMssv;
         const isRoleAdmin = isOwner
-          || (await IdentityAdminService.hasRole(cleanUser, 'owner'))
-          || (await IdentityAdminService.hasRole(cleanUser, 'identity_admin'));
+          || (await Promise.all([
+            IdentityAdminService.hasRole(cleanUser, 'owner'),
+            IdentityAdminService.hasRole(cleanUser, 'identity_admin')
+          ])).some(Boolean);
 
         if (!isRoleAdmin) {
           recordLoginFailure(req);
@@ -226,10 +230,14 @@ export const AdminDashboardController = {
       }
 
       const actor = await BduIdentityService.resolveVerifiedMssv(authHeader);
-      const isOwner = (ownerMssv && actor === ownerMssv) || (await IdentityAdminService.hasRole(actor, 'owner'));
-      const isAdmin = isOwner || (await IdentityAdminService.hasRole(actor, 'identity_admin'));
+      const isEnvOwner = Boolean(ownerMssv && actor === ownerMssv);
+      const isAuthorizedAdmin = isEnvOwner
+        || (await Promise.all([
+          IdentityAdminService.hasRole(actor, 'owner'),
+          IdentityAdminService.hasRole(actor, 'identity_admin')
+        ])).some(Boolean);
 
-      if (!isOwner && !isAdmin) {
+      if (!isAuthorizedAdmin) {
         return res.status(403).json({
           result: false,
           message: 'Tài khoản không có quyền quản trị.'

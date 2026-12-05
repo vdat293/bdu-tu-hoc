@@ -75,6 +75,37 @@ function isCoursePostsQuery(query, courseCode) {
     && String(key[2] || '').trim().toUpperCase() === String(courseCode || '').trim().toUpperCase();
 }
 
+function patchPostList(list, postId, patch) {
+  let changed = false;
+  const next = list.map((post) => {
+    if (String(post?.id) !== postId) return post;
+    changed = true;
+    return { ...post, ...patch };
+  });
+  return changed ? next : list;
+}
+
+function patchPostsCollection(old, postId, patch) {
+  if (!old) return old;
+  if (Array.isArray(old)) {
+    return patchPostList(old, postId, patch);
+  }
+  if (Array.isArray(old.posts)) {
+    const nextPosts = patchPostList(old.posts, postId, patch);
+    return nextPosts === old.posts ? old : { ...old, posts: nextPosts };
+  }
+  if (Array.isArray(old.pages)) {
+    let changed = false;
+    const nextPages = old.pages.map((page) => {
+      const nextPage = patchPostsCollection(page, postId, patch);
+      if (nextPage !== page) changed = true;
+      return nextPage;
+    });
+    return changed ? { ...old, pages: nextPages } : old;
+  }
+  return old;
+}
+
 // Keep mutation/recovery cache policy at the authenticated app boundary. A
 // route may be unmounted while an event arrives; marking its cache stale here
 // makes the next visit fetch immediately instead of trusting five-minute data.
@@ -88,6 +119,23 @@ export function syncRealtimeCache(client, event) {
   if (type === 'notification.created') {
     work.push(invalidateQueryPrefix(client, ['notifications']));
     work.push(invalidateQueryPrefix(client, ['notifications-unread']));
+  } else if (type === 'community.reaction.updated' && data.postId != null && data.likeCount != null && Number.isFinite(Number(data.likeCount))) {
+    const postId = String(data.postId);
+    const patch = { like_count: Number(data.likeCount) };
+    if (scope === 'school' || scope === 'faculty' || scope === 'institute' || !scope) {
+      client.setQueriesData({ queryKey: ['confession'] }, (old) => patchPostsCollection(old, postId, patch));
+    } else if (scope === 'course') {
+      client.setQueriesData(
+        { predicate: (query) => isCoursePostsQuery(query, data.courseCode || data.scopeId) },
+        (old) => patchPostsCollection(old, postId, patch)
+      );
+    } else if (scope === 'clan') {
+      client.setQueriesData(
+        { predicate: (query) => isClanPostsQuery(query, data.scopeId) },
+        (old) => patchPostsCollection(old, postId, patch)
+      );
+    }
+    return Promise.resolve();
   } else if (type.startsWith('community.')) {
     if (scope === 'school' || scope === 'faculty' || scope === 'institute' || !scope) {
       work.push(invalidateQueryPrefix(client, ['confession']));

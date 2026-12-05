@@ -55,16 +55,13 @@ export function useImageDraft(maxImages) {
 }
 
 /**
- * Upload tuần tự các ảnh đang chờ lên R2 rồi trả về descriptor để gắn vào
- * attachments của bài viết/bình luận. Ảnh đã upload nhưng bước tạo nội dung
- * thất bại sẽ thành object mồ côi (dọn định kỳ sau).
+ * Upload song song các ảnh đang chờ lên R2 rồi trả về descriptor theo đúng
+ * thứ tự ban đầu để gắn vào attachments của bài viết/bình luận. Ảnh đã upload
+ * nhưng bước tạo nội dung thất bại sẽ thành object mồ côi (dọn định kỳ sau).
  */
 export async function uploadDraftImages(token, images, kind = 'post') {
-  const uploaded = [];
-  for (const image of images) {
-    uploaded.push(await uploadCommunityMedia(token, image.file, kind));
-  }
-  return uploaded;
+  if (!Array.isArray(images) || images.length === 0) return [];
+  return Promise.all(images.map((image) => uploadCommunityMedia(token, image.file, kind)));
 }
 
 export function MediaFileInput({ id, accept = ALL_IMAGE_ACCEPT, multiple = true, disabled = false, onFiles }) {

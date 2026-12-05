@@ -473,13 +473,7 @@ export const VpsMonitorService = {
     const exec = runner ?? (isDatabaseConfigured() ? query : null);
     const hostSnapshot = readHostSnapshotFile(options.snapshotPath);
 
-    let trafficQueueSize = 0;
-    try {
-      const sysMetrics = await TrafficService.getSystemMetrics();
-      trafficQueueSize = Number(sysMetrics?.bufferQueueSize || 0);
-    } catch {
-      trafficQueueSize = 0;
-    }
+    const trafficQueueSize = Number(TrafficService.getBufferQueueSize?.() || 0);
     const telStats = InteractionTelemetryService.getBufferStats();
     const nodeRuntime = collectNodeRuntime({
       trafficQueueSize,
@@ -544,13 +538,7 @@ export const VpsMonitorService = {
   },
 
   async flushRuntimeBuffers() {
-    let beforeTraffic = 0;
-    try {
-      const m = await TrafficService.getSystemMetrics();
-      beforeTraffic = Number(m?.bufferQueueSize || 0);
-    } catch {
-      beforeTraffic = 0;
-    }
+    const beforeTraffic = Number(TrafficService.getBufferQueueSize?.() || 0);
     const beforeTelemetry = Number(InteractionTelemetryService.getBufferStats()?.queueSize || 0);
 
     await Promise.all([
@@ -558,13 +546,7 @@ export const VpsMonitorService = {
       InteractionTelemetryService.flush().catch((err) => console.error('[VpsMonitor] flush telemetry failed:', err.message))
     ]);
 
-    let afterTraffic = 0;
-    try {
-      const m = await TrafficService.getSystemMetrics();
-      afterTraffic = Number(m?.bufferQueueSize || 0);
-    } catch {
-      afterTraffic = 0;
-    }
+    const afterTraffic = Number(TrafficService.getBufferQueueSize?.() || 0);
     const afterTelemetry = Number(InteractionTelemetryService.getBufferStats()?.queueSize || 0);
     const mem = process.memoryUsage();
 

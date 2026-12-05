@@ -125,6 +125,18 @@ export default function PracticeBankPage() {
     }
   }, [initialChapterParam, summaryQuery.data]);
 
+  const [debouncedSearch, setDebouncedSearch] = useState(practiceScope.search);
+
+  useEffect(() => {
+    const raw = practiceScope.search;
+    if (!raw) {
+      setDebouncedSearch('');
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setDebouncedSearch(raw), 250);
+    return () => window.clearTimeout(timer);
+  }, [practiceScope.search]);
+
   const questionsQuery = useQuery({
     queryKey: [
       'practice-bank-questions',
@@ -133,14 +145,14 @@ export default function PracticeBankPage() {
       bankParam,
       practiceScope.chapter,
       practiceScope.filter,
-      practiceScope.search,
+      debouncedSearch,
       practiceScope.filter === 'wrong' ? wrongSessionNonce : 0
     ],
     queryFn: ({ signal }) => getPracticeBankQuestions(auth.token, courseCode, {
       bank: activeBankKey,
       chapter: practiceScope.chapter,
       filter: practiceScope.filter,
-      search: practiceScope.search,
+      search: debouncedSearch,
       signal
     }),
     staleTime: practiceScope.filter === 'wrong' ? 0 : undefined,
@@ -182,7 +194,10 @@ export default function PracticeBankPage() {
           };
         }
       );
-      client.invalidateQueries({ queryKey: ['practice-bank-summary', courseCode] });
+      client.invalidateQueries({
+        queryKey: ['practice-bank-summary', courseCode],
+        refetchType: view === 'hub' ? 'active' : 'none'
+      });
     },
     onError: (err) => {
       notify(err?.message || 'Không thể lưu câu trả lời.', 'error');
@@ -213,7 +228,10 @@ export default function PracticeBankPage() {
           };
         }
       );
-      client.invalidateQueries({ queryKey: ['practice-bank-summary', courseCode] });
+      client.invalidateQueries({
+        queryKey: ['practice-bank-summary', courseCode],
+        refetchType: view === 'hub' ? 'active' : 'none'
+      });
     },
     onError: (err) => notify(err?.message || 'Không thể cập nhật đánh dấu.', 'error')
   });
@@ -298,12 +316,13 @@ export default function PracticeBankPage() {
 
   const handleExitToHub = useCallback(() => {
     setView('hub');
+    client.refetchQueries({ queryKey: ['practice-bank-summary', courseCode], stale: true, type: 'active' });
     if (searchParams.has('chapter') || searchParams.has('mode')) {
       const next = new URLSearchParams();
       if (bankParam) next.set('bank', bankParam);
       setSearchParams(next, { replace: true });
     }
-  }, [bankParam, searchParams, setSearchParams]);
+  }, [bankParam, client, courseCode, searchParams, setSearchParams]);
 
   const handleSelectBank = useCallback((nextBankKey) => {
     setView('hub');

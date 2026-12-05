@@ -70,6 +70,7 @@ export default function SurveyPage() {
   const terminalRef = useRef(null);
   const processedKeysRef = useRef(new Set());
   const lastFinishedStatusRef = useRef(null);
+  const cachedProfileRef = useRef({ token: null, profile: null });
 
   useViewportDialog(showSettingsModal, () => setShowSettingsModal(false), settingsDialogRef);
   useViewportDialog(showCoursePicker, () => setShowCoursePicker(false), coursePickerDialogRef);
@@ -125,9 +126,18 @@ export default function SurveyPage() {
     setLoadingCourses(true);
     setCourseError('');
     try {
+      const hasCachedProfile = cachedProfileRef.current.token === auth.token
+        && cachedProfileRef.current.profile !== null;
       const [items, profile] = await Promise.all([
         getSurveyForms(auth.token),
-        getProfile(auth.token, { idsv: auth.user?.idsv || '', mssv: auth.user?.mssv || '' }).catch(() => null)
+        hasCachedProfile
+          ? Promise.resolve(cachedProfileRef.current.profile)
+          : getProfile(auth.token, { idsv: auth.user?.idsv || '', mssv: auth.user?.mssv || '' })
+            .then((result) => {
+              if (result) cachedProfileRef.current = { token: auth.token, profile: result };
+              return result;
+            })
+            .catch(() => null)
       ]);
       const pending = items.filter((item) => !item.completed);
       setCourses(items);

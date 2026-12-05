@@ -139,24 +139,45 @@ export default function TrainingScorePage() {
     return question?.noiDung || 'Cán bộ lớp/đoàn/hội không hoàn thành nhiệm vụ được phân công';
   }, [criteria]);
 
+  const criteriaAbortRef = useRef(null);
+  const syncAbortRef = useRef(null);
+
+  useEffect(() => () => {
+    criteriaAbortRef.current?.abort();
+    syncAbortRef.current?.abort();
+  }, []);
+
   const loadCriteria = useCallback(async (hocKy) => {
     if (!auth.token || !hocKy) return;
+    criteriaAbortRef.current?.abort();
+    syncAbortRef.current?.abort();
+    syncAbortRef.current = null;
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    criteriaAbortRef.current = controller;
+
     setLoadingCriteria(true);
+    setCdsSyncing(false);
     setError('');
     setCriteria(null);
     setCdsCriterion(null);
     setCdsError('');
     try {
-      const data = await getTrainingCriteria(auth.token, hocKy);
+      const data = await getTrainingCriteria(auth.token, hocKy, controller ? { signal: controller.signal } : {});
+      if (criteriaAbortRef.current !== controller || controller?.signal?.aborted) return;
       setCriteria(data);
       setRoles(Array.isArray(data?.selection?.roles) ? data.selection.roles : []);
       setPenalty(Boolean(data?.selection?.penalty));
       setActivityNote(data?.summary?.ghiChuSv || '');
     } catch (err) {
+      if (err?.name === 'AbortError' || controller?.signal?.aborted || criteriaAbortRef.current !== controller) return;
       setError(err.message || 'Không thể tải tiêu chí điểm rèn luyện.');
       notify(err.message || 'Không thể tải tiêu chí điểm rèn luyện.', 'error');
     } finally {
-      setLoadingCriteria(false);
+      if (criteriaAbortRef.current === controller) {
+        setLoadingCriteria(false);
+      }
     }
   }, [auth.token, notify]);
 
@@ -202,10 +223,20 @@ export default function TrainingScorePage() {
 
   const doSync = async () => {
     if (!auth.token || !selectedHocKy || cdsSyncing) return;
+    syncAbortRef.current?.abort();
+    const controller = typeof window !== 'undefined' && typeof window.AbortController === 'function'
+      ? new window.AbortController()
+      : null;
+    syncAbortRef.current = controller;
     setCdsSyncing(true);
     setCdsError('');
     try {
-      const data = await syncTraining616(auth.token, { hocKy: Number(selectedHocKy) });
+      const data = await syncTraining616(
+        auth.token,
+        { hocKy: Number(selectedHocKy) },
+        controller ? { signal: controller.signal } : {}
+      );
+      if (syncAbortRef.current !== controller || controller?.signal?.aborted) return;
       setCdsCriterion(data.criterion);
       setActivityNote((current) => mergeActivityLines(current, criteria?.summary?.ghiChuSv, buildActivityLines(data.criterion)));
       trackAction('training_score_cds_sync', {
@@ -215,9 +246,12 @@ export default function TrainingScorePage() {
       });
       notify(`Đã lấy 6.16: ${data.criterion?.diemThucTe ?? 0} điểm (${data.criterion?.minhChung?.length || 0} sự kiện).`, 'success');
     } catch (err) {
+      if (err?.name === 'AbortError' || controller?.signal?.aborted || syncAbortRef.current !== controller) return;
       setCdsError(err.message || 'Không thể lấy danh sách sự kiện cho tiêu chí 6.16.');
     } finally {
-      setCdsSyncing(false);
+      if (syncAbortRef.current === controller) {
+        setCdsSyncing(false);
+      }
     }
   };
 

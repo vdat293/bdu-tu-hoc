@@ -147,22 +147,24 @@ export const NotificationPrefsService = {
   async revoke(mssv) {
     const clean = normalizeMssv(mssv);
     if (!clean || !isDatabaseConfigured()) return false;
-    await TokenVaultService.destroy(clean);
-    await query(`DELETE FROM schedule_snapshots WHERE mssv = $1`, [clean]);
-    await query(`DELETE FROM notification_outbox WHERE mssv = $1 AND status = 'pending'`, [clean]);
-    await query(`DELETE FROM discord_link_codes WHERE mssv = $1`, [clean]);
-    await query(`DELETE FROM discord_oauth_states WHERE mssv = $1`, [clean]);
-    await query(`
-      UPDATE student_notification_prefs
-      SET unsubscribed_at = NOW(),
-        notify_email = FALSE,
-        notify_discord = FALSE,
-        discord_user_id = NULL,
-        discord_username = NULL,
-        discord_verified_at = NULL,
-        updated_at = NOW()
-      WHERE mssv = $1;
-    `, [clean]);
+    await Promise.all([
+      TokenVaultService.destroy(clean),
+      query(`DELETE FROM schedule_snapshots WHERE mssv = $1`, [clean]),
+      query(`DELETE FROM notification_outbox WHERE mssv = $1 AND status = 'pending'`, [clean]),
+      query(`DELETE FROM discord_link_codes WHERE mssv = $1`, [clean]),
+      query(`DELETE FROM discord_oauth_states WHERE mssv = $1`, [clean]),
+      query(`
+        UPDATE student_notification_prefs
+        SET unsubscribed_at = NOW(),
+          notify_email = FALSE,
+          notify_discord = FALSE,
+          discord_user_id = NULL,
+          discord_username = NULL,
+          discord_verified_at = NULL,
+          updated_at = NOW()
+        WHERE mssv = $1;
+      `, [clean])
+    ]);
     return true;
   },
 
@@ -171,18 +173,20 @@ export const NotificationPrefsService = {
   async unlinkDiscord(mssv) {
     const clean = normalizeMssv(mssv);
     if (!clean || !isDatabaseConfigured()) return false;
-    await query(`
-      UPDATE student_notification_prefs SET
-        discord_user_id = NULL,
-        discord_username = NULL,
-        discord_verified_at = NULL,
-        notify_discord = FALSE,
-        updated_at = NOW()
-      WHERE mssv = $1;
-    `, [clean]);
-    await query(`DELETE FROM discord_link_codes WHERE mssv = $1`, [clean]);
-    await query(`DELETE FROM discord_oauth_states WHERE mssv = $1`, [clean]);
-    await query(`DELETE FROM notification_outbox WHERE mssv = $1 AND channel = 'discord' AND status = 'pending'`, [clean]);
+    await Promise.all([
+      query(`
+        UPDATE student_notification_prefs SET
+          discord_user_id = NULL,
+          discord_username = NULL,
+          discord_verified_at = NULL,
+          notify_discord = FALSE,
+          updated_at = NOW()
+        WHERE mssv = $1;
+      `, [clean]),
+      query(`DELETE FROM discord_link_codes WHERE mssv = $1`, [clean]),
+      query(`DELETE FROM discord_oauth_states WHERE mssv = $1`, [clean]),
+      query(`DELETE FROM notification_outbox WHERE mssv = $1 AND channel = 'discord' AND status = 'pending'`, [clean])
+    ]);
     return true;
   },
 

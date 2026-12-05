@@ -34,6 +34,13 @@ export const NotificationService = {
     // luận. Join trực tiếp trạng thái hiện tại nên notification cũ cũng được che
     // nếu bài/bình luận được bật ẩn danh sau đó.
     const listSql = `
+      WITH paged AS (
+        SELECT id, recipient_mssv, actor_mssv, type, post_id, comment_id, is_read, created_at
+        FROM notifications
+        WHERE recipient_mssv = $1
+        ORDER BY created_at DESC
+        LIMIT $2 OFFSET $3
+      )
       SELECT
         x.id,
         x.recipient_mssv,
@@ -66,14 +73,12 @@ export const NotificationService = {
           p.title AS post_title,
           COALESCE(p.category, 'discussion') AS post_category,
           SUBSTRING(c.content, 1, 140) AS comment_snippet
-        FROM notifications n
+        FROM paged n
         LEFT JOIN students s ON s.mssv = n.actor_mssv
         LEFT JOIN community_posts p ON p.id = n.post_id
         LEFT JOIN community_post_comments c ON c.id = n.comment_id
-        WHERE n.recipient_mssv = $1
       ) x
-      ORDER BY x.created_at DESC
-      LIMIT $2 OFFSET $3;
+      ORDER BY x.created_at DESC;
     `;
     const [listResult, countResult] = await Promise.all([
       query(listSql, [clean, safeLimit, safeOffset]),

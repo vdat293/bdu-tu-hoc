@@ -94,22 +94,29 @@ export const GuideService = {
   async getGuide(mssv, courseCode) {
     requireDatabase();
     const cleanMssv = normalizeMssv(mssv);
-    const course = await findAccessibleCourse(cleanMssv, courseCode);
-    const cleanCourseCode = normalizeCourseCode(course.normalized_code || courseCode);
+    const cleanCode = normalizeCourseCode(courseCode);
 
-    const rows = await loadRegistry(cleanCourseCode);
+    const [courseRes, rowsRes, progressRes] = await Promise.allSettled([
+      findAccessibleCourse(cleanMssv, courseCode),
+      loadRegistry(cleanCode),
+      query(
+        `SELECT lesson_id, step_id, is_done, progress_version
+         FROM guide_step_progress
+         WHERE mssv = $1 AND course_code = $2 AND is_done = TRUE;`,
+        [cleanMssv, cleanCode]
+      )
+    ]);
+    if (courseRes.status === 'rejected') throw courseRes.reason;
+    if (rowsRes.status === 'rejected') throw rowsRes.reason;
+    if (progressRes.status === 'rejected') throw progressRes.reason;
+
+    const rows = rowsRes.value;
     const lessons = rows.filter((row) => row.enabled);
     if (lessons.length === 0) return { enabled: false, lessons: [] };
 
-    const progressResult = await query(
-      `SELECT lesson_id, step_id, is_done, progress_version
-       FROM guide_step_progress
-       WHERE mssv = $1 AND course_code = $2 AND is_done = TRUE;`,
-      [cleanMssv, cleanCourseCode]
-    );
     const versionByLesson = new Map(lessons.map((row) => [row.lesson_id, row.progress_version]));
     const doneByLesson = new Map();
-    for (const row of progressResult.rows) {
+    for (const row of progressRes.value.rows) {
       if (versionByLesson.get(row.lesson_id) !== row.progress_version) continue;
       const allowed = new Set(KNOWN_STEPS[row.lesson_id] || []);
       if (!allowed.has(row.step_id)) continue;
@@ -131,12 +138,17 @@ export const GuideService = {
   async getProgress(mssv, courseCode, lessonId) {
     requireDatabase();
     const cleanMssv = normalizeMssv(mssv);
-    const course = await findAccessibleCourse(cleanMssv, courseCode);
-    const cleanCourseCode = normalizeCourseCode(course.normalized_code || courseCode);
+    const cleanCourseCode = normalizeCourseCode(courseCode);
     const cleanLessonId = normalizeLessonId(lessonId);
 
-    const registry = await loadRegistry(cleanCourseCode);
-    const lesson = registry.find((row) => row.lesson_id === cleanLessonId);
+    const [courseRes, registryRes] = await Promise.allSettled([
+      findAccessibleCourse(cleanMssv, courseCode),
+      loadRegistry(cleanCourseCode)
+    ]);
+    if (courseRes.status === 'rejected') throw courseRes.reason;
+    if (registryRes.status === 'rejected') throw registryRes.reason;
+
+    const lesson = registryRes.value.find((row) => row.lesson_id === cleanLessonId);
     if (!lesson) {
       throw httpError('Bài hướng dẫn không tồn tại trong môn học này.', 404, 'GUIDE_LESSON_NOT_FOUND');
     }
@@ -234,12 +246,17 @@ export const GuideService = {
   async getLabResult(mssv, courseCode, lessonId) {
     requireDatabase();
     const cleanMssv = normalizeMssv(mssv);
-    const course = await findAccessibleCourse(cleanMssv, courseCode);
-    const cleanCourseCode = normalizeCourseCode(course.normalized_code || courseCode);
+    const cleanCourseCode = normalizeCourseCode(courseCode);
     const cleanLessonId = normalizeLessonId(lessonId);
 
-    const registry = await loadRegistry(cleanCourseCode);
-    const lesson = registry.find((row) => row.lesson_id === cleanLessonId);
+    const [courseRes, registryRes] = await Promise.allSettled([
+      findAccessibleCourse(cleanMssv, courseCode),
+      loadRegistry(cleanCourseCode)
+    ]);
+    if (courseRes.status === 'rejected') throw courseRes.reason;
+    if (registryRes.status === 'rejected') throw registryRes.reason;
+
+    const lesson = registryRes.value.find((row) => row.lesson_id === cleanLessonId);
     if (!lesson) {
       throw httpError('Bài hướng dẫn không tồn tại trong môn học này.', 404, 'GUIDE_LESSON_NOT_FOUND');
     }
@@ -268,12 +285,17 @@ export const GuideService = {
   async saveLabResult(mssv, courseCode, lessonId, input = {}) {
     requireDatabase();
     const cleanMssv = normalizeMssv(mssv);
-    const course = await findAccessibleCourse(cleanMssv, courseCode);
-    const cleanCourseCode = normalizeCourseCode(course.normalized_code || courseCode);
+    const cleanCourseCode = normalizeCourseCode(courseCode);
     const cleanLessonId = normalizeLessonId(lessonId);
 
-    const registry = await loadRegistry(cleanCourseCode);
-    const lesson = registry.find((row) => row.lesson_id === cleanLessonId);
+    const [courseRes, registryRes] = await Promise.allSettled([
+      findAccessibleCourse(cleanMssv, courseCode),
+      loadRegistry(cleanCourseCode)
+    ]);
+    if (courseRes.status === 'rejected') throw courseRes.reason;
+    if (registryRes.status === 'rejected') throw registryRes.reason;
+
+    const lesson = registryRes.value.find((row) => row.lesson_id === cleanLessonId);
     if (!lesson) {
       throw httpError('Bài hướng dẫn không tồn tại trong môn học này.', 404, 'GUIDE_LESSON_NOT_FOUND');
     }

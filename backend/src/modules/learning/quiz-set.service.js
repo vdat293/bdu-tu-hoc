@@ -398,6 +398,23 @@ function buildCompletedTestReview(questions) {
   }));
 }
 
+async function loadSetMeta(course, setId, db = { query }) {
+  const result = await db.query(`
+    SELECT
+      qs.id, qs.course_id, qs.author_mssv, qs.title, qs.description,
+      qs.question_count, qs.part_count, qs.part_sizes, qs.minutes_per_part, qs.created_at,
+      s.full_name AS author_name
+    FROM course_quiz_sets qs
+    JOIN students s ON s.mssv = qs.author_mssv
+    WHERE qs.id = $1 AND qs.course_id = $2
+    LIMIT 1;
+  `, [setId, course.id]);
+  if (!result.rows.length) {
+    throw httpError('Không tìm thấy bộ đề trong môn học này.', 404, 'QUIZ_SET_NOT_FOUND');
+  }
+  return result.rows[0];
+}
+
 async function loadSet(course, setId, db = { query }) {
   const result = await db.query(`
     SELECT qs.*, s.full_name AS author_name
@@ -444,29 +461,28 @@ export const QuizSetService = {
     const rows = result.rows;
     if (rows.length === 0) return { sets: [] };
 
-    const progressResult = await query(`
-      SELECT
-        set_id,
-        part_index,
-        mode,
-        answered,
-        total_count,
-        best_correct,
-        best_total,
-        attempts,
-        completed_at
-      FROM course_quiz_progress
-      WHERE mssv = $1 AND set_id = ANY($2::bigint[]);
-    `, [cleanMssv, rows.map((row) => String(row.id))]);
+    const [progressResult, presentations] = await Promise.all([
+      query(`
+        SELECT
+          set_id,
+          part_index,
+          mode,
+          answered,
+          total_count,
+          best_correct,
+          best_total,
+          attempts,
+          completed_at
+        FROM course_quiz_progress
+        WHERE mssv = $1 AND set_id = ANY($2::bigint[]);
+      `, [cleanMssv, rows.map((row) => String(row.id))]),
+      IdentityPresentationService.getPresentations(rows.map((row) => row.author_mssv))
+    ]);
 
     const progressMap = new Map();
     for (const row of progressResult.rows) {
       progressMap.set(progressKey(row.set_id, row.part_index, row.mode), row);
     }
-
-    const presentations = await IdentityPresentationService.getPresentations(
-      rows.map((row) => row.author_mssv)
-    );
 
     const sets = rows.map((row) => {
       const partSizes = readPartSizes(row);
@@ -501,23 +517,28 @@ export const QuizSetService = {
     const validated = normalizeCreateInput(input);
     const built = validated.set;
 
-    const inserted = await transaction(async (client) => {
+    const row = await transaction(async (client) => {
       const result = await client.query(`
-        INSERT INTO course_quiz_sets (
-          course_id,
-          author_mssv,
-          title,
-          description,
-          source_files,
-          questions,
-          part_sizes,
-          part_count,
-          question_count,
-          max_questions_per_part,
-          minutes_per_part
+        WITH inserted AS (
+          INSERT INTO course_quiz_sets (
+            course_id,
+            author_mssv,
+            title,
+            description,
+            source_files,
+            questions,
+            part_sizes,
+            part_count,
+            question_count,
+            max_questions_per_part,
+            minutes_per_part
+          )
+          VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10, $11)
+          RETURNING id, author_mssv, title, description, question_count, part_count, part_sizes, minutes_per_part, created_at
         )
-        VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8, $9, $10, $11)
-        RETURNING *;
+        SELECT inserted.*, s.full_name AS author_name
+        FROM inserted
+        JOIN students s ON s.mssv = inserted.author_mssv;
       `, [
         course.id,
         cleanMssv,
@@ -534,14 +555,6 @@ export const QuizSetService = {
       return result.rows[0];
     });
 
-    const row = (await query(`
-      SELECT qs.*, s.full_name AS author_name
-      FROM course_quiz_sets qs
-      JOIN students s ON s.mssv = qs.author_mssv
-      WHERE qs.id = $1
-      LIMIT 1;
-    `, [inserted.id])).rows[0];
-
     const presentations = await IdentityPresentationService.getPresentations([cleanMssv]);
     return mapSetSummary(row, cleanMssv, presentations.get(cleanMssv));
   },
@@ -557,7 +570,7 @@ export const QuizSetService = {
     }
 
     const course = await findAccessibleCourse(cleanMssv, courseCode);
-    const setRow = await loadSet(course, cleanSetId);
+    const setRow = await loadSetMeta(course, cleanSetId);
     if (setRow.author_mssv !== cleanMssv) {
       throw httpError('Chỉ tác giả mới được xóa bộ đề này.', 403, 'QUIZ_SET_FORBIDDEN');
     }
@@ -587,14 +600,16 @@ export const QuizSetService = {
     const partSizes = readPartSizes(setRow);
     const questionCount = Number(partSizes[partIndexValue] || 0);
     const questions = publicQuizSetQuestions(setRow.questions, partIndexValue);
-    const progressRow = (await query(`
-      SELECT *
-      FROM course_quiz_progress
-      WHERE mssv = $1 AND set_id = $2 AND part_index = $3 AND mode = $4
-      LIMIT 1;
-    `, [cleanMssv, cleanSetId, partIndexValue, modeValue])).rows[0] || null;
-
-    const presentations = await IdentityPresentationService.getPresentations([setRow.author_mssv]);
+    const [progressRes, presentations] = await Promise.all([
+      query(`
+        SELECT *
+        FROM course_quiz_progress
+        WHERE mssv = $1 AND set_id = $2 AND part_index = $3 AND mode = $4
+        LIMIT 1;
+      `, [cleanMssv, cleanSetId, partIndexValue, modeValue]),
+      IdentityPresentationService.getPresentations([setRow.author_mssv])
+    ]);
+    const progressRow = progressRes.rows[0] || null;
 
     // Review chi tiết chỉ có sau khi test đã nộp; trong lúc làm và ở chế độ
     // ôn tập (feedback từng câu qua answer) luôn là null.
@@ -631,7 +646,7 @@ export const QuizSetService = {
     return transaction(async (client) => {
       const course = await findAccessibleCourse(cleanMssv, courseCode, client);
       const modeValue = normalizeMode(options?.mode);
-      const setRow = await loadSet(course, cleanSetId, client);
+      const setRow = await loadSetMeta(course, cleanSetId, client);
       const partIndexValue = normalizePartIndex(partIndex, Number(setRow.part_count));
       const partSizes = readPartSizes(setRow);
       const totalCount = Number(partSizes[partIndexValue] || 0);
@@ -651,11 +666,22 @@ export const QuizSetService = {
       `, [cleanMssv, cleanSetId, partIndexValue, modeValue, totalCount]);
 
       let progress = (await client.query(`
-        SELECT *
+        SELECT
+          started_at,
+          completed_at,
+          CASE
+            WHEN $5::int IS NULL THEN NULL
+            WHEN completed_at IS NOT NULL THEN 0
+            WHEN started_at IS NULL THEN $5::int
+            ELSE GREATEST(
+              0,
+              $5::int - FLOOR(EXTRACT(EPOCH FROM (NOW() - started_at)))
+            )::int
+          END AS remaining_seconds
         FROM course_quiz_progress
         WHERE mssv = $1 AND set_id = $2 AND part_index = $3 AND mode = $4
         FOR UPDATE;
-      `, [cleanMssv, cleanSetId, partIndexValue, modeValue])).rows[0];
+      `, [cleanMssv, cleanSetId, partIndexValue, modeValue, timeLimitSeconds])).rows[0];
 
       let restarted = false;
       // Chỉ lượt đã hoàn thành mới được làm lại. Lượt đang làm dở + restart
@@ -678,41 +704,24 @@ export const QuizSetService = {
               completed_at = NULL,
               updated_at = NOW()
           WHERE mssv = $1 AND set_id = $2 AND part_index = $3 AND mode = $4
-          RETURNING *;
-        `, [cleanMssv, cleanSetId, partIndexValue, modeValue, totalCount])).rows[0];
+          RETURNING started_at, completed_at, $6::int AS remaining_seconds;
+        `, [cleanMssv, cleanSetId, partIndexValue, modeValue, totalCount, timeLimitSeconds])).rows[0];
         restarted = true;
       } else if (!progress.started_at) {
         progress = (await client.query(`
           UPDATE course_quiz_progress
           SET started_at = NOW(), updated_at = NOW()
           WHERE mssv = $1 AND set_id = $2 AND part_index = $3 AND mode = $4
-          RETURNING *;
-        `, [cleanMssv, cleanSetId, partIndexValue, modeValue])).rows[0];
+          RETURNING started_at, completed_at,
+            CASE WHEN $5::int IS NULL THEN NULL WHEN completed_at IS NOT NULL THEN 0 ELSE $5::int END AS remaining_seconds;
+        `, [cleanMssv, cleanSetId, partIndexValue, modeValue, timeLimitSeconds])).rows[0];
       }
-
-      // remaining_seconds tính bằng NOW() của PostgreSQL (§6).
-      const remainingRow = (await client.query(`
-        SELECT
-          started_at,
-          completed_at,
-          CASE
-            WHEN $5::int IS NULL THEN NULL
-            WHEN completed_at IS NOT NULL THEN 0
-            WHEN started_at IS NULL THEN $5::int
-            ELSE GREATEST(
-              0,
-              $5::int - FLOOR(EXTRACT(EPOCH FROM (NOW() - started_at)))
-            )::int
-          END AS remaining_seconds
-        FROM course_quiz_progress
-        WHERE mssv = $1 AND set_id = $2 AND part_index = $3 AND mode = $4;
-      `, [cleanMssv, cleanSetId, partIndexValue, modeValue, timeLimitSeconds])).rows[0];
 
       return {
         started_at: progress.started_at,
-        remaining_seconds: remainingRow.remaining_seconds == null
+        remaining_seconds: progress.remaining_seconds == null
           ? null
-          : Number(remainingRow.remaining_seconds),
+          : Number(progress.remaining_seconds),
         completed_at: progress.completed_at,
         restarted
       };
@@ -749,7 +758,7 @@ export const QuizSetService = {
     }
 
     const rows = (await query(`
-      SELECT *
+      SELECT mode, started_at, completed_at
       FROM course_quiz_progress
       WHERE mssv = $1 AND set_id = $2 AND part_index = $3;
     `, [cleanMssv, cleanSetId, partIndexValue])).rows;

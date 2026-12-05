@@ -131,7 +131,7 @@ export const LearningController = {
         req.params.postId,
         req.body || {}
       );
-      const metadata = await LearningService.getCoursePostRealtimeMetadata(
+      const metadata = data?._realtimeMeta || await LearningService.getCoursePostRealtimeMetadata(
         mssv,
         req.params.courseCode,
         req.params.postId

@@ -49,9 +49,15 @@ export const VocabService = {
     if (!isDatabaseConfigured()) return [];
     const { rows } = await query(
       `SELECT t.slug, t.title, t.description, t.difficulty, t.total_sets,
-              COALESCE((SELECT COUNT(*) FROM vocab_sets s WHERE s.theme_slug = t.slug), 0) AS set_count,
-              COALESCE((SELECT SUM(s.vocab_count) FROM vocab_sets s WHERE s.theme_slug = t.slug), 0) AS word_count
-       FROM vocab_themes t ORDER BY t.difficulty ASC, t.title ASC`
+              COALESCE(s.set_count, 0) AS set_count,
+              COALESCE(s.word_count, 0) AS word_count
+       FROM vocab_themes t
+       LEFT JOIN (
+         SELECT theme_slug, COUNT(*)::int AS set_count, COALESCE(SUM(vocab_count), 0)::int AS word_count
+         FROM vocab_sets
+         GROUP BY theme_slug
+       ) s ON s.theme_slug = t.slug
+       ORDER BY t.difficulty ASC, t.title ASC`
     );
     return rows.map((r) => ({
       slug: r.slug,
@@ -67,15 +73,26 @@ export const VocabService = {
     const slug = cleanStr(themeSlug, 128);
     if (!slug) throw httpError('Thiếu slug theme.', 400);
     const safeMssv = mssv ? String(mssv).slice(0, 32) : '';
+    const knownWordsSql = safeMssv
+      ? `COALESCE((SELECT COUNT(*) FROM vocab_words w JOIN vocab_sets s2 ON s2.id = w.set_id
+                    JOIN vocab_progress p ON p.word_id = w.id AND p.mssv = $2 AND p.status = 'known'
+                    WHERE s2.theme_slug = t.slug), 0) AS known_words`
+      : '0 AS known_words';
+    const params = safeMssv ? [slug, safeMssv] : [slug];
     const { rows } = await query(
       `SELECT t.slug, t.title, t.description, t.difficulty,
-              COALESCE((SELECT COUNT(*) FROM vocab_sets s WHERE s.theme_slug = t.slug), 0) AS set_count,
-              COALESCE((SELECT SUM(s.vocab_count) FROM vocab_sets s WHERE s.theme_slug = t.slug), 0) AS total_words,
-              COALESCE((SELECT COUNT(*) FROM vocab_words w JOIN vocab_sets s2 ON s2.id = w.set_id
-                        JOIN vocab_progress p ON p.word_id = w.id AND p.mssv = NULLIF($2,'') AND p.status='known'
-                        WHERE s2.theme_slug = t.slug), 0) AS known_words
-       FROM vocab_themes t WHERE t.slug = $1`,
-      [slug, safeMssv]
+              COALESCE(s.set_count, 0) AS set_count,
+              COALESCE(s.total_words, 0) AS total_words,
+              ${knownWordsSql}
+       FROM vocab_themes t
+       LEFT JOIN (
+         SELECT theme_slug, COUNT(*)::int AS set_count, COALESCE(SUM(vocab_count), 0)::int AS total_words
+         FROM vocab_sets
+         WHERE theme_slug = $1
+         GROUP BY theme_slug
+       ) s ON s.theme_slug = t.slug
+       WHERE t.slug = $1`,
+      params
     );
     const row = rows[0];
     if (!row) return null;

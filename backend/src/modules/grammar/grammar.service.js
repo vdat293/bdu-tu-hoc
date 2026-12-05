@@ -55,11 +55,11 @@ function mapExercise(row) {
   };
 }
 
-const EXERCISE_COLUMNS = `id, type, question, option_a, option_b, option_c, option_d,
-  correct_answer, explanation, hint, order_idx`;
+const EXERCISE_LESSON_COLUMNS = `id, type, question, option_a, option_b, option_c, option_d,
+  correct_answer, hint, order_idx`;
 
-const READING_QUESTION_COLUMNS = `id, type, question, option_a, option_b, option_c, option_d,
-  correct_answer, explanation, order_idx`;
+const READING_QUESTION_LESSON_COLUMNS = `q.id, q.type, q.question, q.option_a, q.option_b, q.option_c, q.option_d,
+  q.correct_answer, q.order_idx, q.reading_id`;
 
 function normalizeResponse(value) {
   if (Array.isArray(value)) {
@@ -177,28 +177,29 @@ export const GrammarService = {
   async getPath(pathId, { mssv = null } = {}) {
     const cleanId = assertUuid(pathId, 'path id');
     const safeMssv = mssv ? String(mssv).slice(0, 32) : '';
-    const pathResult = await query(
-      `SELECT p.id, p.slug, p.name, p.description, p.cover_image, p.difficulty,
-              p.banner_label, p.badge_label, p.lesson_count, p.question_count,
-              g.id AS group_id, g.name AS group_name
-       FROM grammar_paths p
-       LEFT JOIN grammar_groups g ON g.id = p.group_id
-       WHERE p.id = $1`,
-      [cleanId]
-    );
+    const [pathResult, lessonsResult] = await Promise.all([
+      query(
+        `SELECT p.id, p.slug, p.name, p.description, p.cover_image, p.difficulty,
+                p.banner_label, p.badge_label, p.lesson_count, p.question_count,
+                g.id AS group_id, g.name AS group_name
+         FROM grammar_paths p
+         LEFT JOIN grammar_groups g ON g.id = p.group_id
+         WHERE p.id = $1`,
+        [cleanId]
+      ),
+      query(
+        `SELECT l.id, l.name, l.description, l.order_idx, l.question_count,
+                pr.answered, pr.correct_count, pr.total_count, pr.best_correct, pr.best_total,
+                pr.attempts, pr.completed_at, pr.updated_at AS progress_updated_at
+         FROM grammar_lessons l
+         LEFT JOIN grammar_progress pr ON pr.lesson_id = l.id AND pr.mssv = NULLIF($2, '')
+         WHERE l.path_id = $1
+         ORDER BY l.order_idx ASC, l.name ASC`,
+        [cleanId, safeMssv]
+      )
+    ]);
     const row = pathResult.rows[0];
     if (!row) return null;
-
-    const lessonsResult = await query(
-      `SELECT l.id, l.name, l.description, l.order_idx, l.question_count,
-              pr.answered, pr.correct_count, pr.total_count, pr.best_correct, pr.best_total,
-              pr.attempts, pr.completed_at, pr.updated_at AS progress_updated_at
-       FROM grammar_lessons l
-       LEFT JOIN grammar_progress pr ON pr.lesson_id = l.id AND pr.mssv = NULLIF($2, '')
-       WHERE l.path_id = $1
-       ORDER BY l.order_idx ASC, l.name ASC`,
-      [cleanId, safeMssv]
-    );
 
     let completedLessons = 0;
     const lessons = lessonsResult.rows.map((lesson) => {
@@ -263,14 +264,22 @@ export const GrammarService = {
     const lesson = lessonResult.rows[0];
     if (!lesson) return null;
 
-    const [rulesResult, exercisesResult, readingsResult, progressResult, extraExercisesResult, extraProgressResult] = await Promise.all([
+    const [
+      rulesResult,
+      exercisesResult,
+      readingsResult,
+      readingQuestionsResult,
+      progressResult,
+      extraExercisesResult,
+      extraProgressResult
+    ] = await Promise.all([
       query(
         `SELECT id, title, content, order_idx FROM grammar_rules
          WHERE lesson_id = $1 ORDER BY order_idx ASC, id ASC`,
         [cleanId]
       ),
       query(
-        `SELECT ${EXERCISE_COLUMNS} FROM grammar_exercises
+        `SELECT ${EXERCISE_LESSON_COLUMNS} FROM grammar_exercises
          WHERE lesson_id = $1 ORDER BY order_idx ASC, id ASC`,
         [cleanId]
       ),
@@ -280,32 +289,36 @@ export const GrammarService = {
         [cleanId]
       ),
       query(
-        `SELECT answered, correct_count, total_count, best_correct, best_total, attempts, completed_at, responses
-         FROM grammar_progress WHERE mssv = $1 AND lesson_id = $2`,
-        [safeMssv, cleanId]
+        `SELECT ${READING_QUESTION_LESSON_COLUMNS}
+         FROM grammar_reading_questions q
+         JOIN grammar_reading_exercises r ON r.id = q.reading_id
+         WHERE r.lesson_id = $1
+         ORDER BY q.order_idx ASC, q.id ASC`,
+        [cleanId]
       ),
+      safeMssv
+        ? query(
+            `SELECT answered, correct_count, total_count, best_correct, best_total, attempts, completed_at, responses
+             FROM grammar_progress WHERE mssv = $1 AND lesson_id = $2`,
+            [safeMssv, cleanId]
+          )
+        : Promise.resolve({ rows: [] }),
       query(
-        `SELECT ${EXERCISE_COLUMNS} FROM grammar_extra_exercises
+        `SELECT ${EXERCISE_LESSON_COLUMNS} FROM grammar_extra_exercises
          WHERE lesson_id = $1 ORDER BY order_idx ASC, id ASC`,
         [cleanId]
       ),
-      query(
-        `SELECT answered, correct_count, total_count, best_correct, best_total, attempts, completed_at, responses
-         FROM grammar_extra_progress WHERE mssv = $1 AND lesson_id = $2`,
-        [safeMssv, cleanId]
-      )
+      safeMssv
+        ? query(
+            `SELECT answered, correct_count, total_count, best_correct, best_total, attempts, completed_at, responses
+             FROM grammar_extra_progress WHERE mssv = $1 AND lesson_id = $2`,
+            [safeMssv, cleanId]
+          )
+        : Promise.resolve({ rows: [] })
     ]);
 
     const readingIds = readingsResult.rows.map((r) => r.id);
-    let readingQuestions = [];
-    if (readingIds.length) {
-      const qResult = await query(
-        `SELECT ${READING_QUESTION_COLUMNS}, reading_id FROM grammar_reading_questions
-         WHERE reading_id = ANY($1::uuid[]) ORDER BY order_idx ASC, id ASC`,
-        [readingIds]
-      );
-      readingQuestions = qResult.rows;
-    }
+    const readingQuestions = readingQuestionsResult.rows;
     const questionsByReading = new Map();
     for (const question of readingQuestions) {
       if (!questionsByReading.has(question.reading_id)) questionsByReading.set(question.reading_id, []);
@@ -376,7 +389,23 @@ export const GrammarService = {
     if (!Array.isArray(payload.responses)) throw httpError('Thiếu câu trả lời để chấm điểm.', 400);
     const completedClaim = payload.completed === true;
 
-    const lessonResult = await query('SELECT id, question_count FROM grammar_lessons WHERE id = $1', [cleanLesson]);
+    const [lessonResult, existingResult, answerRows] = await Promise.all([
+      query('SELECT id, question_count FROM grammar_lessons WHERE id = $1', [cleanLesson]),
+      query(
+        `SELECT answered, correct_count, total_count, best_correct, best_total, attempts
+         FROM grammar_progress WHERE mssv = $1 AND lesson_id = $2`,
+        [cleanMssv, cleanLesson]
+      ),
+      query(
+        `SELECT id, type, correct_answer FROM grammar_exercises WHERE lesson_id = $1
+         UNION ALL
+         SELECT q.id, q.type, q.correct_answer
+           FROM grammar_reading_questions q
+           JOIN grammar_reading_exercises r ON r.id = q.reading_id
+          WHERE r.lesson_id = $1`,
+        [cleanLesson]
+      )
+    ]);
     const lesson = lessonResult.rows[0];
     if (!lesson) throw httpError('Bài học không tồn tại.', 404);
 
@@ -385,25 +414,11 @@ export const GrammarService = {
     // Số câu đã làm trước đây nhưng không nằm trong `responses` (dữ liệu cũ
     // chưa lưu câu trả lời) — kẹp theo giá trị server đã biết để client không
     // thể khai khống tiến độ.
-    const existingResult = await query(
-      `SELECT answered, correct_count, total_count, best_correct, best_total, attempts
-       FROM grammar_progress WHERE mssv = $1 AND lesson_id = $2`,
-      [cleanMssv, cleanLesson]
-    );
     const existing = existingResult.rows[0] || null;
     const baseAnswered = Math.min(Math.max(0, toInt(payload.answered_before) ?? 0), num(existing?.answered));
     const baseCorrect = Math.min(Math.max(0, toInt(payload.correct_before) ?? 0), num(existing?.correct_count));
 
     // Server tự chấm toàn bộ câu trả lời, không tin điểm client khai.
-    const answerRows = await query(
-      `SELECT id, type, correct_answer, explanation FROM grammar_exercises WHERE lesson_id = $1
-       UNION ALL
-       SELECT q.id, q.type, q.correct_answer, q.explanation
-         FROM grammar_reading_questions q
-         JOIN grammar_reading_exercises r ON r.id = q.reading_id
-        WHERE r.lesson_id = $1`,
-      [cleanLesson]
-    );
     const savedResponses = gradeResponseEntries(answerRows.rows, payload.responses);
     const answered = Math.min(total, baseAnswered + savedResponses.length);
     const correct = Math.min(answered, baseCorrect + savedResponses.filter((entry) => entry.correct).length);
@@ -471,18 +486,20 @@ export const GrammarService = {
 
     if (!Array.isArray(payload.responses)) throw httpError('Thiếu câu trả lời để chấm điểm.', 400);
 
-    const lessonResult = await query('SELECT id FROM grammar_lessons WHERE id = $1', [cleanLesson]);
+    const [lessonResult, answerRows, existingResult] = await Promise.all([
+      query('SELECT id FROM grammar_lessons WHERE id = $1', [cleanLesson]),
+      query(
+        `SELECT id, type, correct_answer FROM grammar_extra_exercises WHERE lesson_id = $1`,
+        [cleanLesson]
+      ),
+      query(
+        `SELECT answered, correct_count FROM grammar_extra_progress WHERE mssv = $1 AND lesson_id = $2`,
+        [cleanMssv, cleanLesson]
+      )
+    ]);
     if (!lessonResult.rows[0]) throw httpError('Bài học không tồn tại.', 404);
 
-    const answerRows = await query(
-      `SELECT id, type, correct_answer, explanation FROM grammar_extra_exercises WHERE lesson_id = $1`,
-      [cleanLesson]
-    );
     const total = answerRows.rows.length;
-    const existingResult = await query(
-      `SELECT answered, correct_count FROM grammar_extra_progress WHERE mssv = $1 AND lesson_id = $2`,
-      [cleanMssv, cleanLesson]
-    );
     const existing = existingResult.rows[0] || null;
     const baseAnswered = Math.min(Math.max(0, toInt(payload.answered_before) ?? 0), num(existing?.answered));
     const baseCorrect = Math.min(Math.max(0, toInt(payload.correct_before) ?? 0), num(existing?.correct_count));

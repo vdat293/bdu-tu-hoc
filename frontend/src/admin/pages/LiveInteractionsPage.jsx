@@ -74,13 +74,15 @@ export default function LiveInteractionsPage({
     refetchInterval: pollMs
   });
 
+  const elementsEventType = eventType === 'click' || eventType === 'action' || eventType === 'search' ? eventType : '';
+
   const elementsQuery = useQuery({
-    queryKey: ['admin-interactions-elements', timeRange, featureId, selectedPage, eventType],
+    queryKey: ['admin-interactions-elements', timeRange, featureId, selectedPage, elementsEventType],
     queryFn: ({ signal }) => AdminApi.getInteractionsElements({
       timeRange,
       featureId: featureId === 'all' ? '' : featureId,
       pagePath: selectedPage,
-      eventType: eventType === 'click' || eventType === 'action' || eventType === 'search' ? eventType : '',
+      eventType: elementsEventType,
       limit: 25
     }, signal),
     refetchInterval: pollMs

@@ -88,32 +88,52 @@ export async function getRoleLabels(clanId) {
     }));
   }
 
-  const clanRes = await query('SELECT id FROM clans WHERE id = $1', [cleanClanId]);
-  if (clanRes.rows.length === 0) {
-    throw httpError('Không tìm thấy CLB.', 404);
-  }
-
-  const values = [];
-  const placeholders = CLAN_ROLE_KEYS.map((roleKey, idx) => {
-    const base = idx * 4;
-    values.push(cleanClanId, roleKey, DEFAULT_ROLE_LABELS[roleKey].display_name, DEFAULT_ROLE_LABELS[roleKey].color);
-    return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4})`;
-  });
-  await query(
-    `INSERT INTO clan_role_labels (clan_id, role_key, display_name, color)
-     VALUES ${placeholders.join(', ')}
-     ON CONFLICT DO NOTHING;`,
-    values
-  );
-
+  // Đọc nhãn trước (JOIN clans để vừa kiểm tra CLB tồn tại); chỉ seed khi thiếu dòng mặc định.
   const res = await query(
-    `SELECT role_key, display_name, color, updated_by, updated_at
-     FROM clan_role_labels
-     WHERE clan_id = $1
+    `SELECT c.id AS clan_id, l.role_key, l.display_name, l.color, l.updated_by, l.updated_at
+     FROM clans c
+     LEFT JOIN clan_role_labels l ON l.clan_id = c.id
+     WHERE c.id = $1
      ORDER BY ${ROLE_ORDER_CASE};`,
     [cleanClanId]
   );
-  const byKey = new Map((res.rows || []).map((row) => [row.role_key, row]));
+  if (res.rows.length === 0) {
+    throw httpError('Không tìm thấy CLB.', 404);
+  }
+
+  const byKey = new Map();
+  for (const row of res.rows) {
+    if (row.role_key) {
+      byKey.set(row.role_key, {
+        role_key: row.role_key,
+        display_name: row.display_name,
+        color: row.color,
+        updated_by: row.updated_by,
+        updated_at: row.updated_at
+      });
+    }
+  }
+
+  const missingKeys = CLAN_ROLE_KEYS.filter((roleKey) => !byKey.has(roleKey));
+  if (missingKeys.length > 0) {
+    const inserted = await query(
+      `INSERT INTO clan_role_labels (clan_id, role_key, display_name, color)
+       SELECT $1, t.role_key, t.display_name, t.color
+       FROM unnest($2::text[], $3::text[], $4::text[]) AS t(role_key, display_name, color)
+       ON CONFLICT DO NOTHING
+       RETURNING role_key, display_name, color, updated_by, updated_at;`,
+      [
+        cleanClanId,
+        missingKeys,
+        missingKeys.map((roleKey) => DEFAULT_ROLE_LABELS[roleKey].display_name),
+        missingKeys.map((roleKey) => DEFAULT_ROLE_LABELS[roleKey].color)
+      ]
+    );
+    for (const row of inserted.rows || []) {
+      byKey.set(row.role_key, row);
+    }
+  }
+
   return CLAN_ROLE_KEYS.map((roleKey) => {
     const row = byKey.get(roleKey);
     if (row) return row;
@@ -125,9 +145,18 @@ export async function getRoleLabels(clanId) {
   });
 }
 
+export function dedupeRoleLabelsByKey(items = []) {
+  const byRoleKey = new Map();
+  for (const item of items) {
+    if (!item?.role_key) continue;
+    byRoleKey.set(item.role_key, item);
+  }
+  return [...byRoleKey.values()];
+}
+
 /**
  * Cập nhật tên hiển thị per-CLB (chỉ leader: 'clan:role_assign').
- * Upsert từng role rồi trả về danh sách đầy đủ.
+ * Upsert toàn bộ role trong 1 câu SQL rồi trả về danh sách đầy đủ.
  */
 export async function updateRoleLabels(clanId, requesterMssv, roles) {
   const cleanClanId = normalizeClanId(clanId);
@@ -137,7 +166,7 @@ export async function updateRoleLabels(clanId, requesterMssv, roles) {
   }
   if (!isDatabaseConfigured()) throw new Error('Database chưa được cấu hình.');
 
-  const normalized = validateRoleLabels(roles);
+  const normalized = dedupeRoleLabelsByKey(validateRoleLabels(roles));
 
   await PermissionService.requireInClan(
     cleanRequester,
@@ -151,14 +180,21 @@ export async function updateRoleLabels(clanId, requesterMssv, roles) {
   }
 
   try {
-    for (const item of normalized) {
+    if (normalized.length > 0) {
       await query(
         `INSERT INTO clan_role_labels (clan_id, role_key, display_name, color, updated_by, updated_at)
-         VALUES ($1, $2, $3, $4, $5, NOW())
+         SELECT $1, t.role_key, t.display_name, t.color, $5, NOW()
+         FROM unnest($2::text[], $3::text[], $4::text[]) AS t(role_key, display_name, color)
          ON CONFLICT (clan_id, role_key)
          DO UPDATE SET display_name = EXCLUDED.display_name, color = EXCLUDED.color,
                        updated_by = EXCLUDED.updated_by, updated_at = NOW();`,
-        [cleanClanId, item.role_key, item.display_name, item.color, cleanRequester]
+        [
+          cleanClanId,
+          normalized.map((item) => item.role_key),
+          normalized.map((item) => item.display_name),
+          normalized.map((item) => item.color),
+          cleanRequester
+        ]
       );
     }
   } catch (err) {

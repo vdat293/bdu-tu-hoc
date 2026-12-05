@@ -66,7 +66,7 @@ export default function TtcdsLookupPage() {
   }, [query]);
 
   const searchQuery = useQuery({
-    queryKey: ['ttcds-student-search', debounced],
+    queryKey: ['ttcds-student-search', 'lookup-all', debounced],
     queryFn: ({ signal }) => searchTtcdsStudents(auth.token, debounced, { limit: 20, signal, all: true }),
     enabled: Boolean(auth.token && canAccess && debounced && debounced.length >= searchMinLength(debounced)),
     staleTime: 60 * 1000,

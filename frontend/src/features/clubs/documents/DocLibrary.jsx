@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createCommunityPost } from '../../../api/community.js';
 import { useAuth, useToasts } from '../../../app/providers.jsx';
@@ -112,10 +112,20 @@ function UploadLinkModal({ open, onClose, clanId }) {
 export default function DocLibrary({ clanId, canPost }) {
   const [type, setType] = useState('all');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sort, setSort] = useState('newest');
   const [showUpload, setShowUpload] = useState(false);
 
-  const docsQuery = useDocs(clanId, { type, search, enabled: true });
+  useEffect(() => {
+    if (!search) {
+      setDebouncedSearch('');
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const docsQuery = useDocs(clanId, { type, search: debouncedSearch, enabled: true });
   const rawDocs = useMemo(() => {
     const data = docsQuery.data;
     if (Array.isArray(data?.documents)) return data.documents;

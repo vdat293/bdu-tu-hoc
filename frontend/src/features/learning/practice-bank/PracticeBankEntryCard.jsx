@@ -10,7 +10,7 @@ export default function PracticeBankEntryCard({ courseCode }) {
   const navigate = useNavigate();
 
   const summaryQuery = useQuery({
-    queryKey: ['practice-bank-summary', courseCode, auth.user?.mssv],
+    queryKey: ['practice-bank-summary', courseCode, auth.user?.mssv, ''],
     queryFn: ({ signal }) => getPracticeBankSummary(auth.token, courseCode, { signal }),
     enabled: Boolean(auth.token && courseCode),
     retry: false

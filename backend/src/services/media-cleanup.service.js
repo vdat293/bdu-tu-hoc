@@ -42,18 +42,15 @@ export function postMediaKeys(attachments) {
 }
 
 async function enqueuePostMedia(client, postId, attachments) {
-  const keys = postMediaKeys(attachments);
+  const keys = [...new Set(postMediaKeys(attachments))];
   if (keys.length === 0) return 0;
-  let queued = 0;
-  for (const key of keys) {
-    const result = await client.query(`
-      INSERT INTO media_cleanup_queue (object_key, delete_after, reason, source_type, source_id)
-      VALUES ($1, NOW() + ($2::bigint * INTERVAL '1 millisecond'), 'post_deleted', 'post', $3)
-      ON CONFLICT DO NOTHING;
-    `, [key, retentionMs(), postId]);
-    queued += result.rowCount || 0;
-  }
-  return queued;
+  const result = await client.query(`
+    INSERT INTO media_cleanup_queue (object_key, delete_after, reason, source_type, source_id)
+    SELECT k, NOW() + ($2::bigint * INTERVAL '1 millisecond'), 'post_deleted', 'post', $3
+    FROM unnest($1::text[]) AS k
+    ON CONFLICT DO NOTHING;
+  `, [keys, retentionMs(), postId]);
+  return result.rowCount || 0;
 }
 
 /**
@@ -96,9 +93,9 @@ async function runOnce({ now = new Date(), batch = BATCH_SIZE } = {}) {
     LIMIT $2;
   `, [now.toISOString(), Math.max(1, Math.min(500, Number(batch) || BATCH_SIZE))]);
 
-  let deleted = 0;
-  let failed = 0;
-  let skipped = 0;
+  if (due.rows.length === 0) {
+    return { deleted: 0, failed: 0, skipped: 0 };
+  }
 
   let referenced = new Set();
   try {
@@ -113,31 +110,55 @@ async function runOnce({ now = new Date(), batch = BATCH_SIZE } = {}) {
     return { deleted: 0, failed: retried.rowCount || 0, skipped: 0 };
   }
 
+  const skippedIds = [];
+  const deletedIds = [];
+  const failedIds = [];
+
   for (const row of due.rows) {
     if (referenced.has(row.object_key)) {
-      await query(`
-        UPDATE media_cleanup_queue
-        SET deleted_at = NOW(), last_error = 'still_referenced'
-        WHERE id = $1;
-      `, [row.id]);
-      skipped += 1;
+      skippedIds.push(row.id);
       continue;
     }
 
     const ok = await MediaStorageService.deleteObject(row.object_key);
     if (ok) {
-      await query('UPDATE media_cleanup_queue SET deleted_at = NOW() WHERE id = $1', [row.id]);
-      deleted += 1;
+      deletedIds.push(row.id);
     } else {
-      await query(`
-        UPDATE media_cleanup_queue
-        SET attempts = attempts + 1, last_error = 'delete_failed', delete_after = NOW() + ${RETRY_DELAY_SQL}
-        WHERE id = $1;
-      `, [row.id]);
-      failed += 1;
+      failedIds.push(row.id);
     }
   }
-  return { deleted, failed, skipped };
+
+  const updates = [];
+  if (skippedIds.length > 0) {
+    updates.push(query(`
+      UPDATE media_cleanup_queue
+      SET deleted_at = NOW(), last_error = 'still_referenced'
+      WHERE id = ANY($1::bigint[]);
+    `, [skippedIds]));
+  }
+  if (deletedIds.length > 0) {
+    updates.push(query(`
+      UPDATE media_cleanup_queue
+      SET deleted_at = NOW()
+      WHERE id = ANY($1::bigint[]);
+    `, [deletedIds]));
+  }
+  if (failedIds.length > 0) {
+    updates.push(query(`
+      UPDATE media_cleanup_queue
+      SET attempts = attempts + 1, last_error = 'delete_failed', delete_after = NOW() + ${RETRY_DELAY_SQL}
+      WHERE id = ANY($1::bigint[]);
+    `, [failedIds]));
+  }
+  if (updates.length > 0) {
+    await Promise.all(updates);
+  }
+
+  return {
+    deleted: deletedIds.length,
+    failed: failedIds.length,
+    skipped: skippedIds.length
+  };
 }
 
 export const MediaCleanupService = {

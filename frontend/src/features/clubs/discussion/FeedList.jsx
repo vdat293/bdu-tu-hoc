@@ -98,11 +98,20 @@ export default function FeedList({ clanId, roleLabels, canPost, canDeleteAny, ca
       }));
       return { previous };
     },
+    onSuccess: (res, postId) => {
+      if (res?.like_count != null && Number.isFinite(Number(res.like_count))) {
+        patchPostInCache(client, key, postId, () => ({
+          is_liked: Boolean(res.liked),
+          like_count: Number(res.like_count)
+        }));
+      } else {
+        client.invalidateQueries({ queryKey: key });
+      }
+    },
     onError: (error, _vars, context) => {
       if (context?.previous !== undefined) client.setQueryData(key, context.previous);
       notify(error.message, 'error');
-    },
-    onSettled: () => client.invalidateQueries({ queryKey: key })
+    }
   });
 
   const vote = useMutation({

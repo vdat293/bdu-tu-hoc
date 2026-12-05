@@ -29,8 +29,31 @@ const SEARCH_MIN_LENGTH = 2;
 const DEFAULT_SEARCH_LIMIT = 30;
 const MAX_SEARCH_LIMIT = 100;
 
-/** MSSV là BIGINT; so khớp dạng text để MSSV lạ/không phải số trả 404 thay vì lỗi cast. */
-const MSSV_MATCH = 'mssv::text = $1';
+/** MSSV là BIGINT; xác thực số nguyên hợp lệ trước để tận dụng B-tree/PK index trên cột mssv. */
+const NUMERIC_MSSV_RE = /^\d{1,18}$/;
+const MSSV_MATCH = 'mssv = $1::bigint';
+
+let unaccentSupportedPromise = null;
+
+async function isUnaccentAvailable(exec = query) {
+  if (!unaccentSupportedPromise) {
+    unaccentSupportedPromise = Promise.resolve()
+      .then(() => exec("SELECT 1 FROM pg_extension WHERE extname = 'unaccent' LIMIT 1"))
+      .then((res) => Boolean(res?.rows?.length))
+      .catch(() => {
+        unaccentSupportedPromise = null;
+        return false;
+      });
+  }
+  return unaccentSupportedPromise;
+}
+
+export const TtcdsStudentInternals = {
+  isUnaccentAvailable,
+  resetUnaccentCache() {
+    unaccentSupportedPromise = null;
+  }
+};
 
 function statusError(message, status) {
   const error = new Error(message);
@@ -78,6 +101,9 @@ function escapeLike(value) {
 }
 
 async function buildStudentDetail(key) {
+  if (!NUMERIC_MSSV_RE.test(key)) {
+    throw statusError('Không tìm thấy sinh viên.', 404);
+  }
   const profileResult = await query(
     `SELECT mssv, ten_day_du, ma_lop, ten_lop, ma_khoa, ten_khoa, ma_nganh, ten_nganh,
             ma_chuyen_nganh, ten_chuyen_nganh, hien_dien, nk
@@ -104,7 +130,7 @@ async function buildStudentDetail(key) {
     nien_khoa: profile.nk
   };
 
-  const [gpa, bangDiem, diemDanh, diemDanhMon, renLuyen, thoiKhoaBieu, suKien] = await Promise.all([
+  const [gpa, bangDiem, diemDanhMon, renLuyen, thoiKhoaBieu, suKien] = await Promise.all([
     query(
       `SELECT nkhk, dtb_hk_he_4, dtb_hk_he_10, dtb_tich_luy_he_4, dtb_tich_luy_he_10,
               so_tin_chi_dat_hk, so_tin_chi_dat_tich_luy, xep_loai_hoc_ki
@@ -123,19 +149,8 @@ async function buildStudentDetail(key) {
        FROM odp_bang_diem d
        LEFT JOIN odp_mon_hoc m
          ON upper(trim(m.ma_mon_hoc)) = upper(trim(split_part(d.ma_nhom, '_', 1)))
-       WHERE d.mssv::text = $1
+       WHERE d.mssv = $1::bigint
        ORDER BY d.nkhk, d.ma_nhom`,
-      [key]
-    ),
-    query(
-      `SELECT nkhk,
-              COUNT(*) FILTER (WHERE diem_danh IN (${DI_HOC_SQL_LIST}))::int AS di_hoc,
-              COUNT(*) FILTER (WHERE diem_danh = '${VANG_STATUS}')::int AS vang,
-              COUNT(*) FILTER (WHERE diem_danh IS NULL)::int AS chua
-       FROM odp_diem_danh
-       WHERE ${MSSV_MATCH}
-       GROUP BY nkhk
-       ORDER BY nkhk`,
       [key]
     ),
     query(
@@ -176,6 +191,24 @@ async function buildStudentDetail(key) {
     )
   ]);
 
+  const diemDanhByTerm = new Map();
+  for (const row of diemDanhMon.rows) {
+    const existing = diemDanhByTerm.get(row.nkhk);
+    if (existing) {
+      existing.di_hoc += Number(row.di_hoc || 0);
+      existing.vang += Number(row.vang || 0);
+      existing.chua += Number(row.chua || 0);
+    } else {
+      diemDanhByTerm.set(row.nkhk, {
+        nkhk: row.nkhk,
+        di_hoc: Number(row.di_hoc || 0),
+        vang: Number(row.vang || 0),
+        chua: Number(row.chua || 0)
+      });
+    }
+  }
+  const diemDanhRows = [...diemDanhByTerm.values()];
+
   return {
     tim_thay: true,
     ho_so: hoSo,
@@ -210,7 +243,7 @@ async function buildStudentDetail(key) {
         dat_hp: row.dat_hp
       });
     }),
-    diem_danh: diemDanh.rows.map((row) => withTermLabel({
+    diem_danh: diemDanhRows.map((row) => withTermLabel({
       nkhk: row.nkhk,
       di_hoc: row.di_hoc,
       vang: row.vang,
@@ -285,15 +318,9 @@ export const TtcdsStudentService = {
     const escaped = escapeLike(term);
     const params = [`${escaped}%`, `%${escaped}%`, size];
 
-    // Thử bật extension unaccent (idempotent) để tìm kiếm không phân biệt dấu;
-    // nếu DB không cho phép, fallback về ILIKE thường.
-    let useUnaccent = false;
-    try {
-      await query('CREATE EXTENSION IF NOT EXISTS unaccent');
-      useUnaccent = true;
-    } catch {
-      useUnaccent = false;
-    }
+    // Kiểm tra extension unaccent một lần theo process để tìm kiếm không phân biệt dấu;
+    // nếu DB chưa cài extension, fallback về ILIKE thường (dùng index pg_trgm).
+    const useUnaccent = await isUnaccentAvailable();
 
     const nameCondition = useUnaccent
       ? 'unaccent(ten_day_du) ILIKE unaccent($2)'
@@ -334,6 +361,9 @@ export const TtcdsStudentService = {
    */
   async getAttendance(mssv, { ma_mon_hoc, ma_nhom, nkhk } = {}) {
     const key = String(mssv ?? '').trim();
+    if (!NUMERIC_MSSV_RE.test(key)) {
+      throw statusError('Không tìm thấy nhật ký điểm danh.', 404);
+    }
     const mon = blankToNull(ma_mon_hoc);
     const nhom = blankToNull(ma_nhom);
     const parsedTerm = Number.parseInt(nkhk, 10);

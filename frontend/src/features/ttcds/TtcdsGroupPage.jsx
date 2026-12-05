@@ -115,7 +115,7 @@ function StudentSearchBox({ token, disabled, errorMessage, inputRef, picked = []
   }, [query]);
 
   const searchQuery = useQuery({
-    queryKey: ['ttcds-student-search', debounced],
+    queryKey: ['ttcds-student-search', 'group', debounced],
     queryFn: ({ signal }) => searchTtcdsStudents(token, debounced, { limit: 8, signal }),
     enabled: Boolean(token && debounced && debounced.length >= searchMinLength(debounced)),
     staleTime: 60 * 1000,
@@ -354,12 +354,17 @@ export default function TtcdsGroupPage() {
   const add = useMutation({
     mutationFn: async ({ mssvList }) => {
       const errors = [];
-      for (const mssv of mssvList) {
-        try {
-          await addTtcdsGroupMember(auth.token, id, { mssv });
-        } catch (error) {
-          errors.push({ mssv, message: error.message });
-        }
+      const CHUNK_SIZE = 5;
+      for (let i = 0; i < mssvList.length; i += CHUNK_SIZE) {
+        const chunk = mssvList.slice(i, i + CHUNK_SIZE);
+        const settled = await Promise.allSettled(
+          chunk.map((mssv) => addTtcdsGroupMember(auth.token, id, { mssv }))
+        );
+        settled.forEach((result, idx) => {
+          if (result.status === 'rejected') {
+            errors.push({ mssv: chunk[idx], message: result.reason?.message || 'Không thể thêm sinh viên.' });
+          }
+        });
       }
       return errors;
     },

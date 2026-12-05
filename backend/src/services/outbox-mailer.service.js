@@ -30,8 +30,9 @@ const SUBJECTS = {
 
 async function sendOne(row) {
   const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : (row.payload || {});
-  const toRes = await query('SELECT email FROM student_notification_prefs WHERE mssv = $1 LIMIT 1', [row.mssv]);
-  const to = toRes.rows[0]?.email;
+  const to = row.pref_email !== undefined
+    ? row.pref_email
+    : (await query('SELECT email FROM student_notification_prefs WHERE mssv = $1 LIMIT 1', [row.mssv])).rows[0]?.email;
   if (!to) throw new Error('Chưa có email verified.');
   const from = process.env.MAIL_FROM || process.env.SMTP_USER;
   const appUrl = (process.env.APP_URL || process.env.PUBLIC_APP_URL || '').replace(/\/$/, '');
@@ -49,9 +50,11 @@ async function tick() {
   if (!isDatabaseConfigured()) return;
   if (!process.env.SMTP_USER || !process.env.SMTP_PASS) return;
   const res = await query(`
-    SELECT * FROM notification_outbox
-    WHERE channel = 'email' AND status = 'pending' AND scheduled_for <= NOW() AND attempts < 5
-    ORDER BY scheduled_for ASC LIMIT 10;
+    SELECT o.*, p.email AS pref_email
+    FROM notification_outbox o
+    LEFT JOIN student_notification_prefs p ON p.mssv = o.mssv
+    WHERE o.channel = 'email' AND o.status = 'pending' AND o.scheduled_for <= NOW() AND o.attempts < 5
+    ORDER BY o.scheduled_for ASC LIMIT 10;
   `);
   for (const row of res.rows) {
     try {

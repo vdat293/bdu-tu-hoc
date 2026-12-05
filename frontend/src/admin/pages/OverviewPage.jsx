@@ -60,10 +60,16 @@ export default function OverviewPage({
     refetchInterval: pollMs
   });
 
+  const uiFeatures = Array.isArray(flowsQuery.data?.featureEngagement)
+    ? flowsQuery.data.featureEngagement.filter((f) => f.featureId !== 'other').slice(0, 6)
+    : [];
+  const needFeaturesFallback = flowsQuery.isFetched && uiFeatures.length === 0;
+
   const featuresFallbackQuery = useQuery({
     queryKey: ['admin-insights-features', timeRange],
     queryFn: ({ signal }) => AdminApi.getInsightsFeatures(timeRange, signal),
-    refetchInterval: pollMs
+    enabled: needFeaturesFallback,
+    refetchInterval: needFeaturesFallback ? pollMs : false
   });
 
   const elementsQuery = useQuery({
@@ -73,7 +79,7 @@ export default function OverviewPage({
   });
 
   const qualityQuery = useQuery({
-    queryKey: ['admin-insights-quality-overview', timeRange],
+    queryKey: ['admin-insights-quality', timeRange],
     queryFn: ({ signal }) => AdminApi.getInsightsQuality(timeRange, signal),
     refetchInterval: pollMs
   });
@@ -230,9 +236,6 @@ export default function OverviewPage({
   }, [timelineQuery.data, textColor, gridColor, axisBorder, blueColor, dangerColor, greenColor, isDark]);
 
   // Top features: prefer interaction engagement if available, else fallback to HTTP insights/features
-  const uiFeatures = Array.isArray(flowsQuery.data?.featureEngagement)
-    ? flowsQuery.data.featureEngagement.filter((f) => f.featureId !== 'other').slice(0, 6)
-    : [];
   const apiFeatures = Array.isArray(featuresFallbackQuery.data?.items)
     ? featuresFallbackQuery.data.items.slice(0, 6)
     : [];

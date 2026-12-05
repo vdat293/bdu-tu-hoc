@@ -88,9 +88,15 @@ async function requireLessonEnabled(db = { query }) {
 }
 
 export async function getDeployLesson(mssv) {
-  await findAccessibleCourse(mssv, 'INF1003');
-  await requireLessonEnabled();
-  const { root, scripts } = await loadScriptCatalog();
+  const [courseRes, enabledRes, catalogRes] = await Promise.allSettled([
+    findAccessibleCourse(mssv, 'INF1003'),
+    requireLessonEnabled(),
+    loadScriptCatalog()
+  ]);
+  if (courseRes.status === 'rejected') throw courseRes.reason;
+  if (enabledRes.status === 'rejected') throw enabledRes.reason;
+  if (catalogRes.status === 'rejected') throw catalogRes.reason;
+  const { root, scripts } = catalogRes.value;
   return { deliveryConfigured: Boolean(root), scripts: scripts.map(({ id, label }) => ({ id, label })) };
 }
 
@@ -123,9 +129,15 @@ export async function redeemDeployKey(key) {
     WHERE key_hash = $1 AND script_id IS NOT NULL AND used_at IS NULL AND expires_at > clock_timestamp()`, [keyHash]);
   const issued = selected.rows[0];
   if (!issued) throw invalidKey();
-  await requireLessonEnabled();
-  await findAccessibleCourse(issued.mssv, 'INF1003');
-  const { root, scripts } = await loadScriptCatalog();
+  const [enabledRes, courseRes, catalogRes] = await Promise.allSettled([
+    requireLessonEnabled(),
+    findAccessibleCourse(issued.mssv, 'INF1003'),
+    loadScriptCatalog()
+  ]);
+  if (enabledRes.status === 'rejected') throw enabledRes.reason;
+  if (courseRes.status === 'rejected') throw courseRes.reason;
+  if (catalogRes.status === 'rejected') throw catalogRes.reason;
+  const { root, scripts } = catalogRes.value;
   if (!root) throw deployError(503, 'Máy chủ chưa cấu hình kho script cho Bài 2.');
   const script = scripts.find(({ id }) => id === issued.script_id);
   if (!script) throw deployError(503, 'Script của key này hiện không có trong kho.');

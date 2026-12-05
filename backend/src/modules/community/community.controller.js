@@ -272,7 +272,7 @@ export const CommunityController = {
       const authHeader = req.headers.authorization;
       const mssv = await BduIdentityService.resolveVerifiedMssv(authHeader);
       const data = await CommunityService.toggleLike(req.params.id, mssv);
-      const post = await CommunityService.getPostById(req.params.id, mssv);
+      const post = await CommunityService.getPostRoutingMeta(req.params.id);
       CommunityRealtime.publishPostLikeChanged({
         postId: req.params.id,
         likeCount: data.like_count,
@@ -323,7 +323,7 @@ export const CommunityController = {
         isAnonymous,
         attachments
       });
-      const post = await CommunityService.getPostById(req.params.id, mssv);
+      const post = await CommunityService.getPostRoutingMeta(req.params.id);
       CommunityRealtime.publishCommentChanged({
         type: 'created',
         postId: req.params.id,
@@ -335,20 +335,22 @@ export const CommunityController = {
       });
       if (post?.category === 'confession') {
         try {
-          const created = await MentionService.syncCommentMentions(null, {
-            postId: req.params.id,
-            commentId: comment?.id,
-            content,
-            actorMssv: mssv,
-            isAnonymous: Boolean(comment?.is_anonymous)
-          });
-          const reply = await MentionService.createReplyNotification(null, {
-            postId: req.params.id,
-            commentId: comment?.id,
-            parentId: comment?.parent_id,
-            actorMssv: mssv,
-            isAnonymous: Boolean(comment?.is_anonymous)
-          });
+          const [created, reply] = await Promise.all([
+            MentionService.syncCommentMentions(null, {
+              postId: req.params.id,
+              commentId: comment?.id,
+              content,
+              actorMssv: mssv,
+              isAnonymous: Boolean(comment?.is_anonymous)
+            }),
+            MentionService.createReplyNotification(null, {
+              postId: req.params.id,
+              commentId: comment?.id,
+              parentId: comment?.parent_id,
+              actorMssv: mssv,
+              isAnonymous: Boolean(comment?.is_anonymous)
+            })
+          ]);
           publishMentionNotifications([...created, ...(reply ? [reply] : [])]);
         } catch (mentionError) {
           console.warn('[mentions] Bỏ qua đồng bộ tag confession:', mentionError.message);
@@ -374,7 +376,7 @@ export const CommunityController = {
         content: req.body?.content,
         attachments: req.body?.attachments
       });
-      const post = await CommunityService.getPostById(req.params.id, mssv);
+      const post = await CommunityService.getPostRoutingMeta(req.params.id);
       CommunityRealtime.publishCommentChanged({
         type: 'updated',
         postId: req.params.id,
@@ -413,7 +415,7 @@ export const CommunityController = {
         requesterMssv: mssv,
         reason: req.body?.reason
       });
-      const post = await CommunityService.getPostById(req.params.id, mssv);
+      const post = await CommunityService.getPostRoutingMeta(req.params.id);
       CommunityRealtime.publishCommentChanged({
         type: 'deleted',
         postId: req.params.id,

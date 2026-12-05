@@ -137,11 +137,11 @@ async function withAttempt(account, operation, attemptId = null) {
       await findAccessibleCourse(account, COURSE_CODE, client);
     }
     const { rows: [attempt] } = await client.query(`
-      SELECT * FROM inf0983_exam_attempts
+      SELECT *, clock_timestamp() AS db_now FROM inf0983_exam_attempts
       WHERE account_mssv = $1 ${attemptId ? 'AND id = $2' : ''}
       ORDER BY started_at DESC LIMIT 1 FOR UPDATE`, attemptId ? [account, attemptId] : [account]);
     if (attemptId && !attempt) throw examError('Không tìm thấy bài thi.', 404, 'EXAM_NOT_FOUND');
-    const { rows: [{ now }] } = await client.query('SELECT clock_timestamp() AS now');
+    const now = attempt?.db_now ?? (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
     const current = attempt?.status === 'active' && attempt.expires_at <= now
       ? await finish(client, attempt, now, 'time_limit')
       : attempt;

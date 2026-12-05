@@ -14,6 +14,25 @@ function boolEnv(name, fallback = false) {
   return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
 }
 
+function boundedIntEnv(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+function currentPoolFastKey() {
+  const testEnv = isTestEnvironment();
+  if (!testEnv) {
+    const rawUrl = process.env.DATABASE_URL || null;
+    return rawUrl ? `runtime:${rawUrl}` : null;
+  }
+  const rawUrl = process.env.BDU_TEST_DATABASE_URL || null;
+  if (!rawUrl) return null;
+  return `test:${rawUrl}|${process.env.NODE_ENV || ''}|${process.env.BDU_TEST_MODE || ''}|${process.env.BDU_TEST_CONFIRM_DESTRUCTIVE || ''}`;
+}
+
 function normalizeHostname(hostname) {
   return String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
 }
@@ -156,6 +175,11 @@ export function isDatabaseConfigured() {
 }
 
 export function getPool() {
+  const fastKey = currentPoolFastKey();
+  if (pool && fastKey && poolConnectionKey === fastKey) {
+    return pool;
+  }
+
   const target = getConfiguredDatabaseTarget();
 
   if (!target) {
@@ -168,7 +192,8 @@ export function getPool() {
     throw databaseConfigError('Chưa cấu hình DATABASE_URL cho PostgreSQL.', 'DATABASE_NOT_CONFIGURED');
   }
 
-  if (pool && poolConnectionKey !== target.key) {
+  const targetKey = fastKey || target.key;
+  if (pool && poolConnectionKey !== targetKey) {
     throw databaseConfigError(
       'Database connection đã khởi tạo với cấu hình khác trong cùng process.',
       'DATABASE_POOL_CONFIG_MISMATCH'
@@ -179,18 +204,25 @@ export function getPool() {
     const sslEnabled = isTestEnvironment()
       ? false
       : boolEnv('DATABASE_SSL', process.env.NODE_ENV === 'production');
+    const statementTimeoutMs = boundedIntEnv('DATABASE_STATEMENT_TIMEOUT_MS', 30_000, 0, 600_000);
+    const idleInTxTimeoutMs = boundedIntEnv('DATABASE_IDLE_IN_TX_TIMEOUT_MS', 30_000, 0, 600_000);
     pool = new Pool({
       ...target.options,
       // Mặc định 20 kết nối/tiến trình. Chạy PM2 cluster thì tổng = giá trị này ×
       // số worker, nên giữ Postgres max_connections ≥ tổng + vài kết nối phụ trợ.
-      max: Number.parseInt(process.env.DATABASE_POOL_MAX || '20', 10),
-      idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 10_000,
+      max: boundedIntEnv('DATABASE_POOL_MAX', 20, 1, 100),
+      idleTimeoutMillis: boundedIntEnv('DATABASE_POOL_IDLE_TIMEOUT_MS', 30_000, 1_000, 300_000),
+      connectionTimeoutMillis: target.options.connectionTimeoutMillis
+        ?? boundedIntEnv('DATABASE_POOL_CONNECTION_TIMEOUT_MS', 10_000, 1_000, 120_000),
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 10_000,
+      ...(statementTimeoutMs > 0 ? { statement_timeout: statementTimeoutMs } : {}),
+      ...(idleInTxTimeoutMs > 0 ? { idle_in_transaction_session_timeout: idleInTxTimeoutMs } : {}),
       ssl: sslEnabled
         ? { rejectUnauthorized: boolEnv('DATABASE_SSL_REJECT_UNAUTHORIZED', true) }
         : false
     });
-    poolConnectionKey = target.key;
+    poolConnectionKey = targetKey;
     pool.on('error', (error) => {
       console.error('[database] PostgreSQL pool error:', error.message);
     });
@@ -250,16 +282,28 @@ export async function query(text, params = []) {
 
 export async function transaction(work) {
   const client = await getPool().connect();
+  let began = false;
+  let destroyConnection = false;
   try {
     await client.query('BEGIN');
+    began = true;
     const result = await work(client);
     await client.query('COMMIT');
+    began = false;
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (began) {
+      try {
+        await client.query('ROLLBACK');
+      } catch {
+        destroyConnection = true;
+      }
+    } else {
+      destroyConnection = true;
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(destroyConnection);
   }
 }
 

@@ -222,9 +222,23 @@ async function resolveCourseAndBank(
   { requireBank = true, bankKey = null, primaryOnly = false, db = { query } } = {}
 ) {
   const cleanMssv = normalizeMssv(mssv);
-  const course = await findAccessibleCourse(cleanMssv, courseCode, db);
+  const preNormalizedCode = normalizeCourseCode(courseCode);
+  let course;
+  let banks;
+  // Chỉ song song khi dùng pool (KHÔNG bao giờ dùng Promise.all trên transaction client).
+  if (db.query === query && preNormalizedCode) {
+    [course, banks] = await Promise.all([
+      findAccessibleCourse(cleanMssv, courseCode, db),
+      loadEnabledBanks(preNormalizedCode, db)
+    ]);
+  } else {
+    course = await findAccessibleCourse(cleanMssv, courseCode, db);
+    banks = await loadEnabledBanks(normalizeCourseCode(course.normalized_code || courseCode), db);
+  }
   const normalizedCode = normalizeCourseCode(course.normalized_code || courseCode);
-  const banks = await loadEnabledBanks(normalizedCode, db);
+  if (normalizedCode !== preNormalizedCode) {
+    banks = await loadEnabledBanks(normalizedCode, db);
+  }
   const bank = selectBankForRequest(banks, { bankKey, primaryOnly });
   if (requireBank && !bank) {
     throw httpError('Môn học này chưa có phòng ôn tập trắc nghiệm riêng.', 404, 'PRACTICE_BANK_NOT_FOUND');
@@ -636,14 +650,25 @@ export const PracticeBankService = {
 
       // Đồng bộ câu đã trả lời trong bài thi thử vào tiến độ ôn tập để sinh viên
       // có thể bấm "Ôn ngay câu làm sai" sau khi nộp bài.
-      for (const item of graded.results) {
-        if (!item.selected_answer) continue;
+      const answeredItems = graded.results.filter((item) => Boolean(item.selected_answer));
+      if (answeredItems.length > 0) {
         await client.query(
           `INSERT INTO course_practice_progress (
              mssv, bank_id, question_id, selected_answer, is_correct,
              attempts, wrong_count, last_answered_at, updated_at
            )
-           VALUES ($1, $2, $3, $4, $5, 1, $6, NOW(), NOW())
+           SELECT
+             $1,
+             $2,
+             t.question_id,
+             t.selected_answer,
+             t.is_correct,
+             1,
+             CASE WHEN t.is_correct THEN 0 ELSE 1 END,
+             NOW(),
+             NOW()
+           FROM unnest($3::bigint[], $4::varchar[], $5::boolean[])
+             AS t(question_id, selected_answer, is_correct)
            ON CONFLICT (mssv, question_id) DO UPDATE SET
              selected_answer = EXCLUDED.selected_answer,
              is_correct = EXCLUDED.is_correct,
@@ -651,7 +676,13 @@ export const PracticeBankService = {
              wrong_count = course_practice_progress.wrong_count + CASE WHEN EXCLUDED.is_correct THEN 0 ELSE 1 END,
              last_answered_at = NOW(),
              updated_at = NOW();`,
-          [cleanMssv, bank.id, item.question_id, item.selected_answer, item.is_correct, item.is_correct ? 0 : 1]
+          [
+            cleanMssv,
+            bank.id,
+            answeredItems.map((item) => item.question_id),
+            answeredItems.map((item) => item.selected_answer),
+            answeredItems.map((item) => Boolean(item.is_correct))
+          ]
         );
       }
 

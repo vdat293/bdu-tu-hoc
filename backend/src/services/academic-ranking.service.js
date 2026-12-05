@@ -817,23 +817,31 @@ export const AcademicRankingService = {
       throw error;
     }
 
-    const latestRun = await query(`
-      SELECT id, completed_at, target_nkhk, cohorts
-      FROM academic_ranking_sync_runs
-      WHERE status = 'succeeded'
-      ORDER BY completed_at DESC
-      LIMIT 1
-    `);
-    const run = latestRun.rows[0];
-    if (!run) return null;
     const normalizedViewerMssv = studentKey(viewerMssv);
-    const viewerResult = await query(`
-      SELECT mssv, class_code, faculty_code, institute_code, cohort
-      FROM academic_rankings
-      WHERE sync_run_id = $1 AND mssv = $2
+    const runAndViewer = await query(`
+      WITH latest_run AS (
+        SELECT id, completed_at, target_nkhk, cohorts
+        FROM academic_ranking_sync_runs
+        WHERE status = 'succeeded'
+        ORDER BY completed_at DESC
+        LIMIT 1
+      )
+      SELECT
+        r.id AS run_id,
+        r.completed_at,
+        r.target_nkhk,
+        r.cohorts,
+        ar.mssv,
+        ar.class_code,
+        ar.faculty_code,
+        ar.institute_code,
+        ar.cohort
+      FROM latest_run r
+      JOIN academic_rankings ar
+        ON ar.sync_run_id = r.id AND ar.mssv = $1
       LIMIT 1
-    `, [run.id, normalizedViewerMssv]);
-    const viewer = viewerResult.rows[0];
+    `, [normalizedViewerMssv]);
+    const viewer = runAndViewer.rows[0];
     if (!viewer) return null;
 
     const scopeFields = {
@@ -849,13 +857,23 @@ export const AcademicRankingService = {
       throw error;
     }
 
-    const result = await query(`
-      SELECT mssv, full_name, class_code, faculty_code, institute_code, cohort,
-             cumulative_gpa_4, cumulative_earned_credits
-      FROM academic_rankings
-      WHERE sync_run_id = $1 AND cohort = $2
-        AND ($3::text IS NULL OR ${scopeField || 'NULL'} = $3)
-    `, [run.id, viewer.cohort, scopeValue]);
+    const leaderboardSql = scopeField
+      ? `
+        SELECT mssv, full_name, class_code, faculty_code, institute_code, cohort,
+               cumulative_gpa_4, cumulative_earned_credits
+        FROM academic_rankings
+        WHERE sync_run_id = $1 AND cohort = $2 AND ${scopeField} = $3
+      `
+      : `
+        SELECT mssv, full_name, class_code, faculty_code, institute_code, cohort,
+               cumulative_gpa_4, cumulative_earned_credits
+        FROM academic_rankings
+        WHERE sync_run_id = $1 AND cohort = $2
+      `;
+    const leaderboardParams = scopeField
+      ? [viewer.run_id, viewer.cohort, scopeValue]
+      : [viewer.run_id, viewer.cohort];
+    const result = await query(leaderboardSql, leaderboardParams);
     const entries = buildLeaderboard(result.rows, {
       scope: normalizedScope,
       metric: normalizedMetric,
@@ -871,8 +889,8 @@ export const AcademicRankingService = {
         institute_code: viewer.institute_code
       },
       student_count: entries.length,
-      synced_at: run.completed_at,
-      target_nkhk: run.target_nkhk,
+      synced_at: viewer.completed_at,
+      target_nkhk: viewer.target_nkhk,
       students: entries
     };
   },
