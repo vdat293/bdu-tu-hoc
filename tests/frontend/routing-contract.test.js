@@ -7,6 +7,7 @@ describe('student route contract', () => {
     expect(new Set(navigation.map((item) => item.path)).size).toBe(16);
     expect(navigation.map((item) => item.path)).toEqual(expect.arrayContaining(['/gpa', '/info', '/schedule', '/leaderboard', '/learning', '/vocab', '/grammar', '/clans', '/confession', '/training-score', '/mystudent', '/ttcds/lookup']));
     expect(navigation.map((item) => item.path)).not.toContain('/entertainment');
+    expect(navigation.map((item) => item.path)).not.toContain('/games');
   });
 
   it('uses dynamic route metadata for deep links', () => {

@@ -18,7 +18,7 @@
  */
 
 // Các cặp tiền tố -> id nhóm, giữ đúng id mà `feature-groups.js` dùng. Chỉ khai
-// nhóm có route trang thật; `games` không có route SPA nên không xuất hiện.
+// nhóm có route trang thật.
 const ROUTE_GROUPS = [
   { prefix: '/wordfmt', group: 'wordfmt' },
   { prefix: '/survey', group: 'survey' },

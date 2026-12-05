@@ -1,3 +1,5 @@
+import { isAuditPreviewActive } from '../dev/audit-preview/index.js';
+
 const MAX_RECONNECT_DELAY_MS = 30_000;
 const MIN_RECONNECT_DELAY_MS = 250;
 
@@ -41,7 +43,15 @@ export class CommunityRealtime {
   }
 
   connect() {
-    if (this.closed || this.authInvalid || !this.token || typeof WebSocket === 'undefined') return;
+    if (this.closed || this.authInvalid || !this.token) return;
+    if (isAuditPreviewActive()) {
+      this.authenticated = true;
+      this.hasAuthenticated = true;
+      this.attempt = 0;
+      this.setStatus('ready');
+      return;
+    }
+    if (typeof WebSocket === 'undefined') return;
     if (this.socket && (this.socket.readyState === WebSocket.CONNECTING || this.socket.readyState === WebSocket.OPEN)) return;
     window.clearTimeout(this.timer);
     this.timer = null;

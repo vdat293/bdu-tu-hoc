@@ -4,6 +4,7 @@ import { useAuth, useToasts } from '../../app/providers.jsx';
 import { goToReturnTo, isInternalReturnTo } from './session.js';
 import { trackAction } from '../../services/telemetry.js';
 import { ImpactButton } from '../../lib/bdu-vfx/index.js';
+import { activateAuditPreview, isAuditPreviewAllowed } from '../../dev/audit-preview/index.js';
 
 export default function LoginPage() {
   const auth = useAuth();
@@ -21,6 +22,12 @@ export default function LoginPage() {
   const returnTo = isInternalReturnTo(location.state?.returnTo)
     ? location.state.returnTo
     : isInternalReturnTo(queryReturnTo) ? queryReturnTo : '/gpa';
+  const showAuditPreview = isAuditPreviewAllowed();
+  const hasExplicitReturnTo = isInternalReturnTo(location.state?.returnTo) || isInternalReturnTo(queryReturnTo);
+  const handleStartAuditPreview = useCallback(() => {
+    if (!activateAuditPreview()) return;
+    navigate(hasExplicitReturnTo ? returnTo : '/confession', { replace: true });
+  }, [hasExplicitReturnTo, navigate, returnTo]);
 
   const handleReturnTo = useCallback((target) => goToReturnTo(target, navigate), [navigate]);
 
@@ -161,6 +168,20 @@ export default function LoginPage() {
           <span className="btn-text">{busy ? 'Đang đăng nhập…' : 'Đăng nhập'}</span>
         </ImpactButton>
       </form>
+
+      {showAuditPreview && (
+        <div style={{ marginTop: 10 }}>
+          <button
+            type="button"
+            id="btn-audit-preview"
+            className="btn btn-block"
+            style={{ border: '1.5px dashed currentColor', fontWeight: 700 }}
+            onClick={handleStartAuditPreview}
+          >
+            Mở giao diện giả lập (Audit / Review)
+          </button>
+        </div>
+      )}
 
       <div className="login-footer">
         <p className="login-note">

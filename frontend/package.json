@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --config vite.config.js",
+    "dev:preview": "vite --config vite.config.js --mode audit-preview",
     "build": "vite build --config vite.config.js",
     "preview": "vite preview --config vite.config.js",
     "lint": "eslint src vite.config.js vitest.config.js",

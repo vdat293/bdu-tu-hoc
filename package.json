@@ -18,6 +18,7 @@
     "dev": "npm run db:migrate && node --watch backend/server.js",
     "dev:server": "node --watch backend/server.js",
     "dev:client": "npm run dev --workspace=@bdu/frontend",
+    "dev:preview": "npm run dev:preview --workspace=@bdu/frontend",
     "build:client": "npm run build --workspace=@bdu/frontend",
     "preview:client": "npm run preview --workspace=@bdu/frontend",
     "lint:frontend": "npm run lint --workspace=@bdu/frontend",

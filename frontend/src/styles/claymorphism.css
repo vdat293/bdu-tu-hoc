@@ -882,12 +882,42 @@ html[data-ui-style="claymorphism"] .english-course-select-btn {
 html[data-ui-style="claymorphism"] #tab-confession .forum-hero-banner,
 html[data-ui-style="claymorphism"] #tab-confession .fbc-post,
 html[data-ui-style="claymorphism"] #tab-confession .forum-filter-bar,
+html[data-ui-style="claymorphism"] #tab-confession .forum-widget,
 html[data-ui-style="claymorphism"] .frame-option-card,
 html[data-ui-style="claymorphism"] .identity-title-option {
   border: 1px solid var(--clay-border);
   border-radius: 20px;
   background: var(--clay-surface);
   box-shadow: var(--clay-shadow-sm);
+}
+
+html[data-ui-style="claymorphism"] #tab-confession .forum-widget-header {
+  border-bottom: 1px solid var(--clay-divider);
+}
+
+@media (min-width: 993px) {
+  html[data-ui-style="claymorphism"] #tab-confession .forum-sidebar-column {
+    top: 8px;
+    max-height: calc(100vh - 78px - clamp(22px, 3vw, 40px) - 10px);
+    max-height: calc(100dvh - 78px - clamp(22px, 3vw, 40px) - 10px);
+    padding: 6px 16px 20px 14px;
+    margin: -6px -16px -20px -14px;
+  }
+}
+
+@media (min-width: 993px) and (max-width: 1024px) {
+  html[data-ui-style="claymorphism"] #tab-confession .forum-sidebar-column {
+    top: 80px;
+    max-height: calc(100vh - 80px - 10px);
+    max-height: calc(100dvh - 80px - 10px);
+  }
+}
+
+@media (max-width: 992px) {
+  html[data-ui-style="claymorphism"] #tab-confession .forum-sidebar-column {
+    padding: 0;
+    margin: 0;
+  }
 }
 
 html[data-ui-style="claymorphism"] #tab-confession .forum-filter-pill {

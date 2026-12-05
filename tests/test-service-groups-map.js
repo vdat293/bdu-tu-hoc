@@ -32,11 +32,10 @@ function check(name, fn) {
   }
 }
 
-check('mọi pagePrefix của nhóm lockable (trừ games) đều ánh xạ đúng id', () => {
-  // Vì sao lọc `lockable` + bỏ `games`: chỉ nhóm lockable mới có màn bảo trì, còn
-  // `games` không có route trang SPA nào (pagePrefixes rỗng) nên không có gì để khớp.
+check('mọi pagePrefix của nhóm lockable đều ánh xạ đúng id', () => {
+  // Chỉ nhóm lockable có pagePrefixes mới có màn bảo trì cần khớp route SPA.
   const mapped = FEATURE_GROUPS
-    .filter((group) => group.lockable && group.id !== 'games' && group.pagePrefixes.length > 0);
+    .filter((group) => group.lockable && group.pagePrefixes.length > 0);
 
   assert.ok(mapped.length > 0, 'không có nhóm lockable nào để đối chiếu');
 

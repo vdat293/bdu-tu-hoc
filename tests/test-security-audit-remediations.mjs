@@ -9,8 +9,6 @@ import { ALLOWED_ITEM_CAPABILITIES, CLAN_ROLE_RANK } from '../backend/src/servic
 import { MediaCleanupService } from '../backend/src/services/media-cleanup.service.js';
 import { MediaStorageService, MediaStorageInternals } from '../backend/src/services/media-storage.service.js';
 import { MediaUploadService } from '../backend/src/services/media-upload.service.js';
-import { inBounds } from '../backend/src/services/games/shared.js';
-import { initialState as xiangqiInitialState, applyMove as xiangqiApplyMove } from '../backend/src/services/games/xiangqi.js';
 import { CommunityRealtime, resolveWsClientIp } from '../backend/src/services/community-realtime.service.js';
 import { ServiceLockService } from '../backend/src/services/service-lock.service.js';
 import { AdminDashboardController } from '../backend/src/modules/admin/admin-dashboard.controller.js';
@@ -105,37 +103,8 @@ await check('Community post scope, clan author mutation, and fail-closed R2 refe
   assert.match(commSrc, /postRow\.scope !== 'clan' \|\| \(await canAccessPost\(postRow, cleanRequester, client\)\)/, 'updatePost/deletePost must require clan access for clan post authors');
 });
 
-// 4. games:xiangqi-non-integer-coordinate-infinite-loop
-await check('Xiangqi rejects fractional and non-integer coordinates without hanging event loop', () => {
-  const state = xiangqiInitialState();
-  assert.equal(inBounds(state.board, 9, 0.5), false);
-  assert.equal(inBounds(state.board, Number.NaN, 0), false);
-  assert.equal(inBounds(state.board, 0, Number.POSITIVE_INFINITY), false);
-
-  const startedAt = Date.now();
-  assert.throws(
-    () => xiangqiApplyMove(state, { from: { row: 9, column: 0 }, to: { row: 9, column: 0.5 } }, 1),
-    /không hợp lệ/i
-  );
-  assert.throws(
-    () => xiangqiApplyMove(state, { from: { row: 7, column: 1 }, to: { row: 7, column: 1.25 } }, 1),
-    /không hợp lệ/i
-  );
-  assert.ok(Date.now() - startedAt < 500, 'Fractional Xiangqi move must fail immediately');
-});
-
-// 5. games:private-room-and-challenge-bypass-via-numeric-id
-await check('Game room resolution forbids sequential numeric id fallback and guards pending challenges', () => {
-  const gameSrc = fs.readFileSync('backend/src/services/entertainment-game.service.js', 'utf8');
-  const wsSrc = fs.readFileSync('backend/src/services/community-realtime.service.js', 'utf8');
-  assert.doesNotMatch(gameSrc, /OR\s+(?:r\.)?id::text\s*=\s*\$1/i, 'entertainment-game.service must not resolve rooms by numeric id');
-  assert.doesNotMatch(wsSrc, /OR\s+(?:r\.)?id::text\s*=\s*\$1/i, 'community-realtime.service must not resolve rooms by numeric id');
-  assert.match(gameSrc, /FROM game_challenges[\s\S]*status = 'pending'/, 'joinRoom must reject hijacking rooms with pending challenges');
-  assert.match(gameSrc, /hideRoomCode\s*\?\s*null\s*:\s*row\.room_code/, 'getChallenge must hide room_code while pending protected challenge is active');
-});
-
 // 6 & 7. realtime:ws-service-lock-and-stale-subscription-bypass & realtime:ws-unbounded-connections-subscriptions-and-timers
-await check('WebSocket /ws/community enforces games lock, clan eviction, room caps, and cleans denied requestedRooms', async () => {
+await check('WebSocket /ws/community enforces clan eviction, room caps, and cleans denied requestedRooms', async () => {
   const origGetStatus = ServiceLockService.getStatus;
   const origCanJoin = CommunityRealtime.canJoin;
 
@@ -150,7 +119,6 @@ await check('WebSocket /ws/community enforces games lock, clan eviction, room ca
       generation: 0,
       rooms: new Set(),
       requestedRooms: new Set(),
-      playerGameRooms: new Set(),
       isAlive: true
     };
     CommunityRealtime.clients.add(client);
@@ -159,21 +127,11 @@ await check('WebSocket /ws/community enforces games lock, clan eviction, room ca
 
   const c1 = makeClient('24050901');
   try {
-    // Games service lock blocks WS game commands and game room subscriptions
+    // Denied subscribe deletes requestedRooms entry (no leak)
     ServiceLockService.getStatus = async () => ({
-      groups: { community: { locked: false }, games: { locked: true } }
+      groups: { community: { locked: false } }
     });
-    await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'game.move', roomCode: 'ABCD', move: {} })));
-    assert.equal(c1.ws.sent.at(-1)?.code, 'SERVICE_LOCKED');
-    await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'game:ABCD' })));
-    assert.equal(c1.ws.sent.at(-1)?.code, 'SERVICE_LOCKED');
-    assert.equal(c1.requestedRooms.has('game:ABCD'), false);
-
-    // Unlock games; test denied subscribe deletes requestedRooms entry (no leak)
-    ServiceLockService.getStatus = async () => ({
-      groups: { community: { locked: false }, games: { locked: false } }
-    });
-    CommunityRealtime.canJoin = async () => ({ allowed: false, isPlayer: false });
+    CommunityRealtime.canJoin = async () => ({ allowed: false });
     await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'subscribe', room: 'clan:999' })));
     assert.equal(c1.ws.sent.at(-1)?.code, 'ROOM_FORBIDDEN');
     assert.equal(c1.requestedRooms.has('clan:999'), false, 'Denied subscribe must not retain room in requestedRooms');
@@ -225,18 +183,6 @@ await check('WebSocket /ws/community enforces games lock, clan eviction, room ca
       CommunityRealtime.isClanMember = origIsClanMember;
     }
 
-    // Games maintenance eviction detaches game rooms
-    CommunityRealtime.join(c1, 'game:TEST1');
-    c1.requestedRooms.add('game:TEST1');
-    const gameEvicted = CommunityRealtime.evictGameRoomsForMaintenance();
-    assert.equal(gameEvicted, 1);
-    assert.equal(c1.rooms.has('game:TEST1'), false);
-
-    // Spectator leaving game room does NOT schedule a disconnect grace timer
-    CommunityRealtime.join(c1, 'game:SPEC1');
-    CommunityRealtime.leave(c1, 'game:SPEC1');
-    assert.equal(CommunityRealtime.disconnectTimers.size, 0, 'Spectator leave must not allocate disconnect grace timer');
-
     // Expired auth closes socket
     c1.authenticatedAt = Date.now() - 5 * 60 * 60 * 1000;
     await CommunityRealtime.handleMessage(c1, Buffer.from(JSON.stringify({ type: 'ping' })));
@@ -257,7 +203,7 @@ await check('WebSocket per-IP cap uses bounded rightmost TRUST_PROXY hop behind 
   const createdSockets = [];
   try {
     process.env.TRUST_PROXY = '1';
-    ServiceLockService.getStatus = async () => ({ groups: { community: { locked: false }, games: { locked: false } } });
+    ServiceLockService.getStatus = async () => ({ groups: { community: { locked: false } } });
 
     // Unit verification of resolveWsClientIp
     assert.equal(

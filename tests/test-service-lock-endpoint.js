@@ -24,19 +24,20 @@ import { ServiceLockService } from '../backend/src/services/service-lock.service
 
 const originalGetStatus = ServiceLockService.getStatus;
 
-// Danh sách 10 nhóm khoá được, ghim cứng ở test để nếu taxonomy lỡ mất một nhóm
+// Danh sách 11 nhóm khoá được, ghim cứng ở test để nếu taxonomy lỡ mất một nhóm
 // (hoặc controller trả thiếu khoá) thì endpoint bị coi là hỏng ngay tại đây.
 const EXPECTED_GROUP_IDS = [
   'wordfmt',
   'survey',
   'training',
+  'enrollment',
   'english',
   'learning',
   'community',
   'clubs',
   'vocab',
   'grammar',
-  'games'
+  'ttcds'
 ];
 
 const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'backend', 'src');
@@ -77,7 +78,7 @@ function response() {
 }
 
 try {
-  await check('payload /api/status trả map nhóm đủ 10 khoá trong data.groups', async () => {
+  await check('payload /api/status trả map nhóm đủ 11 khoá trong data.groups', async () => {
     ServiceLockService.getStatus = async () => ({
       groups: {
         vocab: { locked: true, title: 'Từ vựng bảo trì', message: 'Vui lòng quay lại sau.' },
@@ -89,9 +90,9 @@ try {
     assert.equal(res.statusCode, 200, 'phải trả 200');
     assert.equal(res.body.result, true, 'result phải là true');
 
-    // getStatus() thật luôn trả đủ 10 nhóm; ở đây fake trả thiếu 8 nhóm để ghim
+    // getStatus() thật luôn trả đủ 11 nhóm; ở đây fake trả thiếu 9 nhóm để ghim
     // rằng controller phải chuyển tiếp nguyên `status.groups` chứ không tự lọc/rút
-    // gọn — việc chuẩn hoá đủ 10 khoá là trách nhiệm của ServiceLockService.
+    // gọn — việc chuẩn hoá đủ 11 khoá là trách nhiệm của ServiceLockService.
     assert.deepEqual(
       Object.keys(res.body.data.groups).sort(),
       ['community', 'vocab'].sort(),
@@ -103,7 +104,7 @@ try {
     assert.equal(res.body.data.groups.community.locked, false);
   });
 
-  await check('payload đủ 10 nhóm khi getStatus trả đủ 10 khoá', async () => {
+  await check('payload đủ 11 nhóm khi getStatus trả đủ 11 khoá', async () => {
     const fullGroups = {};
     for (const id of EXPECTED_GROUP_IDS) {
       fullGroups[id] = { locked: false, title: 'T', message: 'M' };
@@ -114,7 +115,7 @@ try {
     assert.deepEqual(
       Object.keys(res.body.data.groups).sort(),
       [...EXPECTED_GROUP_IDS].sort(),
-      'data.groups phải đủ đúng 10 nhóm khoá được'
+      'data.groups phải đủ đúng 11 nhóm khoá được'
     );
     assert.deepEqual(
       Object.keys(res.body.data),

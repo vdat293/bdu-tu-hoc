@@ -5,6 +5,12 @@ import { clearStoredSession, persistSession, readStoredSession } from '../featur
 import { CommunityRealtime } from '../services/community-realtime.js';
 import { AppearanceProvider } from './appearance.jsx';
 import UpdateBanner from './UpdateBanner.jsx';
+import {
+  AUDIT_EVENT,
+  deactivateAuditPreview,
+  getAuditPreviewSession,
+  isAuditPreviewActive
+} from '../dev/audit-preview/index.js';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -200,6 +206,10 @@ function AuthProvider({ children }) {
   const [realtime, setRealtime] = useState(null);
   const [realtimeStatus, setRealtimeStatus] = useState('connecting');
   const [state, setState] = useState(() => {
+    if (isAuditPreviewActive()) {
+      const preview = getAuditPreviewSession();
+      return { status: 'authenticated', token: preview.token, refreshToken: preview.refreshToken, user: preview.user, expiresAt: preview.expiresAt };
+    }
     const stored = readStoredSession();
     if (!stored?.token || stored.expired || stored.invalid) return { status: 'initializing', token: null, refreshToken: '', user: null, expiresAt: null };
     return { status: 'authenticated', token: stored.token, refreshToken: stored.refreshToken || '', user: stored.user, expiresAt: stored.expiresAt };
@@ -234,6 +244,7 @@ function AuthProvider({ children }) {
 
   const logout = useCallback(({ message = 'Đã đăng xuất tài khoản.', expired = false, broadcast = true } = {}) => {
     clearStoredSession();
+    if (isAuditPreviewActive()) deactivateAuditPreview();
     client.clear();
     setState({ status: 'anonymous', token: null, refreshToken: '', user: null, expiresAt: null });
     if (broadcast) window.dispatchEvent(new CustomEvent('bdu:logout', { detail: { expired } }));
@@ -260,8 +271,34 @@ function AuthProvider({ children }) {
   }, [logout, state.expiresAt, state.status]);
 
   useEffect(() => {
-    const stored = readStoredSession();
+    const handleAuditChange = (event) => {
+      const active = typeof event?.detail?.active === 'boolean' ? event.detail.active : isAuditPreviewActive();
+      if (active) {
+        const preview = getAuditPreviewSession();
+        client.clear();
+        setState({ status: 'authenticated', token: preview.token, refreshToken: preview.refreshToken, user: preview.user, expiresAt: preview.expiresAt });
+        return;
+      }
+      const stored = readStoredSession();
+      if (stored?.token && !stored.expired && !stored.invalid) {
+        setState({ status: 'authenticated', token: stored.token, refreshToken: stored.refreshToken || '', user: stored.user, expiresAt: stored.expiresAt });
+      } else {
+        client.clear();
+        setState({ status: 'anonymous', token: null, refreshToken: '', user: null, expiresAt: null });
+      }
+    };
+    window.addEventListener(AUDIT_EVENT, handleAuditChange);
+    return () => window.removeEventListener(AUDIT_EVENT, handleAuditChange);
+  }, [client]);
+
+  useEffect(() => {
     if (state.status === 'initializing') {
+      if (isAuditPreviewActive()) {
+        const preview = getAuditPreviewSession();
+        setState({ status: 'authenticated', token: preview.token, refreshToken: preview.refreshToken, user: preview.user, expiresAt: preview.expiresAt });
+        return;
+      }
+      const stored = readStoredSession();
       if (stored?.token && !stored.expired && !stored.invalid) setState({ status: 'authenticated', token: stored.token, refreshToken: stored.refreshToken || '', user: stored.user, expiresAt: stored.expiresAt });
       else setState({ status: 'anonymous', token: null, refreshToken: '', user: null, expiresAt: null });
     }

@@ -31,13 +31,17 @@ describe('compatible auth session storage', () => {
 describe('standalone return targets', () => {
   it('detects static site paths even when a query or hash comes first', () => {
     for (const target of [
-      '/games', '/games/', '/games?filter=caro', '/games/room/EHDY004X?role=player',
       '/admin', '/admin/', '/admin?tab=logs',
-      '/admin-tool', '/admin-tool/'
+      '/admin-tool', '/admin-tool/',
+      '/learning/INF0983/mo-phong', '/learning/INF0983/mo-phong?attempt=1'
     ]) {
       expect(isStandaloneReturnTo(target), target).toBe(true);
     }
-    for (const target of ['/gpa', '/schedule?x=1#y', '/gamesx', '/administrator', 'https://evil.example', '//evil.example']) {
+    for (const target of [
+      '/gpa', '/schedule?x=1#y',
+      '/games', '/games/', '/games?filter=caro', '/games/room/EHDY004X?role=player', '/gamesx',
+      '/administrator', 'https://evil.example', '//evil.example'
+    ]) {
       expect(isStandaloneReturnTo(target), target).toBe(false);
     }
   });
@@ -45,10 +49,10 @@ describe('standalone return targets', () => {
   it('hard-loads standalone targets and keeps portal targets client-side', () => {
     const navigate = vi.fn();
     const hardNavigate = vi.fn();
-    goToReturnTo('/games?filter=caro', navigate, hardNavigate);
+    goToReturnTo('/learning/INF0983/mo-phong?attempt=1', navigate, hardNavigate);
     goToReturnTo('/admin?tab=logs', navigate, hardNavigate);
     goToReturnTo('/admin-tool', navigate, hardNavigate);
-    expect(hardNavigate.mock.calls.map(([url]) => url)).toEqual(['/games?filter=caro', '/admin?tab=logs', '/admin-tool']);
+    expect(hardNavigate.mock.calls.map(([url]) => url)).toEqual(['/learning/INF0983/mo-phong?attempt=1', '/admin?tab=logs', '/admin-tool']);
     expect(navigate).not.toHaveBeenCalled();
     goToReturnTo('/gpa', navigate, hardNavigate);
     expect(navigate).toHaveBeenCalledWith('/gpa', { replace: true });

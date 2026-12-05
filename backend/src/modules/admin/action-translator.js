@@ -43,8 +43,7 @@ const EXACT_PAGE_TITLES = new Map([
   ['/ttcds/search', 'Tra cứu sinh viên TTCDS'],
   ['/ttcds/tra-cuu', 'Tra cứu sinh viên TTCDS'],
   ['/ttcds/students', 'Tra cứu sinh viên TTCDS'],
-  ['/grade-card-gallery', 'Bộ sưu tập Thẻ điểm'],
-  ['/games', 'Sảnh Giải trí']
+  ['/grade-card-gallery', 'Bộ sưu tập Thẻ điểm']
 ]);
 
 const DYNAMIC_PAGE_RULES = [
@@ -117,11 +116,6 @@ const DYNAMIC_PAGE_RULES = [
     re: /^\/ttcds\/students\/([^/]+)$/,
     pattern: '/ttcds/students/:mssv',
     title: () => 'Chi tiết sinh viên TTCDS'
-  },
-  {
-    re: /^\/games\/.+$/,
-    pattern: '/games/*',
-    title: () => 'Chơi game giải trí'
   }
 ];
 
@@ -242,8 +236,6 @@ const API_TRANSLATION_RULES = [
   { method: 'GET', prefix: '/api/community/clans', label: 'Xem thông tin CLB / Nhóm', category: 'clubs' },
   { method: 'POST', prefix: '/api/community/polls', label: 'Bỏ phiếu hoặc tạo bình chọn CLB', category: 'clubs' },
   { method: 'GET', prefix: '/api/community/polls', label: 'Xem bình chọn CLB', category: 'clubs' },
-  { method: 'POST', prefix: '/api/entertainment', label: 'Thao tác phòng game Giải trí', category: 'games' },
-  { method: 'GET', prefix: '/api/entertainment', label: 'Xem phòng game Giải trí', category: 'games' },
   { method: 'GET', prefix: '/api/ttcds', label: 'Tra cứu dữ liệu TTCDS', category: 'ttcds' },
   { method: 'POST', prefix: '/api/ttcds', label: 'Cập nhật dữ liệu TTCDS', category: 'ttcds' },
   { method: 'PUT', prefix: '/api/ttcds', label: 'Phân quyền hoặc cập nhật TTCDS', category: 'ttcds' },

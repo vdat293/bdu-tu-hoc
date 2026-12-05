@@ -17527,27 +17527,69 @@ body.theme-dark #tab-confession {
 @media (min-width: 993px) {
   #tab-confession .forum-sidebar-column {
     position: sticky;
-    /* Tự căn chỉnh vừa vặn với khung hình: giữ trọn header và thấy toàn bộ tiện ích học tập */
-    top: 14px;
+    /* Trừ topbar (78px), padding-top của .dashboard-body (clamp(22px, 3vw, 40px))
+       và khoảng thở đáy (20px) để rail sticky không tràn khỏi 100dvh trên màn hình thấp. */
+    top: 12px;
     margin-top: 0;
     align-self: start;
     z-index: 5;
+    max-height: calc(100vh - 78px - clamp(22px, 3vw, 40px) - 20px);
+    max-height: calc(100dvh - 78px - clamp(22px, 3vw, 40px) - 20px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding: 2px 8px 8px 2px;
+    margin: -2px -8px -8px -2px;
+  }
+
+  #tab-confession .forum-sidebar-column::-webkit-scrollbar {
+    width: 5px;
+  }
+
+  #tab-confession .forum-sidebar-column::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  #tab-confession .forum-sidebar-column::-webkit-scrollbar-thumb {
+    background: rgba(128, 128, 128, 0.35);
+    border-radius: 999px;
+  }
+
+  #tab-confession .forum-sidebar-column::-webkit-scrollbar-thumb:hover {
+    background: rgba(128, 128, 128, 0.55);
+  }
+}
+
+@media (min-width: 993px) and (max-width: 1024px) {
+  #tab-confession .forum-sidebar-column {
+    top: 84px;
+    max-height: calc(100vh - 84px - 16px);
+    max-height: calc(100dvh - 84px - 16px);
   }
 }
 
 @media (max-width: 992px) {
   #tab-confession .forum-sidebar-column {
     position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    margin: 0;
   }
 }
 
 /* Tự động căn chỉnh tinh gọn cho sidebar Confession để vừa vặn trong màn hình */
 #tab-confession .forum-sidebar-column {
-  gap: 12px;
+  gap: 10px;
+}
+
+#tab-confession .forum-sidebar-column > .forum-widget {
+  flex-shrink: 0;
 }
 
 #tab-confession .forum-widget-header {
-  padding: 8px 14px;
+  padding: 7px 13px;
 }
 
 #tab-confession .forum-widget-header h4 {
@@ -17556,12 +17598,17 @@ body.theme-dark #tab-confession {
 }
 
 #tab-confession .forum-widget-body {
-  padding: 10px 13px;
+  padding: 10px 12px;
 }
 
-#tab-confession .widget-user-preview {
+#tab-confession .forum-sidebar-column .widget-user-preview {
   gap: 10px;
-  margin-bottom: 8px;
+  margin-bottom: 7px;
+}
+
+#tab-confession .forum-sidebar-column .widget-user-titles {
+  gap: 5px;
+  margin: 2px 0 8px;
 }
 
 #tab-confession .widget-user-avatar {
@@ -17616,7 +17663,7 @@ body.theme-dark #tab-confession {
   background: var(--bg-card);
   border: 2px solid var(--border-color);
   box-shadow: none;
-  padding: 7px 11px;
+  padding: 7px 10px;
   border-radius: var(--radius-sm);
   gap: 8px;
   transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease, border-color 0.12s ease;
@@ -18408,12 +18455,6 @@ body.modal-lock {
   background: linear-gradient(135deg, #d97706, #b45309);
 }
 
-.btn-tool-games {
-  background: linear-gradient(135deg, #6254e7, #4036a5);
-  border: 1px solid rgba(216, 250, 140, 0.36);
-  text-decoration: none;
-}
-
 .platform-icon {
   font-size: 20px;
 }
@@ -19058,6 +19099,10 @@ body.modal-lock {
 
   #tab-confession .forum-sidebar-column {
     position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    margin: 0;
   }
 }
 

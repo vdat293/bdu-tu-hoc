@@ -56,6 +56,9 @@ try {
   const sudokuRoute = await get('/api/games/killer-sudoku/progress');
   assert.equal(sudokuRoute.status, 404, 'killer-sudoku endpoint must be removed');
 
+  const entertainmentRoute = await get('/api/entertainment/games');
+  assert.equal(entertainmentRoute.status, 404, 'entertainment games endpoint must be removed');
+
   console.log('✓ Backend API routing smoke passed (/api/health, /api/version, 404 JSON on /api/*, /media/*, /gpa)');
 } finally {
   await new Promise((resolve) => server.close(resolve));

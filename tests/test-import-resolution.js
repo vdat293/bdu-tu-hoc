@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // Thư mục không quét: dependency cài sẵn, artifact build, hoặc ngoài repo.
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.playwright-mcp', 'temp', 'coverage']);
-const SCAN_ROOTS = ['shared/src', 'backend/src', 'backend/scripts', 'frontend/src', 'frontend/public/js', 'frontend/public/games/js', 'tests', 'scripts'];
+const SCAN_ROOTS = ['shared/src', 'backend/src', 'backend/scripts', 'frontend/src', 'frontend/public/js', 'tests', 'scripts'];
 const SCAN_FILES = ['backend/server.js'];
 
 // Chỉ kiểm tra import TƯƠNG ĐỐI. Package name do npm resolve, không thuộc

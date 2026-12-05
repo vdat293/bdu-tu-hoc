@@ -45,8 +45,6 @@ function devStaticRewritePlugin() {
           req.url = `/admin-tool.html${suffix}`;
         } else if ((pathname === '/admin' || pathname.startsWith('/admin/')) && !path.extname(pathname)) {
           req.url = `/admin.html${suffix}`;
-        } else if ((pathname === '/games' || pathname.startsWith('/games/')) && !path.extname(pathname)) {
-          req.url = `/games/index.html${suffix}`;
         }
         next();
       });

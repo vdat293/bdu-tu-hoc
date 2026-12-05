@@ -77,7 +77,7 @@ export const IdentityController = {
     }
   },
 
-  // Catalog khung cho site độc lập /games: cần đăng nhập nhưng không cần quyền admin.
+  // Catalog khung avatar: cần đăng nhập nhưng không cần quyền admin.
   async getIdentityFrames(req, res) {
     try {
       await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);

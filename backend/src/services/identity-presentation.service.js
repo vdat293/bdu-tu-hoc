@@ -766,8 +766,8 @@ export const IdentityPresentationService = {
     return this.getPresentation(cleanMssv);
   },
 
-  // Catalog khung đang bật, dùng cho các site độc lập (ví dụ /games) để vẽ khung
-  // và chọn hiệu ứng cinematic mà không phải nhúng CSS của portal.
+  // Catalog khung đang bật, dùng để vẽ khung avatar và chọn hiệu ứng hiển thị
+  // mà không phải nhúng CSS riêng.
   async listFrameCatalog() {
     if (!isDatabaseConfigured()) {
       const items = JSON.parse(await fs.readFile(new URL('../config/identity-items.json', import.meta.url), 'utf8'));

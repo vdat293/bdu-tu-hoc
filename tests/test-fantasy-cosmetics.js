@@ -3,8 +3,6 @@ import fs from 'node:fs';
 import sharp from 'sharp';
 import { IdentityPresentationInternals, IdentityPresentationService } from '../backend/src/services/identity-presentation.service.js';
 import { IdentityRewardService } from '../backend/src/services/identity-reward.service.js';
-import { GamesApi } from '../frontend/public/games/js/api.js';
-import { frameInfo, loadFrameCatalog, titleBadgesHtml } from '../frontend/public/games/js/identity.js';
 
 const items = JSON.parse(fs.readFileSync('backend/src/config/identity-items.json', 'utf8'));
 const sourceMigration = fs.readFileSync('database/migrations/048_identity_reward_sources.sql', 'utf8');
@@ -46,19 +44,6 @@ for (const color of ['green', 'blue', 'orange', 'gold', 'pink', 'purple']) {
   const { data } = await sharp(asset).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   assert.equal(data[3], 0, `${asset} must have transparent corners`);
 }
-
-GamesApi.frames = async () => ({ frames: frames.map((item) => ({
-  key: item.asset_key,
-  label: item.label,
-  rarity: item.rarity,
-  collection: item.metadata.collection,
-  asset_url: item.metadata.asset_url
-})) });
-await loadFrameCatalog();
-assert.equal(frameInfo('frame:relic-3')?.asset, '/assets/frames/relic-3.webp');
-assert.equal(frameInfo('frame:relic-3')?.tier, 'fantasy');
-assert.doesNotMatch(titleBadgesHtml([{ label: 'Học thần', tone: 'gold' }]), /has-title-gem/);
-assert.match(titleBadgesHtml([{ id: 'title:ngoc-luc-bao', label: '#Ngọc Lục Bảo', tone: 'emerald', gem_asset: 'green' }]), /has-title-gem gem-green/);
 
 const access = IdentityPresentationInternals.buildFrameAccess({ manual_entitlements: [
   { id: 'frame:violet-1', item_type: 'frame', asset_key: 'violet-1', source: 'manual' },

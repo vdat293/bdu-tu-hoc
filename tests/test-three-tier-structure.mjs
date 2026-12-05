@@ -36,9 +36,11 @@ for (const forbidden of ['express', 'pg', 'ws', 'playwright', 'sharp', '@aws-sdk
 
 const backendPkg = readJson('backend/package.json');
 assert.equal(backendPkg.name, '@bdu/backend');
-for (const dep of ['@aws-sdk/client-s3', '@bdu/shared', 'adm-zip', 'axios', 'cheerio', 'chess.js', 'discord.js', 'express', 'express-rate-limit', 'lru-cache', 'multer', 'nodemailer', 'pg', 'playwright', 'sharp', 'tough-cookie', 'ws']) {
+for (const dep of ['@aws-sdk/client-s3', '@bdu/shared', 'adm-zip', 'axios', 'cheerio', 'discord.js', 'express', 'express-rate-limit', 'lru-cache', 'multer', 'nodemailer', 'pg', 'playwright', 'sharp', 'tough-cookie', 'ws']) {
   assert.ok(backendPkg.dependencies?.[dep], `backend missing dependency ${dep}`);
 }
+assert.equal(backendPkg.dependencies?.['chess.js'], undefined, 'backend must not depend on chess.js');
+assert.equal(backendPkg.devDependencies?.['chess.js'], undefined, 'backend devDeps must not depend on chess.js');
 for (const forbidden of ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query', 'chart.js', 'three', 'vite', 'vitest']) {
   assert.equal(backendPkg.dependencies?.[forbidden], undefined, `backend must not depend on ${forbidden}`);
   assert.equal(backendPkg.devDependencies?.[forbidden], undefined, `backend devDeps must not depend on ${forbidden}`);
@@ -46,6 +48,7 @@ for (const forbidden of ['react', 'react-dom', 'react-router-dom', '@tanstack/re
 
 const featureGroupsSource = fs.readFileSync(path.join(ROOT, 'shared/src/feature-groups.js'), 'utf8');
 assert.doesNotMatch(featureGroupsSource, /killer-sudoku/, 'shared feature-groups must not contain killer-sudoku');
+assert.doesNotMatch(featureGroupsSource, /entertainment/, 'shared feature-groups must not contain entertainment');
 
 console.log('✅ Task 1 workspace & shared checks passed.');
 
@@ -69,6 +72,15 @@ assert.equal(fs.existsSync(logoPath), true, 'backend/assets/wordfmt/logo-hao-qua
 assert.equal(fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', 'killer-sudoku.service.js')), false);
 assert.equal(fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', 'killer-sudoku-realtime.service.js')), false);
 assert.equal(fs.existsSync(path.join(ROOT, 'backend', 'src', 'services', 'asset-history.service.js')), false);
+for (const deletedBackendGame of [
+  'backend/src/routes/games.routes.js',
+  'backend/src/modules/games',
+  'backend/src/services/games',
+  'backend/src/services/entertainment-game.service.js',
+  'backend/src/config/game-titles.js'
+]) {
+  assert.equal(fs.existsSync(path.join(ROOT, deletedBackendGame)), false, `${deletedBackendGame} must not exist`);
+}
 
 if (!process.env.ENGLISH_ANSWERS_PATH) {
   process.env.ENGLISH_ANSWERS_PATH = path.join(os.tmpdir(), 'bdu-three-tier-test-english-answers.json');
@@ -89,7 +101,7 @@ const srv = http.createServer(app);
 await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
 const { port } = srv.address();
 try {
-  for (const reqPath of ['/gpa', '/api/does-not-exist', '/api/games/killer-sudoku/progress', '/media/missing.png']) {
+  for (const reqPath of ['/gpa', '/api/does-not-exist', '/api/games/killer-sudoku/progress', '/api/entertainment/games', '/media/missing.png']) {
     const res = await fetch(`http://127.0.0.1:${port}${reqPath}`);
     assert.equal(res.status, 404, `${reqPath} on pure backend must return 404 (got ${res.status})`);
     assert.match(res.headers.get('content-type') || '', /application\/json/, `${reqPath} must return JSON 404`);
@@ -106,6 +118,7 @@ for (const deletedPath of [
   'frontend/public/js/app.js',
   'frontend/public/js/api.js',
   'frontend/public/killer-sudoku',
+  'frontend/public/games',
   'frontend/src/features/games/KillerSudokuPage.jsx'
 ]) {
   assert.equal(fs.existsSync(path.join(ROOT, deletedPath)), false, `${deletedPath} must not exist`);
@@ -114,7 +127,6 @@ for (const requiredDist of [
   'frontend/dist/index.html',
   'frontend/dist/admin.html',
   'frontend/dist/build.json',
-  'frontend/dist/games/index.html',
   'frontend/dist/admin-tool.html',
   'frontend/dist/css/style.css',
   'frontend/dist/app-assets'
@@ -175,8 +187,6 @@ for (const expected of [
   'location ^~ /media/',
   'location ^~ /app-assets/',
   'location @asset_history',
-  'location = /games',
-  'location ^~ /games/',
   'location = /admin',
   'location ^~ /admin/',
   'location = /index.html',
@@ -185,7 +195,7 @@ for (const expected of [
   assert.ok(nginxTemplate.includes(expected), `nginx.conf.template missing: ${expected}`);
 }
 assert.doesNotMatch(nginxTemplate, /location\s+\^~\s+\/admin(?:\s|\{)/, 'must not match /admin-tool.html under /admin prefix');
-assert.doesNotMatch(nginxTemplate, /location\s+\^~\s+\/games(?:\s|\{)/, 'must separate = /games from ^~ /games/');
+assert.doesNotMatch(nginxTemplate, /location\s+(?:=\s+|\^~\s+)?\/games/, 'nginx.conf.template must not contain /games locations');
 
 const adminToolHtml = fs.readFileSync(path.join(ROOT, 'frontend/public/admin-tool.html'), 'utf8');
 assert.doesNotMatch(adminToolHtml, /\/js\/api\.js/, 'admin-tool.html must not load removed /js/api.js');

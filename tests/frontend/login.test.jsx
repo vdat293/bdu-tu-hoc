@@ -49,16 +49,16 @@ describe('LoginPage', () => {
     expect(fetch).toHaveBeenCalledWith('/api/login', expect.objectContaining({ method: 'POST' }));
   });
 
-  it('hard-loads /games invite targets instead of rendering the portal 404', async () => {
+  it('hard-loads standalone returnTo targets instead of rendering the portal 404', async () => {
     const hardNavigate = vi.fn();
     vi.mocked(goToReturnTo).mockImplementation((target, navigate) => sessionMock.actualGoToReturnTo(target, navigate, hardNavigate));
     stubLoginFetch();
-    renderLogin({ pathname: '/login', search: '?returnTo=%2Fgames%2Froom%2FEHDY004X%3Frole%3Dplayer' }, <>
+    renderLogin({ pathname: '/login', search: '?returnTo=%2Fadmin%3Ftab%3Dlogs' }, <>
       <Route path="/login" element={<LoginPage />} />
       <Route path="*" element={<div>portal-route-missing</div>} />
     </>);
     await submitLogin();
-    await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/games/room/EHDY004X?role=player'));
+    await waitFor(() => expect(hardNavigate).toHaveBeenCalledWith('/admin?tab=logs'));
     expect(screen.queryByText('portal-route-missing')).not.toBeInTheDocument();
   });
 

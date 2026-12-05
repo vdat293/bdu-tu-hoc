@@ -2,10 +2,6 @@
  * BDU Tự Học - Background jobs lifecycle
  * Gom các scheduler/service chạy nền vào một chỗ để bootstrap chỉ còn gọi
  * `startJobs()` lúc listen và `stopJobs()` lúc shutdown.
- *
- * `EntertainmentGameService.start()` không nằm ở đây: service đó cần callback
- * realtime nên được start ở tầng server (nơi đã gắn `CommunityRealtime` vào http
- * server). Phần `stop()` vẫn thuộc vòng đời job nên nằm cùng `stopJobs()`.
  */
 
 import { RankingSchedulerService } from '../services/ranking-scheduler.service.js';
@@ -13,7 +9,6 @@ import { ReminderSchedulerService } from '../services/reminder-scheduler.service
 import { OutboxMailerService } from '../services/outbox-mailer.service.js';
 import { MediaCleanupService } from '../services/media-cleanup.service.js';
 import { IdentityAdminService } from '../services/identity-admin.service.js';
-import { EntertainmentGameService } from '../services/entertainment-game.service.js';
 import { TrafficService } from '../services/traffic.service.js';
 import { InteractionTelemetryService } from '../modules/admin/interaction-telemetry.service.js';
 import { VpsMonitorService } from '../modules/admin/vps-monitor.service.js';
@@ -46,6 +41,5 @@ export function stopJobs() {
   TrafficService.stop();
   InteractionTelemetryService.stop();
   VpsMonitorService.stop();
-  EntertainmentGameService.stop();
   MediaCleanupService.stop();
 }

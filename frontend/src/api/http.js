@@ -1,3 +1,6 @@
+import { isAuditPreviewActive } from '../dev/audit-preview/index.js';
+import { AuditPreviewMaintenanceError, handleAuditPreviewRequest } from '../dev/audit-preview/mockApi.js';
+
 export class ApiError extends Error {
   constructor(message, { status = 0, code = null, details = null } = {}) {
     super(message);
@@ -61,6 +64,18 @@ export async function request(path, {
   responseType = 'json',
   defaultMessage = 'Thao tác không thành công.'
 } = {}) {
+  if (isAuditPreviewActive()) {
+    try {
+      return await handleAuditPreviewRequest(path, { method, body, token, responseType });
+    } catch (err) {
+      if (err instanceof AuditPreviewMaintenanceError) {
+        notifyMaintenance(err.details);
+        throw new MaintenanceError(err.message, { title: err.title, group: err.group });
+      }
+      throw err;
+    }
+  }
+
   const requestHeaders = new Headers(headers);
   if (token) requestHeaders.set('Authorization', `Bearer ${token}`);
   if (body && !(body instanceof FormData) && !requestHeaders.has('Content-Type')) {

@@ -40,7 +40,6 @@ import { registerTtcdsRoutes } from './ttcds.routes.js';
 import { registerMetaRoutes } from './meta.routes.js';
 import { registerVocabRoutes } from './vocab.routes.js';
 import { registerGrammarRoutes } from './grammar.routes.js';
-import { registerGamesRoutes } from './games.routes.js';
 
 const router = express.Router();
 
@@ -65,6 +64,5 @@ registerTtcdsRoutes(router);           // 8b. Trung tâm Chuyển đổi số
 registerMetaRoutes(router);            // 9. Health, queue status, version
 registerVocabRoutes(router);           // 10. Luyện từ vựng
 registerGrammarRoutes(router);         // 11. Luyện ngữ pháp
-registerGamesRoutes(router);           // 12. Giải trí: online game rooms
 
 export default router;

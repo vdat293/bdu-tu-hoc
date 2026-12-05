@@ -1,4 +1,5 @@
 import { findRouteMeta } from '../app/navigation.js';
+import { isAuditPreviewActive } from '../dev/audit-preview/index.js';
 
 const TELEMETRY_ENDPOINT = '/api/telemetry/events';
 const SESSION_KEY = 'bdu_telemetry_sid';
@@ -24,6 +25,7 @@ const IS_TEST_MODE = typeof import.meta !== 'undefined' && import.meta.env?.MODE
 let testModeEnabled = false;
 
 function isTelemetryActive() {
+  if (isAuditPreviewActive()) return false;
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
   if (IS_TEST_MODE && !testModeEnabled) return false;
   const pathname = window.location?.pathname || '/';

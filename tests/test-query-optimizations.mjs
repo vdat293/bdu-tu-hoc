@@ -170,16 +170,14 @@ test('PermissionService exposes canAllInClan and CommunityController uses lightw
   assert.doesNotMatch(likeFn, /CommunityService\.getPostById\(/);
 });
 
-test('game room lookups avoid non-sargable id::text = $1 and critical SQL bugs stay fixed', async () => {
-  const [gameSrc, realtimeSrc, studentSrc, achievementSrc, reminderSrc] = await Promise.all([
-    fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'entertainment-game.service.js'), 'utf8'),
+test('realtime room lookups avoid non-sargable id::text = $1 and critical SQL bugs stay fixed', async () => {
+  const [realtimeSrc, studentSrc, achievementSrc, reminderSrc] = await Promise.all([
     fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'community-realtime.service.js'), 'utf8'),
     fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'student.service.js'), 'utf8'),
     fs.readFile(path.join(BACKEND_SRC_DIR, 'modules', 'academics', 'achievement.service.js'), 'utf8'),
     fs.readFile(path.join(BACKEND_SRC_DIR, 'services', 'reminder-digest.service.js'), 'utf8')
   ]);
 
-  assert.doesNotMatch(gameSrc, /id::text\s*=\s*\$1/i);
   assert.doesNotMatch(realtimeSrc, /id::text\s*=\s*\$1/i);
   assert.doesNotMatch(studentSrc, /UPDATE clan_join_requests[\s\S]{0,120};\s*INSERT INTO student_clans/i);
   assert.match(studentSrc, /unnest\(/);

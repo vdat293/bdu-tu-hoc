@@ -658,8 +658,6 @@ export const AdminDashboardController = {
       // tính năng đó không dùng kênh WebSocket cộng đồng.
       if (group === 'community' && locked === true) {
         CommunityRealtime.disconnectAllForMaintenance();
-      } else if (group === 'games' && locked === true) {
-        CommunityRealtime.evictGameRoomsForMaintenance?.();
       }
 
       // Hiển thị tên nhóm bằng label tiếng Việt từ catalog của

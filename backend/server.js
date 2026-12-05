@@ -9,7 +9,6 @@ import { createApp } from './src/app.js';
 import { startJobs, stopJobs } from './src/jobs/index.js';
 import { closeDatabase } from './src/db/database.js';
 import { CommunityRealtime } from './src/services/community-realtime.service.js';
-import { EntertainmentGameService } from './src/services/entertainment-game.service.js';
 import { TrafficService } from './src/services/traffic.service.js';
 import { InteractionTelemetryService } from './src/modules/admin/interaction-telemetry.service.js';
 
@@ -25,11 +24,6 @@ const isPrimaryWorker = WORKER_INSTANCE === undefined || WORKER_INSTANCE === '0'
 
 const server = createServer(app);
 CommunityRealtime.attach(server);
-EntertainmentGameService.start({
-  onEvent(event) {
-    CommunityRealtime.publishGameExpiry(event);
-  }
-});
 
 server.listen(PORT, () => {
   console.log(`\n======================================================`);

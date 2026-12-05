@@ -1804,16 +1804,6 @@ export default function ConfessionPage() {
                     <small>Kho tài liệu & slide nội bộ</small>
                   </div>
                 </button>
-
-                <a
-                  className="btn-platform btn-tool-games"
-                  href="/games"
-                >
-                  <div className="platform-text">
-                    <strong>Giải trí</strong>
-                    <small>Phòng cờ online & xem realtime</small>
-                  </div>
-                </a>
               </div>
             </div>
           </div>
