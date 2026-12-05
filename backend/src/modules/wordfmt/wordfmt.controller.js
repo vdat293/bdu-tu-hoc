@@ -27,6 +27,10 @@ function resolveWordFmtDownloadPath(filename) {
   }
 }
 
+function httpErrorStatus(err, fallback = 400) {
+  return Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : fallback;
+}
+
 export const WordFmtController = {
   // Tools: Lightweight scan of an uploaded DOCX to detect an existing cover page & extract fields
   async scanDocxCover(req, res) {
@@ -38,7 +42,11 @@ export const WordFmtController = {
       return res.json({ result: true, cover });
     } catch (err) {
       console.error('WordFmt cover scan error:', err.message);
-      return res.status(400).json({ result: false, message: err.message || 'Không thể quét trang bìa file DOCX.' });
+      return res.status(httpErrorStatus(err)).json({
+        result: false,
+        ...(err?.code ? { code: err.code } : {}),
+        message: err.message || 'Không thể quét trang bìa file DOCX.'
+      });
     } finally {
       try { if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); } catch { /* best effort */ }
     }
@@ -83,7 +91,11 @@ export const WordFmtController = {
       return res.json({ result: true, preview });
     } catch (err) {
       console.error('WordFmt preview error:', err.message);
-      return res.status(400).json({ result: false, message: err.message || 'Không thể phân tích cấu trúc file DOCX.' });
+      return res.status(httpErrorStatus(err)).json({
+        result: false,
+        ...(err?.code ? { code: err.code } : {}),
+        message: err.message || 'Không thể phân tích cấu trúc file DOCX.'
+      });
     } finally {
       try { if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path); } catch { /* best effort */ }
     }
@@ -106,7 +118,11 @@ export const WordFmtController = {
       return res.json({ result: true, preview });
     } catch (err) {
       console.error('WordFmt output preview error:', err.message);
-      return res.status(400).json({ result: false, message: 'Không thể tải bản xem thực tế của tài liệu.' });
+      return res.status(httpErrorStatus(err)).json({
+        result: false,
+        ...(err?.code ? { code: err.code } : {}),
+        message: 'Không thể tải bản xem thực tế của tài liệu.'
+      });
     }
   },
 
@@ -190,8 +206,9 @@ export const WordFmtController = {
       if (req.file && fs.existsSync(req.file.path)) {
         fs.unlinkSync(req.file.path);
       }
-      return res.status(400).json({
+      return res.status(httpErrorStatus(err)).json({
         result: false,
+        ...(err?.code ? { code: err.code } : {}),
         message: err.message || 'Không thể định dạng file DOCX.'
       });
     }

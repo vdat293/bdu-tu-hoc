@@ -3,13 +3,9 @@ import { TrafficService } from '../../services/traffic.service.js';
 import { InteractionTelemetryService } from './interaction-telemetry.service.js';
 
 function resolveClientIp(req) {
-  return (
-    req.headers?.['cf-connecting-ip']
-    || req.headers?.['x-forwarded-for']?.split(',')[0]?.trim()
-    || req.socket?.remoteAddress
-    || req.ip
-    || ''
-  );
+  // Dùng req.ip theo cấu hình trust proxy đã giới hạn hop của Express,
+  // tuyệt đối không tin thẳng header cf-connecting-ip / x-forwarded-for thô.
+  return String(req?.ip || req?.socket?.remoteAddress || '');
 }
 
 export const TelemetryController = {

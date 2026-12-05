@@ -8,6 +8,34 @@ const OUTPUT_SIZE = 512;
 const DEFAULT_MAX_SIZE_MB = 3;
 const ALLOWED_INPUT_FORMATS = new Set(['jpeg', 'png', 'webp']);
 const AVATAR_PREFIX = 'avatars';
+const DEFAULT_AVATAR_RATE_LIMIT_PER_HOUR = 20;
+const MAX_AVATAR_QUOTA_KEYS = 5000;
+const avatarUploadWindows = new Map();
+
+function assertAvatarUploadQuota(actorMssv) {
+  const parsed = Number(process.env.AVATAR_UPLOAD_RATE_LIMIT_PER_HOUR);
+  const limit = Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : DEFAULT_AVATAR_RATE_LIMIT_PER_HOUR;
+  const now = Date.now();
+  const oneHourAgo = now - 60 * 60 * 1000;
+  const key = normalizeMssv(actorMssv);
+  const recent = (avatarUploadWindows.get(key) || []).filter((ts) => ts > oneHourAgo);
+  if (recent.length >= limit) {
+    throw httpError(`Bạn đã cập nhật ảnh đại diện quá nhiều lần (${limit} lần/giờ). Vui lòng thử lại sau.`, 429);
+  }
+  recent.push(now);
+  avatarUploadWindows.delete(key);
+  avatarUploadWindows.set(key, recent);
+  if (avatarUploadWindows.size > MAX_AVATAR_QUOTA_KEYS) {
+    for (const [k, times] of avatarUploadWindows) {
+      if (!times.some((ts) => ts > oneHourAgo)) avatarUploadWindows.delete(k);
+    }
+    while (avatarUploadWindows.size > MAX_AVATAR_QUOTA_KEYS) {
+      const oldest = avatarUploadWindows.keys().next().value;
+      if (oldest === undefined) break;
+      avatarUploadWindows.delete(oldest);
+    }
+  }
+}
 
 function httpError(message, status = 400) {
   const error = new Error(message);
@@ -146,6 +174,7 @@ export const AvatarOverrideService = {
     if (!file?.buffer?.length) throw httpError('Vui lòng chọn file ảnh.');
     if (file.buffer.length > maxUploadBytes()) throw httpError('Ảnh vượt quá dung lượng cho phép.', 413);
 
+    assertAvatarUploadQuota(cleanActor);
     const { inputMetadata, processed } = await processAvatarBuffer(file.buffer);
     const hash = crypto.createHash('sha256').update(processed.data).digest('hex');
     const storageKey = avatarObjectKey(cleanMssv, hash);

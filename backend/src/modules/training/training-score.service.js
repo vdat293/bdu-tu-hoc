@@ -55,6 +55,14 @@ function toNumber(value) {
   return Number.isFinite(number) ? number : 0;
 }
 
+const DEFAULT_TRAINING_FETCH_TIMEOUT_MS = 20_000;
+
+function trainingTimeoutSignal() {
+  const parsed = Number.parseInt(String(process.env.TRAINING_FETCH_TIMEOUT_MS || ''), 10);
+  const timeoutMs = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_TRAINING_FETCH_TIMEOUT_MS;
+  return AbortSignal.timeout(timeoutMs);
+}
+
 async function postJson(url, token, body) {
   if (!token) throw apiError('Thiếu mã xác thực (Token). Vui lòng đăng nhập lại.', 401);
 
@@ -68,7 +76,8 @@ async function postJson(url, token, body) {
         idpc: '0',
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(body ?? {})
+      body: JSON.stringify(body ?? {}),
+      signal: trainingTimeoutSignal()
     });
   } catch (cause) {
     const error = apiError('Không thể kết nối máy chủ điểm rèn luyện BDU.', 503);
@@ -356,7 +365,8 @@ async function fetchOdpEventRows() {
         Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`,
         Accept: 'application/json',
         'User-Agent': 'BDU-Hub-Training-Events/1.0'
-      }
+      },
+      signal: trainingTimeoutSignal()
     });
   } catch (cause) {
     const error = apiError('Không thể kết nối kho sự kiện CDS.', 503);

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import AdmZip from 'adm-zip';
+import { assertSafeDocxArchive } from './docx-archive-guard.js';
 
 const HEADING_STYLE_IDS = new Set([
   'WFHeading1',
@@ -587,6 +588,7 @@ export function normalizeSourceLists(inputPath, outputPath) {
   }
 
   const archive = new AdmZip(inputPath);
+  assertSafeDocxArchive(archive);
   const documentEntry = archive.getEntry('word/document.xml');
   if (!documentEntry) throw new Error('DOCX không có word/document.xml.');
 
@@ -816,6 +818,7 @@ export function normalizeBodyText(documentXml, options = {}) {
 export function collectInlineEmphasis(docxPath) {
   if (!docxPath || !fs.existsSync(docxPath)) return [];
   const archive = new AdmZip(docxPath);
+  assertSafeDocxArchive(archive);
   const documentXml = archive.getEntry('word/document.xml')?.getData().toString('utf8') || '';
   const records = [];
 
@@ -1598,6 +1601,7 @@ export function normalizeFormattedDocx(docxPath, options = {}) {
   }
 
   const archive = new AdmZip(docxPath);
+  assertSafeDocxArchive(archive);
   const numberingXml = archive.getEntry('word/numbering.xml')?.getData().toString('utf8') || '';
   let sourceStylesXml = archive.getEntry('word/styles.xml')?.getData().toString('utf8') || '';
   let documentXml = archive.getEntry('word/document.xml')?.getData().toString('utf8') || '';

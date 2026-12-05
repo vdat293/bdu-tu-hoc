@@ -166,6 +166,7 @@ export const MediaCleanupService = {
   intervalMs,
   postMediaKeys,
   enqueuePostMedia,
+  referencedKeys,
   runOnce,
 
   start() {

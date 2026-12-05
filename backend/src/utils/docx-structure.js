@@ -8,6 +8,8 @@ import { upgradeEquationParagraphToOmml } from './docx-math.js';
 import { applyCustomParagraphFormatting } from './docx-typography.js';
 import AdmZip from 'adm-zip';
 import { load } from 'cheerio';
+import { assertSafeDocxArchive } from './docx-archive-guard.js';
+export { assertSafeDocxArchive };
 import {
   processStylesXml, normalizeWordprocessingPropertyOrder,
   normalizeTablesAndDrawings, stripReferenceHyperlinks,
@@ -695,6 +697,7 @@ function isStaticIndexEntry($, p, rawWText) {
 
 export function analyzeDocxStructure(inputPath) {
   const archive = typeof inputPath === 'string' ? new AdmZip(inputPath) : inputPath;
+  assertSafeDocxArchive(archive);
   const $ = parse(archive.readAsText('word/document.xml'));
   const body = $(tag('body'));
   if (body.length !== 1) throw new Error('DOCX không có phần thân tài liệu hợp lệ.');

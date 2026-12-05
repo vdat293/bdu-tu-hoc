@@ -9,8 +9,11 @@ export class AsyncQueue {
    * @param {number} [options.concurrency=3] - Maximum number of concurrent tasks
    * @param {string} [options.name='DefaultQueue'] - Friendly name for logging
    */
-  constructor({ concurrency = 3, name = 'DefaultQueue' } = {}) {
+  constructor({ concurrency = 3, maxQueueSize = 100, name = 'DefaultQueue' } = {}) {
     this.concurrency = Math.max(1, concurrency);
+    this.maxQueueSize = Number.isFinite(Number(maxQueueSize)) && Number(maxQueueSize) > 0
+      ? Math.trunc(Number(maxQueueSize))
+      : 100;
     this.name = name;
     this.queue = [];
     this.activeCount = 0;
@@ -24,6 +27,12 @@ export class AsyncQueue {
    * @returns {Promise<any>}
    */
   enqueue(taskFn) {
+    if (this.activeCount >= this.concurrency && this.queue.length >= this.maxQueueSize) {
+      const error = new Error('Hàng đợi đang quá tải, vui lòng thử lại sau.');
+      error.status = 503;
+      error.code = 'QUEUE_FULL';
+      return Promise.reject(error);
+    }
     return new Promise((resolve, reject) => {
       this.queue.push({
         taskFn,
@@ -71,6 +80,7 @@ export class AsyncQueue {
     return {
       name: this.name,
       concurrency: this.concurrency,
+      maxQueueSize: this.maxQueueSize,
       activeCount: this.activeCount,
       queuedCount: this.queue.length,
       totalProcessed: this.totalProcessed,

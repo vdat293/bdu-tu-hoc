@@ -34,12 +34,14 @@ function pieceColor(piece) {
 }
 
 function pathCount(board, from, to) {
+  if (!inBounds(board, from[0], from[1]) || !inBounds(board, to[0], to[1])) return Number.POSITIVE_INFINITY;
   const dr = Math.sign(to[0] - from[0]);
   const dc = Math.sign(to[1] - from[1]);
+  if (dr === 0 && dc === 0) return 0;
   let count = 0;
   let r = from[0] + dr;
   let c = from[1] + dc;
-  while (r !== to[0] || c !== to[1]) {
+  while (inBounds(board, r, c) && (r !== to[0] || c !== to[1])) {
     if (board[r][c]) count += 1;
     r += dr;
     c += dc;
@@ -103,6 +105,9 @@ export function applyMove(state, move, seat) {
   assertSeat(state, move, seat);
   const from = [Number(move.from?.row), Number(move.from?.column)];
   const to = [Number(move.to?.row), Number(move.to?.column)];
+  if (!inBounds(state.board, from[0], from[1]) || !inBounds(state.board, to[0], to[1])) {
+    throw error('Nước đi cờ tướng không hợp lệ.');
+  }
   const color = Number(seat) === 1 ? 'r' : 'b';
   const piece = state.board[from[0]]?.[from[1]];
   if (!piece || !moveIsLegal(state.board, from, to, color)) throw error('Nước đi cờ tướng không hợp lệ.');

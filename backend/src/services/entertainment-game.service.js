@@ -319,20 +319,14 @@ function spectatorCountFor(roomCode, players) {
     : 0;
 }
 
-function roomRefPredicate(normalizedRef, alias = '') {
-  const prefix = alias ? `${alias}.` : '';
-  return /^\d{1,18}$/.test(normalizedRef)
-    ? `(${prefix}room_code = $1 OR ${prefix}id = $1::bigint)`
-    : `${prefix}room_code = $1`;
-}
-
 async function roomAndPlayers(roomRef, client = null, lock = false) {
   const runner = client || { query };
   const suffix = lock ? ' FOR UPDATE' : '';
-  const cleanRef = normalizeRoomRef(roomRef);
+  // Chỉ tra phòng bằng room_code ngẫu nhiên (sargable theo unique index room_code),
+  // không chấp nhận id số tuần tự để ngăn dò quét phòng private hoặc room_code qua BIGSERIAL id.
   const room = await runner.query(
-    `SELECT * FROM game_rooms WHERE ${roomRefPredicate(cleanRef)} LIMIT 1${suffix}`,
-    [cleanRef]
+    `SELECT * FROM game_rooms WHERE room_code = $1 LIMIT 1${suffix}`,
+    [normalizeRoomRef(roomRef)]
   );
   if (!room.rowCount) throw error('Không tìm thấy phòng.', 404, 'ROOM_NOT_FOUND');
   const players = await runner.query(`
@@ -498,6 +492,23 @@ export const EntertainmentGameService = {
       if (!canTakeSeat) {
         if (room.allow_spectators === false) throw error('Phòng này không cho phép khán giả.', 403, 'ROOM_FORBIDDEN');
         return { room, rawPlayers: players, role: 'spectator', viewerSeat: null, spectatorPlayers: players };
+      }
+      // Phòng đang gắn với lời thách đấu pending (có mã mời hoặc chỉ định MSSV)
+      // bắt buộc phải đi qua acceptChallenge() thay vì chiếm ghế trực tiếp.
+      const pendingChallenge = await client.query(`
+        SELECT challenged_mssv, invite_code_hash
+        FROM game_challenges
+        WHERE room_id = $1 AND status = 'pending' AND expires_at > NOW()
+        LIMIT 1
+      `, [room.id]);
+      if (pendingChallenge.rowCount) {
+        const challengeRow = pendingChallenge.rows[0];
+        if (challengeRow.challenged_mssv && cleanMssv(challengeRow.challenged_mssv) !== player) {
+          throw error('Phòng này đang chờ người chơi được thách đấu.', 403, 'CHALLENGE_FORBIDDEN');
+        }
+        if (challengeRow.invite_code_hash) {
+          throw error('Phòng này yêu cầu chấp nhận lời mời có mã xác thực.', 403, 'CHALLENGE_REQUIRED');
+        }
       }
       await ensureStudent(client, player);
       const seat = players.some((item) => Number(item.seat) === 1) ? 2 : 1;
@@ -788,7 +799,8 @@ export const EntertainmentGameService = {
     await this.expireStale();
     const result = await query(`
       SELECT c.id, c.status, c.expires_at, c.created_at, c.confession_post_id,
-        r.room_code, r.game_type, r.status AS room_status
+        c.challenged_mssv, (c.invite_code_hash IS NOT NULL) AS requires_invite_code,
+        r.room_code, r.game_type, r.status AS room_status, r.visibility
       FROM game_challenges c
       JOIN game_rooms r ON r.id = c.room_id
       WHERE c.id = $1
@@ -796,14 +808,19 @@ export const EntertainmentGameService = {
     `, [String(challengeId)]);
     if (!result.rowCount) throw error('Không tìm thấy challenge.', 404, 'CHALLENGE_NOT_FOUND');
     const row = result.rows[0];
+    // Không tiết lộ room_code công khai khi challenge đang pending và có mã mời
+    // hoặc chỉ định người chơi cụ thể, tránh bỏ qua bước kiểm tra acceptChallenge.
+    const hideRoomCode = row.status === 'pending' && (Boolean(row.challenged_mssv) || Boolean(row.requires_invite_code));
     return {
       id: String(row.id),
       status: row.status,
       expires_at: row.expires_at,
       created_at: row.created_at,
-      room_code: row.room_code,
+      room_code: hideRoomCode ? null : row.room_code,
       game_type: row.game_type,
       room_status: row.room_status,
+      requires_invite_code: Boolean(row.requires_invite_code),
+      targeted: Boolean(row.challenged_mssv),
       confession_post_id: row.confession_post_id ? String(row.confession_post_id) : null
     };
   },

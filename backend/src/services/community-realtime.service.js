@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import net from 'node:net';
 import { WebSocketServer } from 'ws';
 import { query } from '../db/database.js';
 import { BduIdentityService } from './bdu-identity.service.js';
@@ -16,13 +17,14 @@ const DEFAULT_MAX_BUFFERED_BYTES = 512 * 1024;
 // Phải đủ dài để một lần F5 / rớt mạng chớp nhoáng không phá ván đấu.
 const DEFAULT_GAME_DISCONNECT_GRACE_MS = 60_000;
 const CHAT_RATE_LIMIT_MS = 700;
-
-function gameRoomRefWhere(roomRef, alias = '') {
-  const prefix = alias ? `${alias}.` : '';
-  return /^\d{1,18}$/.test(String(roomRef || '').trim())
-    ? `(${prefix}room_code = $1 OR ${prefix}id = $1::bigint)`
-    : `${prefix}room_code = $1`;
-}
+const DEFAULT_MAX_WS_CLIENTS = 1000;
+const DEFAULT_MAX_WS_CLIENTS_PER_IP = 25;
+const DEFAULT_MAX_WS_CLIENTS_PER_MSSV = 10;
+const DEFAULT_MAX_ROOMS_PER_CLIENT = 50;
+const MAX_ROOM_NAME_LENGTH = 128;
+const DEFAULT_WS_MSG_RATE_LIMIT_MAX = 60;
+const DEFAULT_WS_MSG_RATE_LIMIT_WINDOW_MS = 10_000;
+const DEFAULT_WS_AUTH_MAX_TTL_MS = 4 * 60 * 60 * 1000;
 
 function positiveInteger(value, fallback) {
   const parsed = Number.parseInt(String(value || ''), 10);
@@ -37,6 +39,30 @@ function maxBufferedBytes() {
   return positiveInteger(process.env.WS_MAX_BUFFERED_BYTES, DEFAULT_MAX_BUFFERED_BYTES);
 }
 
+function maxWsClients() {
+  return positiveInteger(process.env.WS_MAX_CLIENTS, DEFAULT_MAX_WS_CLIENTS);
+}
+
+function maxWsClientsPerIp() {
+  return positiveInteger(process.env.WS_MAX_CLIENTS_PER_IP, DEFAULT_MAX_WS_CLIENTS_PER_IP);
+}
+
+function maxWsClientsPerMssv() {
+  return positiveInteger(process.env.WS_MAX_CLIENTS_PER_MSSV, DEFAULT_MAX_WS_CLIENTS_PER_MSSV);
+}
+
+function maxRoomsPerClient() {
+  return positiveInteger(process.env.WS_MAX_ROOMS_PER_CLIENT, DEFAULT_MAX_ROOMS_PER_CLIENT);
+}
+
+function wsMsgRateLimitMax() {
+  return positiveInteger(process.env.WS_MSG_RATE_LIMIT_MAX, DEFAULT_WS_MSG_RATE_LIMIT_MAX);
+}
+
+function wsAuthMaxTtlMs() {
+  return positiveInteger(process.env.WS_AUTH_MAX_TTL_MS, DEFAULT_WS_AUTH_MAX_TTL_MS);
+}
+
 function disconnectGraceMs() {
   const parsed = Number.parseInt(String(process.env.GAME_DISCONNECT_GRACE_MS || ''), 10);
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : DEFAULT_GAME_DISCONNECT_GRACE_MS;
@@ -46,6 +72,121 @@ function firstHeaderValue(value) {
   return String(Array.isArray(value) ? value[0] : value || '')
     .split(',')[0]
     .trim();
+}
+
+function normalizeIpAddress(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  if (value.toLowerCase().startsWith('::ffff:')) {
+    const v4 = value.slice(7);
+    if (net.isIP(v4) === 4) return v4;
+  }
+  return value;
+}
+
+function addTrustedTokensToBlockList(blockList, rawSpec) {
+  const tokens = String(rawSpec || '').split(',').map((t) => t.trim().toLowerCase()).filter(Boolean);
+  for (const token of tokens) {
+    if (token === 'loopback') {
+      blockList.addSubnet('127.0.0.0', 8, 'ipv4');
+      blockList.addAddress('::1', 'ipv6');
+      continue;
+    }
+    if (token === 'linklocal') {
+      blockList.addSubnet('169.254.0.0', 16, 'ipv4');
+      blockList.addSubnet('fe80::', 10, 'ipv6');
+      continue;
+    }
+    if (token === 'uniquelocal') {
+      blockList.addSubnet('10.0.0.0', 8, 'ipv4');
+      blockList.addSubnet('172.16.0.0', 12, 'ipv4');
+      blockList.addSubnet('192.168.0.0', 16, 'ipv4');
+      blockList.addSubnet('fc00::', 7, 'ipv6');
+      continue;
+    }
+    const cidrMatch = token.match(/^([^/]+)\/(\d+)$/);
+    if (cidrMatch) {
+      const addr = normalizeIpAddress(cidrMatch[1]);
+      const prefix = Number.parseInt(cidrMatch[2], 10);
+      const family = net.isIP(addr);
+      if (family === 4 && prefix >= 0 && prefix <= 32) {
+        blockList.addSubnet(addr, prefix, 'ipv4');
+      } else if (family === 6 && prefix >= 0 && prefix <= 128) {
+        blockList.addSubnet(addr, prefix, 'ipv6');
+      }
+      continue;
+    }
+    const addr = normalizeIpAddress(token);
+    const family = net.isIP(addr);
+    if (family === 4) blockList.addAddress(addr, 'ipv4');
+    else if (family === 6) blockList.addAddress(addr, 'ipv6');
+  }
+}
+
+/**
+ * Xác định IP client cho kết nối WebSocket nhất quán với cấu hình `TRUST_PROXY`
+ * trong `app.js`: đọc `X-Forwarded-For` từ PHẢI sang TRÁI theo số hop tin cậy
+ * (mặc định 1 khi `TRUST_PROXY=true` hoặc `NODE_ENV=production`), không bao giờ
+ * tin phần tử ngoài cùng bên trái có thể bị client giả mạo.
+ */
+export function resolveWsClientIp(request) {
+  const socketIp = normalizeIpAddress(request?.socket?.remoteAddress);
+  if (!socketIp) return null;
+
+  const trustProxy = String(process.env.TRUST_PROXY || '').trim().toLowerCase();
+  let mode = 'none';
+  let hopCount = 0;
+  let trustedBlockList = null;
+
+  if (trustProxy === 'false' || trustProxy === '0') {
+    mode = 'none';
+  } else if (/^\d+$/.test(trustProxy)) {
+    hopCount = Number(trustProxy);
+    mode = hopCount > 0 ? 'hops' : 'none';
+  } else if (trustProxy === 'true' || (!trustProxy && process.env.NODE_ENV === 'production')) {
+    hopCount = 1;
+    mode = 'hops';
+  } else if (trustProxy) {
+    trustedBlockList = new net.BlockList();
+    addTrustedTokensToBlockList(trustedBlockList, trustProxy);
+    mode = 'subnets';
+  }
+
+  if (mode === 'none') return socketIp;
+
+  const rawXff = request?.headers?.['x-forwarded-for'];
+  const xffHeader = Array.isArray(rawXff) ? rawXff.join(',') : String(rawXff || '');
+  const rawEntries = xffHeader
+    .split(',')
+    .map((part) => normalizeIpAddress(part))
+    .filter(Boolean);
+
+  if (rawEntries.length === 0) return socketIp;
+
+  const chain = [socketIp, ...rawEntries.slice().reverse()];
+
+  if (mode === 'hops') {
+    let resolved = socketIp;
+    const limit = Math.min(hopCount, chain.length - 1);
+    for (let i = 1; i <= limit; i += 1) {
+      if (net.isIP(chain[i]) === 0) break;
+      resolved = chain[i];
+    }
+    return resolved;
+  }
+
+  let resolved = socketIp;
+  for (let i = 0; i < chain.length - 1; i += 1) {
+    const addr = chain[i];
+    const family = net.isIP(addr);
+    if (family === 0) break;
+    const isTrusted = trustedBlockList.check(addr, family === 4 ? 'ipv4' : 'ipv6');
+    if (!isTrusted) return addr;
+    const next = chain[i + 1];
+    if (net.isIP(next) === 0) return addr;
+    resolved = next;
+  }
+  return resolved;
 }
 
 function getForwardedHost(request) {
@@ -168,7 +309,35 @@ class CommunityRealtimeGateway {
     this.httpServer = null;
     this.clients = new Set();
     this.rooms = new Map();
+    this.disconnectTimers = new Map();
     this.heartbeat = null;
+  }
+
+  async isFeatureLocked(groupId) {
+    try {
+      const status = await ServiceLockService.getStatus();
+      return Boolean(status && status.groups && status.groups[groupId] && status.groups[groupId].locked);
+    } catch {
+      return false;
+    }
+  }
+
+  countClientsByIp(remoteIp) {
+    if (!remoteIp) return 0;
+    let count = 0;
+    for (const client of this.clients) {
+      if (client.remoteIp === remoteIp) count += 1;
+    }
+    return count;
+  }
+
+  countClientsByMssv(mssv) {
+    if (!mssv) return 0;
+    let count = 0;
+    for (const client of this.clients) {
+      if (client.authenticated && client.mssv === mssv) count += 1;
+    }
+    return count;
   }
 
   attach(httpServer) {
@@ -223,12 +392,17 @@ class CommunityRealtimeGateway {
           locked = false;
         }
         if (locked) {
-          // Vì sao dùng end() chứ KHÔNG write() rồi destroy() ngay: write() chỉ
-          // đệm bất đồng bộ, còn destroy() huỷ stream và có thể nuốt phần đang
-          // đệm trước khi flush tới client — client khi đó nhận "socket hang up"
-          // thay vì 503 sạch. end(response) flush toàn bộ rồi mới gửi FIN, nên
-          // phản hồi 503 luôn tới được client.
           socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+          return;
+        }
+
+        if (this.clients.size >= maxWsClients()) {
+          socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+          return;
+        }
+        const remoteIp = resolveWsClientIp(request);
+        if (remoteIp && this.countClientsByIp(remoteIp) >= maxWsClientsPerIp()) {
+          socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
           return;
         }
 
@@ -242,7 +416,7 @@ class CommunityRealtimeGateway {
       }
     });
 
-    this.wss.on('connection', (ws) => this.handleConnection(ws));
+    this.wss.on('connection', (ws, request) => this.handleConnection(ws, request));
     this.heartbeat = setInterval(() => {
       for (const client of this.clients) {
         if (client.isAlive === false) {
@@ -261,16 +435,22 @@ class CommunityRealtimeGateway {
     return this;
   }
 
-  handleConnection(ws) {
+  handleConnection(ws, request = null) {
     const client = {
       ws,
       mssv: null,
+      remoteIp: resolveWsClientIp(request),
       authenticated: false,
       authenticating: false,
+      authenticatedAt: 0,
       detached: false,
       generation: 0,
       rooms: new Set(),
       requestedRooms: new Set(),
+      playerGameRooms: new Set(),
+      clanPostRooms: new Map(),
+      msgWindowStart: 0,
+      msgCount: 0,
       isAlive: true,
       authTimer: setTimeout(() => {
         // A process restart makes restored sessions re-verify against BDU.
@@ -317,6 +497,16 @@ class CommunityRealtimeGateway {
       try { client.ws.close(1009, 'Payload quá lớn'); } catch {}
       return;
     }
+    const nowMs = Date.now();
+    if (!client.msgWindowStart || nowMs - client.msgWindowStart >= DEFAULT_WS_MSG_RATE_LIMIT_WINDOW_MS) {
+      client.msgWindowStart = nowMs;
+      client.msgCount = 0;
+    }
+    client.msgCount += 1;
+    if (client.msgCount > wsMsgRateLimitMax()) {
+      jsonSend(client.ws, { type: 'error', code: 'RATE_LIMITED', message: 'Bạn gửi quá nhiều yêu cầu, vui lòng thử lại sau.' });
+      return;
+    }
     let message;
     try {
       message = JSON.parse(raw.toString('utf8'));
@@ -340,8 +530,14 @@ class CommunityRealtimeGateway {
         // The socket may have closed while the external BDU lookup was in
         // flight. Do not resurrect it or leave a stale room subscriber.
         if (!this.isClientAttached(client) || client.generation !== generation) return;
+        if (this.countClientsByMssv(mssv) >= maxWsClientsPerMssv()) {
+          jsonSend(client.ws, { type: 'error', code: 'TOO_MANY_CONNECTIONS', message: 'Bạn đang mở quá nhiều kết nối realtime cùng lúc.' });
+          try { client.ws.close(1008, 'Quá giới hạn kết nối'); } catch {}
+          return;
+        }
         client.mssv = mssv;
         client.authenticated = true;
+        client.authenticatedAt = Date.now();
         clearTimeout(client.authTimer);
         this.join(client, 'forum');
         if (!this.isClientAttached(client) || client.generation !== generation) return;
@@ -354,6 +550,22 @@ class CommunityRealtimeGateway {
 
     if (!client.authenticated) {
       jsonSend(client.ws, { type: 'error', code: 'AUTH_REQUIRED', message: 'Cần xác thực socket trước.' });
+      return;
+    }
+    if (client.authenticatedAt && Date.now() - client.authenticatedAt > wsAuthMaxTtlMs()) {
+      jsonSend(client.ws, { type: 'error', code: 'AUTH_EXPIRED', message: 'Phiên socket đã hết hạn, vui lòng kết nối lại.' });
+      try { client.ws.close(1008, 'Phiên socket đã hết hạn'); } catch {}
+      return;
+    }
+    const isGameCommand = [
+      'game.move', 'game_move',
+      'game.join', 'game_join',
+      'game.leave', 'game_leave',
+      'game.chat', 'game_chat',
+      'game.rematch', 'game_rematch'
+    ].includes(message.type);
+    if (isGameCommand && await this.isFeatureLocked('games')) {
+      jsonSend(client.ws, { type: 'error', code: 'SERVICE_LOCKED', message: 'Tính năng trò chơi đang tạm khóa bảo trì.' });
       return;
     }
     if (message.type === 'game.move' || message.type === 'game_move') {
@@ -379,6 +591,10 @@ class CommunityRealtimeGateway {
       // không nhận được bất kỳ nước đi / sự kiện nào của phòng.
       if (result?.room_code) {
         const key = gameRoom(result.room_code);
+        if (result.role === 'player' || result.viewerSeat != null) {
+          if (!client.playerGameRooms) client.playerGameRooms = new Set();
+          client.playerGameRooms.add(key);
+        }
         client.requestedRooms.add(key);
         this.join(client, key);
       }
@@ -423,10 +639,7 @@ class CommunityRealtimeGateway {
         throw limitError;
       }
       const { kind, text } = EntertainmentGameService.sanitizeChat(message.payload || message);
-      const roomRow = await query(
-        `SELECT room_code, allow_chat FROM game_rooms WHERE ${gameRoomRefWhere(roomRef)} LIMIT 1`,
-        [roomRef]
-      );
+      const roomRow = await query('SELECT room_code, allow_chat FROM game_rooms WHERE room_code = $1 LIMIT 1', [roomRef.toUpperCase()]);
       if (!roomRow.rowCount) throw Object.assign(new Error('Không tìm thấy phòng.'), { status: 404, code: 'ROOM_NOT_FOUND' });
       if (roomRow.rows[0].allow_chat === false) throw Object.assign(new Error('Phòng này đã tắt chat.'), { status: 403, code: 'CHAT_DISABLED' });
       client.lastChatAt = now;
@@ -458,23 +671,46 @@ class CommunityRealtimeGateway {
     }
     if (message.type === 'subscribe') {
       const requested = String(message.room || '').trim();
-      if (!requested) {
+      if (!requested || requested.length > MAX_ROOM_NAME_LENGTH) {
         jsonSend(client.ws, { type: 'error', code: 'ROOM_INVALID', message: 'Room không hợp lệ.' });
         return;
       }
       // Alias `game-room:X` / `game:X` phải quy về cùng một room key, nếu không
       // client sẽ subscribe nhầm phòng và bỏ lỡ mọi broadcast nước đi.
       const room = this.canonicalRoom(requested);
+      if (!client.rooms.has(room) && client.rooms.size >= maxRoomsPerClient()) {
+        jsonSend(client.ws, { type: 'error', code: 'ROOM_LIMIT_EXCEEDED', room: requested, message: 'Đã đạt giới hạn số lượng room theo dõi.' });
+        return;
+      }
+      if (this.isGameRoom(room) && await this.isFeatureLocked('games')) {
+        jsonSend(client.ws, { type: 'error', code: 'SERVICE_LOCKED', room: requested, message: 'Tính năng trò chơi đang tạm khóa bảo trì.' });
+        return;
+      }
       client.requestedRooms.add(room);
-      const access = await this.canJoin(client, room);
-      // canJoin cũ trả boolean; bản mới trả { allowed, isPlayer } để phục vụ
-      // thông báo khán giả vào xem. Chấp nhận cả hai kiểu cho tương thích.
+      let access;
+      try {
+        access = await this.canJoin(client, room);
+      } catch (err) {
+        client.requestedRooms.delete(room);
+        throw err;
+      }
+      // canJoin cũ trả boolean; bản mới trả { allowed, isPlayer, clanId } để phục vụ
+      // thông báo khán giả vào xem và thu hồi room bài viết clan khi bị kick/rời clan.
       const allowed = access === true || access?.allowed === true;
       const isPlayer = access !== null && typeof access === 'object' && access.isPlayer === true;
+      const clanId = access !== null && typeof access === 'object' && access.clanId != null ? String(access.clanId) : null;
       if (allowed) {
         // `unsubscribe` may arrive while canJoin is waiting on PostgreSQL.
         // Honor the newest client intent rather than adding a ghost room.
         if (!this.isClientAttached(client) || !client.requestedRooms.has(room)) return;
+        if (isPlayer && this.isGameRoom(room)) {
+          if (!client.playerGameRooms) client.playerGameRooms = new Set();
+          client.playerGameRooms.add(room);
+        }
+        if (clanId && room.startsWith('community-post:')) {
+          if (!client.clanPostRooms) client.clanPostRooms = new Map();
+          client.clanPostRooms.set(room, clanId);
+        }
         const alreadySubscribed = client.rooms.has(room);
         this.join(client, room);
         // Khán giả vào xem lần đầu được thông báo cho cả phòng (kèm khung/danh hiệu).
@@ -496,6 +732,7 @@ class CommunityRealtimeGateway {
           }
         }
       } else {
+        client.requestedRooms.delete(room);
         if (this.isClientAttached(client)) jsonSend(client.ws, { type: 'error', code: 'ROOM_FORBIDDEN', room: requested, message: 'Không có quyền theo dõi room này.' });
       }
       return;
@@ -523,7 +760,7 @@ class CommunityRealtimeGateway {
         SELECT r.visibility, r.allow_spectators, p.mssv
         FROM game_rooms r
         LEFT JOIN game_room_players p ON p.room_id = r.id AND p.mssv = $2 AND p.left_at IS NULL
-        WHERE ${gameRoomRefWhere(roomRef, 'r')} AND r.status IN ('waiting', 'active', 'finished')
+        WHERE r.room_code = $1 AND r.status IN ('waiting', 'active', 'finished')
         LIMIT 1
       `, [roomRef, client.mssv]);
       if (!result.rowCount) return denied;
@@ -535,7 +772,7 @@ class CommunityRealtimeGateway {
     }
     const communityPostMatch = room.match(/^community-post:(\d+)$/);
     if (communityPostMatch) {
-      const result = await query(`
+      const result = await runQuery(`
         SELECT scope, scope_id
         FROM community_posts
         WHERE id = $1 AND deleted_at IS NULL
@@ -545,7 +782,12 @@ class CommunityRealtimeGateway {
       if (!result.rowCount) return denied;
       const post = result.rows[0];
       if (post.scope !== 'clan') return { allowed: true, isPlayer: false };
-      return { allowed: await this.isClanMember(client.mssv, post.scope_id), isPlayer: false };
+      const allowed = await this.isClanMember(client.mssv, post.scope_id);
+      return {
+        allowed,
+        isPlayer: false,
+        clanId: allowed && post.scope_id != null ? String(post.scope_id) : null
+      };
     }
     const coursePostMatch = room.match(/^course-post:(\d+)$/);
     if (coursePostMatch) {
@@ -598,7 +840,13 @@ class CommunityRealtimeGateway {
     client.rooms.add(room);
     if (!this.rooms.has(room)) this.rooms.set(room, new Set());
     this.rooms.get(room).add(client);
-    if (this.isGameRoom(room)) {
+    if (this.isGameRoom(room) && client.mssv) {
+      const timerKey = `${room}::${client.mssv}`;
+      const pendingTimer = this.disconnectTimers.get(timerKey);
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        this.disconnectTimers.delete(timerKey);
+      }
       this.publishGameSpectatorCount(this.gameRoomRef(room));
     }
     return true;
@@ -607,6 +855,7 @@ class CommunityRealtimeGateway {
   detachRoom(client, room) {
     if (!room || !client.rooms.has(room)) return false;
     client.rooms.delete(room);
+    client.clanPostRooms?.delete(room);
     const members = this.rooms.get(room);
     members?.delete(client);
     if (members && members.size === 0) this.rooms.delete(room);
@@ -621,21 +870,28 @@ class CommunityRealtimeGateway {
     if (!code) return;
     const key = gameRoom(code);
     client.requestedRooms.delete(key);
+    client.playerGameRooms?.delete(key);
     this.detachRoom(client, key);
   }
 
   leave(client, room) {
+    const wasPlayer = Boolean(client.playerGameRooms?.has(room));
+    client.playerGameRooms?.delete(room);
     if (!this.detachRoom(client, room)) return;
-    if (this.isGameRoom(room) && client.mssv) {
+    if (this.isGameRoom(room) && client.mssv && wasPlayer) {
       const roomRef = this.gameRoomRef(room);
       const mssv = client.mssv;
-      setTimeout(async () => {
+      const timerKey = `${room}::${mssv}`;
+      const existingTimer = this.disconnectTimers.get(timerKey);
+      if (existingTimer) clearTimeout(existingTimer);
+      const timer = setTimeout(async () => {
+        this.disconnectTimers.delete(timerKey);
         try {
           const currentRoomClients = this.rooms.get(room);
           const stillConnected = currentRoomClients && [...currentRoomClients].some((c) => c.mssv === mssv);
           if (stillConnected) return;
           const res = await query(
-            `SELECT r.id, r.room_code FROM game_rooms r JOIN game_room_players p ON p.room_id = r.id WHERE ${gameRoomRefWhere(roomRef, 'r')} AND p.mssv = $2 AND p.left_at IS NULL`,
+            `SELECT r.id, r.room_code FROM game_rooms r JOIN game_room_players p ON p.room_id = r.id WHERE r.room_code = $1 AND p.mssv = $2 AND p.left_at IS NULL`,
             [roomRef, mssv]
           );
           if (!res.rowCount) return;
@@ -654,6 +910,8 @@ class CommunityRealtimeGateway {
           }
         } catch {}
       }, disconnectGraceMs());
+      timer.unref?.();
+      this.disconnectTimers.set(timerKey, timer);
     }
   }
 
@@ -664,6 +922,7 @@ class CommunityRealtimeGateway {
     clearTimeout(client.authTimer);
     for (const room of [...client.rooms]) this.leave(client, room);
     client.requestedRooms.clear();
+    client.clanPostRooms?.clear();
     this.clients.delete(client);
   }
 
@@ -698,8 +957,8 @@ class CommunityRealtimeGateway {
         SELECT p.mssv, p.seat
         FROM game_room_players p
         JOIN game_rooms r ON r.id = p.room_id
-        WHERE ${gameRoomRefWhere(roomRef, 'r')} AND p.left_at IS NULL
-      `, [String(roomRef)]);
+        WHERE r.room_code = $1 AND p.left_at IS NULL
+      `, [String(roomRef).trim().toUpperCase()]);
       for (const row of result.rows) seats.set(String(row.mssv).toUpperCase(), Number(row.seat));
     } catch {}
     return seats;
@@ -1009,8 +1268,8 @@ class CommunityRealtimeGateway {
     if (!roomRef) return;
     try {
       const res = await query(
-        `SELECT p.mssv FROM game_room_players p JOIN game_rooms r ON r.id = p.room_id WHERE ${gameRoomRefWhere(roomRef, 'r')} AND p.left_at IS NULL`,
-        [roomRef]
+        `SELECT p.mssv FROM game_room_players p JOIN game_rooms r ON r.id = p.room_id WHERE r.room_code = $1 AND p.left_at IS NULL`,
+        [String(roomRef).trim().toUpperCase()]
       );
       const playerMssvs = res.rows.map((r) => r.mssv);
       const count = this.getSpectatorCount(roomRef, playerMssvs);
@@ -1057,12 +1316,66 @@ class CommunityRealtimeGateway {
   close() {
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
+    for (const timer of this.disconnectTimers.values()) clearTimeout(timer);
+    this.disconnectTimers.clear();
     for (const client of [...this.clients]) {
       this.removeClient(client);
       try { client.ws.close(1001, 'Server đang dừng'); } catch {}
     }
     this.wss?.close();
     this.wss = null;
+  }
+
+  evictFromClan(mssv, clanId) {
+    const clean = normalizeMssv(mssv);
+    if (!clean || clanId == null) return 0;
+    const targetClanId = String(clanId);
+    const room = clanRoom(clanId);
+    let evicted = 0;
+    for (const client of [...this.clients]) {
+      if (client.mssv !== clean) continue;
+      const roomsToEvict = [room];
+      if (client.clanPostRooms) {
+        for (const [postRoom, postClanId] of client.clanPostRooms.entries()) {
+          if (postClanId === targetClanId) roomsToEvict.push(postRoom);
+        }
+      }
+      for (const targetRoom of roomsToEvict) {
+        client.requestedRooms?.delete(targetRoom);
+        client.clanPostRooms?.delete(targetRoom);
+        if (this.detachRoom(client, targetRoom)) {
+          evicted += 1;
+          if (this.isClientAttached(client)) {
+            jsonSend(client.ws, { type: 'room.revoked', room: targetRoom, reason: 'clan_membership_revoked' });
+          }
+        }
+      }
+    }
+    return evicted;
+  }
+
+  evictGameRoomsForMaintenance() {
+    let evicted = 0;
+    for (const client of [...this.clients]) {
+      if (!client.rooms) continue;
+      for (const room of [...client.rooms]) {
+        if (!this.isGameRoom(room)) continue;
+        client.requestedRooms?.delete(room);
+        client.playerGameRooms?.delete(room);
+        if (this.detachRoom(client, room)) {
+          evicted += 1;
+          if (this.isClientAttached(client)) {
+            jsonSend(client.ws, {
+              type: 'error',
+              code: 'SERVICE_LOCKED',
+              room,
+              message: 'Tính năng trò chơi đang tạm khóa bảo trì.'
+            });
+          }
+        }
+      }
+    }
+    return evicted;
   }
 
   // Đóng mọi kết nối đang mở khi bật khóa bảo trì (Task 5 gọi sau khi ghi trạng

@@ -284,14 +284,8 @@ export const TrafficService = {
           const rawUa = req.headers['user-agent'] || '';
           const { deviceType, os, browser } = parseUserAgent(rawUa);
 
-          // Resolve client IP (supporting reverse proxies / AWS CloudFront / Nginx)
-          const ip = (
-            req.headers['cf-connecting-ip'] ||
-            req.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
-            req.socket?.remoteAddress ||
-            req.ip ||
-            ''
-          );
+          // Dùng req.ip đã qua kiểm soát trust proxy của Express thay vì header thô.
+          const ip = String(req.ip || req.socket?.remoteAddress || '');
 
           // Extract MSSV from request state or auth header if present. The
           // identity cache is populated by whichever controller verified the

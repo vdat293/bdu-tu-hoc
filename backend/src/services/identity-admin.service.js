@@ -2,6 +2,39 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDatabaseConfigured, query, transaction } from '../db/database.js';
 import { IdentityRewardService } from './identity-reward.service.js';
+import { ALLOWED_ITEM_CAPABILITIES } from './permission.service.js';
+
+function sanitizeItemCapabilities(rawCapabilities, isOwner) {
+  if (rawCapabilities === undefined) return undefined;
+  if (!isOwner) {
+    throw httpError('Chỉ System Owner mới có quyền cấu hình metadata.capabilities.', 403);
+  }
+  if (!Array.isArray(rawCapabilities)) {
+    throw httpError('metadata.capabilities phải là một mảng.', 400);
+  }
+  const clean = [];
+  for (const cap of rawCapabilities) {
+    const value = typeof cap === 'string' ? cap.trim() : '';
+    if (!value || value.includes('*') || !ALLOWED_ITEM_CAPABILITIES.has(value)) {
+      throw httpError(`Capability không hợp lệ hoặc không được phép trong item metadata: ${value || String(cap)}`, 400);
+    }
+    if (!clean.includes(value)) clean.push(value);
+  }
+  return clean;
+}
+
+function sanitizeIncomingMetadata(rawMetadata, { isOwner, existingMetadata = null }) {
+  const incoming = rawMetadata && typeof rawMetadata === 'object' && !Array.isArray(rawMetadata) ? rawMetadata : {};
+  const existing = existingMetadata && typeof existingMetadata === 'object' && !Array.isArray(existingMetadata) ? existingMetadata : {};
+  const merged = { ...existing, ...incoming };
+  if (Object.prototype.hasOwnProperty.call(incoming, 'capabilities')) {
+    const safeCaps = sanitizeItemCapabilities(incoming.capabilities, isOwner);
+    merged.capabilities = safeCaps;
+  } else if (Array.isArray(existing.capabilities)) {
+    merged.capabilities = existing.capabilities.filter((c) => typeof c === 'string' && ALLOWED_ITEM_CAPABILITIES.has(c));
+  }
+  return merged;
+}
 
 function normalizeMssv(value) {
   return String(value || '').trim().toUpperCase();
@@ -211,9 +244,11 @@ export const IdentityAdminService = {
       throw httpError(`Item với mã ${cleanId} đã tồn tại trong hệ thống.`);
     }
 
+    const isOwner = await this.hasRole(cleanActor, 'owner');
+    const safeMetadata = sanitizeIncomingMetadata(metadata, { isOwner });
     const itemMeta = {
-      ...metadata,
-      manual_grantable: metadata.manual_grantable !== false,
+      ...safeMetadata,
+      manual_grantable: safeMetadata.manual_grantable !== false,
       source: 'admin_ui',
       created_by: cleanActor
     };
@@ -255,9 +290,10 @@ export const IdentityAdminService = {
     const safeOrder = sortOrder !== undefined ? (Number(sortOrder) || 100) : existing.sort_order;
     const safeActive = isActive !== undefined ? Boolean(isActive) : existing.is_active;
 
+    const isOwner = await this.hasRole(cleanActor, 'owner');
+    const safeMetadata = sanitizeIncomingMetadata(metadata, { isOwner, existingMetadata: existing.metadata });
     const mergedMeta = {
-      ...(existing.metadata || {}),
-      ...(metadata || {}),
+      ...safeMetadata,
       updated_by: cleanActor
     };
 
@@ -301,6 +337,16 @@ export const IdentityAdminService = {
       `, [cleanId]);
 
       await query(`
+        UPDATE students
+        SET displayed_title_ids = COALESCE(
+          (SELECT jsonb_agg(elem) FROM jsonb_array_elements_text(displayed_title_ids) AS elem WHERE elem <> $1),
+          '[]'::jsonb
+        ),
+        updated_at = NOW()
+        WHERE displayed_title_ids @> jsonb_build_array($1::text);
+      `, [cleanId]);
+
+      await query(`
         INSERT INTO identity_entitlement_audit (mssv, item_id, action, actor_mssv, reason, metadata)
         VALUES ($1, $2, 'delete_item', $3, $4, $5::jsonb);
       `, [cleanActor, cleanId, cleanActor, cleanReason(reason) || 'Tắt item (đã có lịch sử cấp quyền)', JSON.stringify({ soft_deleted: true, grant_count: grantCount })]);
@@ -309,6 +355,15 @@ export const IdentityAdminService = {
     }
 
     await query('DELETE FROM identity_items WHERE id = $1', [cleanId]);
+    await query(`
+      UPDATE students
+      SET displayed_title_ids = COALESCE(
+        (SELECT jsonb_agg(elem) FROM jsonb_array_elements_text(displayed_title_ids) AS elem WHERE elem <> $1),
+        '[]'::jsonb
+      ),
+      updated_at = NOW()
+      WHERE displayed_title_ids @> jsonb_build_array($1::text);
+    `, [cleanId]);
 
     await query(`
       INSERT INTO identity_entitlement_audit (mssv, item_id, action, actor_mssv, reason, metadata)
@@ -431,6 +486,33 @@ export const IdentityAdminService = {
           SET revoked_at = NOW(), revoked_by_mssv = $2, revoke_reason = $3, updated_at = NOW()
           WHERE id = $1;
         `, [id, cleanActor, cleanReason(reason)]);
+
+        const stillActive = await client.query(`
+          SELECT 1 FROM identity_entitlement_grants
+          WHERE mssv = $1 AND item_id = $2
+            AND revoked_at IS NULL
+            AND starts_at <= NOW()
+            AND (expires_at IS NULL OR expires_at > NOW())
+          LIMIT 1;
+        `, [row.mssv, row.item_id]);
+        if (!stillActive.rowCount) {
+          const studentRow = await client.query(
+            'SELECT displayed_title_ids FROM students WHERE mssv = $1 FOR UPDATE',
+            [row.mssv]
+          );
+          const currentTitles = Array.isArray(studentRow.rows[0]?.displayed_title_ids)
+            ? studentRow.rows[0].displayed_title_ids.map(String)
+            : [];
+          const nextTitles = currentTitles.filter((titleId) => titleId !== row.item_id);
+          if (nextTitles.length !== currentTitles.length) {
+            await client.query(`
+              UPDATE students
+              SET displayed_title_ids = $2::jsonb, updated_at = NOW()
+              WHERE mssv = $1;
+            `, [row.mssv, JSON.stringify(nextTitles)]);
+          }
+        }
+
         await client.query(`
           INSERT INTO identity_entitlement_audit
             (grant_id, mssv, item_id, action, actor_mssv, reason)

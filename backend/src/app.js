@@ -14,7 +14,7 @@ import { TrafficService } from './services/traffic.service.js';
 import { ServiceLockService } from './services/service-lock.service.js';
 import { createServiceLockGuard } from './utils/service-lock-guard.js';
 import { attachRequestContext } from './utils/request-context.js';
-import { globalLimiter, authLimiter, heavyLimiter, telemetryLimiter } from './utils/rate-limit.js';
+import { globalLimiter, authLimiter, heavyLimiter, telemetryLimiter, mediaReadLimiter } from './utils/rate-limit.js';
 import { Inf1003DeployController } from './modules/learning/inf1003-deploy.controller.js';
 import { TelemetryController } from './modules/admin/telemetry.controller.js';
 
@@ -31,7 +31,9 @@ export function createApp() {
   } else if (/^\d+$/.test(trustProxy)) {
     app.set('trust proxy', Number(trustProxy));
   } else if (trustProxy === 'true' || (!trustProxy && process.env.NODE_ENV === 'production')) {
-    app.set('trust proxy', true);
+    // Dùng số hop cố định (1 = lớp nginx ngay trước backend) thay vì boolean true
+    // để chặn attacker chèn X-Forwarded-For giả mạo vượt qua rate limit / login throttle.
+    app.set('trust proxy', 1);
   } else if (trustProxy) {
     app.set('trust proxy', trustProxy);
   }
@@ -42,7 +44,7 @@ export function createApp() {
   app.use(TrafficService.middleware());
 
   // Ảnh/avatar người dùng nằm trên Cloudflare R2 (không ghi file runtime xuống máy chủ).
-  app.get('/media/r2/*', async (req, res) => {
+  app.get('/media/r2/*', mediaReadLimiter, async (req, res) => {
     try {
       const object = await MediaStorageService.getObject(req.params[0] || '');
       res.setHeader('Content-Type', object.contentType);

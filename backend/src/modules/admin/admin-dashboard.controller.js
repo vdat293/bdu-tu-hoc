@@ -31,6 +31,7 @@ function isSecretMatch(provided, expected) {
 
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 5;
+const MAX_LOGIN_FAILURE_ENTRIES = 1000;
 const loginFailures = new Map();
 
 function clientIp(req) {
@@ -61,14 +62,20 @@ function recordLoginFailure(req) {
   const now = Date.now();
   const entry = loginFailures.get(key);
   if (!entry || now - entry.firstAt > LOGIN_WINDOW_MS) {
+    loginFailures.delete(key);
+    if (loginFailures.size >= MAX_LOGIN_FAILURE_ENTRIES) {
+      for (const [ip, state] of loginFailures) {
+        if (now - state.firstAt > LOGIN_WINDOW_MS) loginFailures.delete(ip);
+      }
+    }
+    while (loginFailures.size >= MAX_LOGIN_FAILURE_ENTRIES) {
+      const oldestKey = loginFailures.keys().next().value;
+      if (oldestKey === undefined) break;
+      loginFailures.delete(oldestKey);
+    }
     loginFailures.set(key, { count: 1, firstAt: now });
   } else {
     entry.count += 1;
-  }
-  if (loginFailures.size > 1000) {
-    for (const [ip, state] of loginFailures) {
-      if (now - state.firstAt > LOGIN_WINDOW_MS) loginFailures.delete(ip);
-    }
   }
 }
 
@@ -159,34 +166,50 @@ export const AdminDashboardController = {
       }
 
       // 2. MSSV + mật khẩu tài khoản BDU (chỉ owner/identity_admin)
+      // Xác thực mật khẩu BDU TRƯỚC khi kiểm tra quyền quản trị và trả cùng HTTP 401
+      // chung cho cả sai mật khẩu lẫn không đủ quyền để không lộ danh sách MSSV admin.
       if (username && password) {
         const cleanUser = normalizeMssv(username);
-        const isOwner = Boolean(ownerMssv) && cleanUser === ownerMssv;
+        let data;
+        try {
+          data = await BduService.login(cleanUser, password);
+        } catch (loginErr) {
+          recordLoginFailure(req);
+          const status = loginErr?.status && loginErr.status >= 500 ? loginErr.status : 401;
+          return res.status(status).json({
+            result: false,
+            message: status >= 500
+              ? (loginErr.message || 'Lỗi kết nối xác thực BDU.')
+              : 'Thông tin đăng nhập quản trị không hợp lệ.'
+          });
+        }
+
+        const verifiedMssv = normalizeMssv(data?.mssv || cleanUser);
+        const isOwner = Boolean(ownerMssv) && verifiedMssv === ownerMssv;
         const isRoleAdmin = isOwner
           || (await Promise.all([
-            IdentityAdminService.hasRole(cleanUser, 'owner'),
-            IdentityAdminService.hasRole(cleanUser, 'identity_admin')
+            IdentityAdminService.hasRole(verifiedMssv, 'owner'),
+            IdentityAdminService.hasRole(verifiedMssv, 'identity_admin')
           ])).some(Boolean);
 
         if (!isRoleAdmin) {
           recordLoginFailure(req);
-          return res.status(403).json({
+          return res.status(401).json({
             result: false,
-            message: 'Tài khoản không có quyền quản trị.'
+            message: 'Thông tin đăng nhập quản trị không hợp lệ.'
           });
         }
 
-        const data = await BduService.login(cleanUser, password);
-        BduIdentityService.register(data.token, data.mssv, { expiresIn: data.expires_in });
-        req.verifiedMssv = data.mssv;
+        BduIdentityService.register(data.token, verifiedMssv, { expiresIn: data.expires_in });
+        req.verifiedMssv = verifiedMssv;
         clearLoginFailures(req);
 
         return res.json({
           result: true,
           token: data.token,
-          mssv: data.mssv,
+          mssv: verifiedMssv,
           name: data.name,
-          message: `Xin chào Quản trị viên ${data.name || data.mssv}!`
+          message: `Xin chào Quản trị viên ${data.name || verifiedMssv}!`
         });
       }
 
@@ -214,11 +237,27 @@ export const AdminDashboardController = {
       const configuredKey = process.env.ADMIN_DASHBOARD_KEY || process.env.SYSTEM_ADMIN_KEY;
       const providedKey = req.headers['x-admin-key'];
 
-      if (providedKey && isSecretMatch(String(providedKey).trim(), configuredKey)) {
-        req.isAdminKeyAuthorized = true;
-        // Never persist the configured dashboard key as an identity in logs.
-        req.identityAdminMssv = 'ADMIN_KEY';
-        return next();
+      if (providedKey) {
+        const throttle = getLoginThrottle(req);
+        if (throttle.blocked) {
+          res.setHeader?.('Retry-After', String(throttle.retryAfterSeconds));
+          return res.status(429).json({
+            result: false,
+            message: 'Quá nhiều lần xác thực quản trị sai. Vui lòng thử lại sau ít phút.'
+          });
+        }
+        if (isSecretMatch(String(providedKey).trim(), configuredKey)) {
+          clearLoginFailures(req);
+          req.isAdminKeyAuthorized = true;
+          // Never persist the configured dashboard key as an identity in logs.
+          req.identityAdminMssv = 'ADMIN_KEY';
+          return next();
+        }
+        recordLoginFailure(req);
+        return res.status(401).json({
+          result: false,
+          message: 'Thông tin đăng nhập quản trị không hợp lệ.'
+        });
       }
 
       const authHeader = req.headers.authorization;
@@ -619,6 +658,8 @@ export const AdminDashboardController = {
       // tính năng đó không dùng kênh WebSocket cộng đồng.
       if (group === 'community' && locked === true) {
         CommunityRealtime.disconnectAllForMaintenance();
+      } else if (group === 'games' && locked === true) {
+        CommunityRealtime.evictGameRoomsForMaintenance?.();
       }
 
       // Hiển thị tên nhóm bằng label tiếng Việt từ catalog của

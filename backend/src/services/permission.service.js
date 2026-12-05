@@ -42,6 +42,20 @@ export const SYSTEM_ROLE_LEVELS = {
   moderator: 1
 };
 
+export const CLAN_ROLE_RANK = {
+  leader: 4,
+  vice_leader: 3,
+  elder: 2,
+  member: 1,
+  recruit: 0
+};
+
+export const ALLOWED_ITEM_CAPABILITIES = new Set([
+  'clan:create',
+  'clan:verified_tag',
+  'ttcds:access'
+]);
+
 export const CLAN_ROLE_CAPABILITIES = {
   leader: [
     'clan:*',
@@ -180,9 +194,10 @@ export const PermissionService = {
       return caps;
     }
 
-    // 2. Nạp song song System Roles, entitlements, legacy achievements và displayed_title_ids
-    // trong 1 wave duy nhất (tránh waterfall 5 query tuần tự + tránh query system_roles 2 lần)
-    const [roleRows, grantRows, achRes, studentRes] = await Promise.all([
+    // 2. Nạp song song System Roles, entitlements và legacy achievements
+    // trong 1 wave duy nhất (tránh waterfall query tuần tự + tránh query system_roles 2 lần).
+    // Không đọc hay suy luận capability từ cột hiển thị students.displayed_title_ids.
+    const [roleRows, grantRows, achRes] = await Promise.all([
       query(
         'SELECT role FROM system_roles WHERE mssv = $1 AND is_active = TRUE',
         [cleanMssv]
@@ -202,8 +217,7 @@ export const PermissionService = {
         UNION
         SELECT achievement_id FROM student_achievement_unlocks
         WHERE mssv = $1;
-      `, [cleanMssv]),
-      query('SELECT displayed_title_ids FROM students WHERE mssv = $1', [cleanMssv])
+      `, [cleanMssv])
     ]);
 
     for (const row of roleRows.rows) {
@@ -216,9 +230,11 @@ export const PermissionService = {
     }
 
     for (const row of grantRows.rows) {
-      // Từ metadata.capabilities
+      // Chỉ nhận capability nằm trong allowlist để tránh leo thang quyền qua metadata.capabilities
       const itemCaps = Array.isArray(row.metadata?.capabilities) ? row.metadata.capabilities : [];
-      itemCaps.forEach((c) => caps.add(c));
+      itemCaps
+        .filter((c) => typeof c === 'string' && ALLOWED_ITEM_CAPABILITIES.has(c))
+        .forEach((c) => caps.add(c));
 
       // Từ default mapping
       const mappedCaps = TITLE_CAPABILITIES_MAP[row.item_id] || [];
@@ -230,11 +246,8 @@ export const PermissionService = {
       mappedCaps.forEach((c) => caps.add(c));
     }
 
-    const titles = Array.isArray(studentRes.rows[0]?.displayed_title_ids) ? studentRes.rows[0].displayed_title_ids : [];
-    for (const titleId of titles) {
-      const mappedCaps = TITLE_CAPABILITIES_MAP[titleId] || [];
-      mappedCaps.forEach((c) => caps.add(c));
-    }
+    // Không suy luận capability từ cột hiển thị students.displayed_title_ids;
+    // quyền hạn chỉ bắt nguồn từ system_roles và grant/achievement còn hiệu lực.
 
     return caps;
   },
@@ -285,9 +298,10 @@ export const PermissionService = {
     ]);
 
     let clanRoleCaps = null;
-    if (clanRes.rows.length > 0) {
-      const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
-      const effectiveRole = isLeader ? 'leader' : clanRes.rows[0].role;
+    const memberRole = clanRes.rows[0]?.role;
+    if (clanRes.rows.length > 0 && memberRole) {
+      const isLeader = normalizeMssv(clanRes.rows[0].leader_mssv) === cleanMssv && memberRole === 'leader';
+      const effectiveRole = isLeader ? 'leader' : memberRole;
       if (effectiveRole && CLAN_ROLE_CAPABILITIES[effectiveRole]) {
         clanRoleCaps = new Set(CLAN_ROLE_CAPABILITIES[effectiveRole]);
       }
@@ -354,9 +368,10 @@ export const PermissionService = {
       `, [clanId, cleanMssv])
     ]);
 
-    if (clanRes.rows.length > 0) {
-      const isLeader = clanRes.rows[0].leader_mssv === cleanMssv;
-      const role = isLeader ? 'leader' : clanRes.rows[0].role;
+    const memberRole = clanRes.rows[0]?.role;
+    if (clanRes.rows.length > 0 && memberRole) {
+      const isLeader = normalizeMssv(clanRes.rows[0].leader_mssv) === cleanMssv && memberRole === 'leader';
+      const role = isLeader ? 'leader' : memberRole;
       if (role && CLAN_ROLE_CAPABILITIES[role]) {
         CLAN_ROLE_CAPABILITIES[role].forEach((c) => caps.add(c));
       }

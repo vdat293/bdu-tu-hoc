@@ -1,7 +1,14 @@
 import { isDatabaseConfigured, query, transaction } from '../db/database.js';
-import { PermissionService } from './permission.service.js';
+import { CLAN_ROLE_RANK, PermissionService } from './permission.service.js';
 import { CLAN_ROLE_KEYS, DEFAULT_ROLE_LABELS } from './clan-role.service.js';
 import { getQuizForSubmission, scoreQuizSubmission } from './clan-quiz.service.js';
+import { CommunityRealtime } from './community-realtime.service.js';
+
+function httpError(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
 
 function normalizeMssv(mssv) {
   return String(mssv || '').trim().toUpperCase();
@@ -426,9 +433,25 @@ export const StudentService = {
     const cleanMssv = normalizeMssv(mssv);
     if (!cleanMssv || !clanId || !isDatabaseConfigured()) return false;
 
-    const sql = `DELETE FROM student_clans WHERE mssv = $1 AND clan_id = $2;`;
-    const result = await query(sql, [cleanMssv, clanId]);
-    return (result.rowCount ?? 0) > 0;
+    const left = await transaction(async (client) => {
+      const result = await client.query(
+        'DELETE FROM student_clans WHERE mssv = $1 AND clan_id = $2;',
+        [cleanMssv, clanId]
+      );
+      if ((result.rowCount ?? 0) > 0) {
+        await client.query(
+          'UPDATE clans SET leader_mssv = NULL, updated_at = NOW() WHERE id = $1 AND leader_mssv = $2;',
+          [clanId, cleanMssv]
+        );
+        return true;
+      }
+      return false;
+    });
+
+    if (left) {
+      CommunityRealtime?.evictFromClan?.(cleanMssv, clanId);
+    }
+    return left;
   },
 
   /**
@@ -622,12 +645,20 @@ export const StudentService = {
       });
     }
 
-    const res = await query(
-      'UPDATE student_clans SET role = $1 WHERE clan_id = $2 AND mssv = $3 RETURNING *',
-      [newRole, clanId, cleanTarget]
-    );
-    if (res.rowCount === 0) throw new Error('Thành viên không thuộc CLB này.');
-    return { success: true, role: newRole };
+    return transaction(async (client) => {
+      const res = await client.query(
+        'UPDATE student_clans SET role = $1 WHERE clan_id = $2 AND mssv = $3 RETURNING *',
+        [newRole, clanId, cleanTarget]
+      );
+      if (res.rowCount === 0) throw new Error('Thành viên không thuộc CLB này.');
+      if (normalizeMssv(clanRes.rows[0].leader_mssv) === cleanTarget) {
+        await client.query(
+          'UPDATE clans SET leader_mssv = NULL, updated_at = NOW() WHERE id = $1 AND leader_mssv = $2',
+          [clanId, cleanTarget]
+        );
+      }
+      return { success: true, role: newRole };
+    });
   },
 
   /**
@@ -650,12 +681,34 @@ export const StudentService = {
       'Bạn không có quyền quản lý thành viên trong CLB này.'
     );
 
-    if (cleanTarget === clanRes.rows[0].leader_mssv) {
-      throw new Error('Không thể khai trừ quản trị CLB.');
+    const leaderMssv = normalizeMssv(clanRes.rows[0].leader_mssv);
+    if (cleanTarget === leaderMssv) {
+      throw httpError('Không thể khai trừ quản trị CLB.', 403);
+    }
+
+    const hasGlobalKick = await PermissionService.can(cleanRequester, 'clan:kick');
+    if (!hasGlobalKick) {
+      if (cleanRequester === cleanTarget) {
+        throw httpError('Không thể tự khai trừ chính mình.', 400);
+      }
+      const rolesRes = await query(
+        'SELECT mssv, role FROM student_clans WHERE clan_id = $1 AND mssv = ANY($2::text[])',
+        [clanId, [cleanRequester, cleanTarget]]
+      );
+      const roleMap = new Map(rolesRes.rows.map((r) => [normalizeMssv(r.mssv), r.role]));
+      const requesterRole = roleMap.get(cleanRequester);
+      const targetRole = roleMap.get(cleanTarget);
+      if (!targetRole) throw new Error('Thành viên không thuộc CLB này.');
+      const requesterRank = CLAN_ROLE_RANK[requesterRole] ?? -1;
+      const targetRank = CLAN_ROLE_RANK[targetRole] ?? -1;
+      if (targetRank >= requesterRank) {
+        throw httpError('Không thể khai trừ thành viên có vai trò ngang hàng hoặc cao hơn.', 403);
+      }
     }
 
     const delRes = await query('DELETE FROM student_clans WHERE clan_id = $1 AND mssv = $2', [clanId, cleanTarget]);
     if (delRes.rowCount === 0) throw new Error('Thành viên không thuộc CLB này.');
+    CommunityRealtime?.evictFromClan?.(cleanTarget, clanId);
     return { success: true, message: 'Đã mời thành viên ra khỏi nhóm.' };
   },
 
