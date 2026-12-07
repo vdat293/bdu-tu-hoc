@@ -8,7 +8,7 @@ import { selectBalancedExamQuestions, shuffleArray } from './practice-bank.servi
 
 const COURSE_CODE = 'INF0983';
 const BANK_FILES = ['INF0983.json', 'INF0983-supplementary.json'];
-const BANK_SIZE = 300;
+const MIN_BANK_SIZE = 300;
 const QUESTIONS_PER_BANK = 25;
 const DURATION_SECONDS = 25 * 60;
 const LOCK_SECONDS = 10;
@@ -68,7 +68,7 @@ async function buildExam() {
   questionBanks ??= Promise.all(BANK_FILES.map(async (file) => {
     const fileUrl = new URL(`../../../../data/practice-banks/${file}`, import.meta.url);
     const { questions } = parsePracticeBankPayload(JSON.parse(await readFile(fileUrl, 'utf8')), COURSE_CODE);
-    if (questions.length !== BANK_SIZE) throw new Error(`Unexpected INF0983 question count in ${file}`);
+    if (questions.length < MIN_BANK_SIZE) throw new Error(`Unexpected INF0983 question count in ${file}`);
     return questions;
   })).catch((error) => {
     questionBanks = undefined;

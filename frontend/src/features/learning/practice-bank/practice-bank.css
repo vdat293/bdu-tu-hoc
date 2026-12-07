@@ -887,6 +887,7 @@ body.theme-light .clay-pb-scope [data-tone='6'] {
   font-size: clamp(1.06rem, 1.7vw, 1.24rem);
   font-weight: 700;
   line-height: 1.55;
+  white-space: pre-line;
   color: var(--pb-ink);
 }
 

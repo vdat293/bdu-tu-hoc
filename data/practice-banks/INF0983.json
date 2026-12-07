@@ -1,6 +1,6 @@
 {
-  "title": "Ngân hàng 300 Câu hỏi Trắc nghiệm Chuyên sâu Môn Nhập môn Khoa học Dữ liệu",
-  "total_questions": 300,
+  "title": "Ngân hàng 395 Câu hỏi Trắc nghiệm Chuyên sâu Môn Nhập môn Khoa học Dữ liệu",
+  "total_questions": 395,
   "chapters": [
     "Chương 1: Tổng quan về Khoa học Dữ liệu",
     "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
@@ -3909,6 +3909,1241 @@
       },
       "answer": "C",
       "explanation": "Khoa học dữ liệu kết hợp kỹ năng phân tích với hiểu biết bối cảnh để tạo bằng chứng hữu ích. Cách sử dụng kết quả cũng là một phần của chất lượng dự án."
+    },
+    {
+      "id": 301,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết công việc sau thuộc giai đoạn nào của CRISP-DM: Một ngân hàng đã có mô hình phát hiện gian lận đạt yêu cầu nghiệp vụ; nhóm dự án tích hợp mô hình vào hệ thống xử lý giao dịch và theo dõi định kỳ hiệu quả của mô hình?",
+      "options": {
+        "A": "Deployment",
+        "B": "Modeling",
+        "C": "Evaluation",
+        "D": "Data understanding"
+      },
+      "answer": "A",
+      "explanation": "Tích hợp mô hình đã đạt yêu cầu vào hệ thống vận hành thực tế và theo dõi, giám sát định kỳ hiệu quả là công việc cốt lõi của giai đoạn Deployment trong CRISP-DM."
+    },
+    {
+      "id": 302,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết ai là người đề cập khái niệm \"Data Analysis\" vào thập niên 1960–1970, đặt nền tảng thống kê ứng dụng?",
+      "options": {
+        "A": "Jeff Hammerbacher",
+        "B": "John Tukey",
+        "C": "William S. Cleveland",
+        "D": "DJ Patil"
+      },
+      "answer": "B",
+      "explanation": "John Tukey đề cập khái niệm Data Analysis vào thập niên 1960–1970 (bài viết 'The Future of Data Analysis', 1962), đặt nền tảng thống kê ứng dụng. William S. Cleveland đề xuất mở rộng sang Data Science năm 2001, còn DJ Patil và Jeff Hammerbacher phổ biến chức danh Data Scientist năm 2008."
+    },
+    {
+      "id": 303,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết trình tự thời gian đúng của các sự kiện sau: (1) Đề xuất mở rộng thống kê thành lĩnh vực liên ngành gọi là Data Science; (2) Thuật ngữ Data Mining trở nên phổ biến; (3) Khái niệm Data Analysis được đề cập trên nền tảng thống kê ứng dụng; (4) Chức danh Data Scientist được phổ biến rộng rãi?",
+      "options": {
+        "A": "3 → 2 → 4 → 1",
+        "B": "3 → 2 → 1 → 4",
+        "C": "2 → 3 → 1 → 4",
+        "D": "3 → 1 → 2 → 4"
+      },
+      "answer": "B",
+      "explanation": "Thứ tự lịch sử đúng: (3) thập niên 1960–1970 với Data Analysis của John Tukey → (2) thập niên 1990 khi Data Mining phổ biến → (1) năm 2001 William S. Cleveland đề xuất mở rộng thống kê thành Data Science → (4) từ năm 2008 và thập niên 2010 chức danh Data Scientist trở nên rộng rãi."
+    },
+    {
+      "id": 304,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết mục tiêu tổng quát của khoa học dữ liệu là gì?",
+      "options": {
+        "A": "Thu thập càng nhiều dữ liệu càng tốt để lưu trữ lâu dài",
+        "B": "Xây dựng hạ tầng phần cứng để lưu trữ dữ liệu doanh nghiệp",
+        "C": "Khai thác giá trị ẩn trong dữ liệu đã tồn tại tưởng chừng như vô nghĩa",
+        "D": "Thiết kế giao diện trực quan để hiển thị dữ liệu cho người dùng"
+      },
+      "answer": "C",
+      "explanation": "Mục tiêu tổng quát của khoa học dữ liệu là khám phá và khai thác các tri thức, giá trị ẩn chứa trong nguồn dữ liệu tồn tại để hỗ trợ ra quyết định, chứ không chỉ dừng ở lưu trữ hay hiển thị."
+    },
+    {
+      "id": 305,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết bước Scrub trong OSEMN tương ứng với giai đoạn nào của CRISP-DM?",
+      "options": {
+        "A": "Data Preparation",
+        "B": "Data understanding",
+        "C": "Modeling",
+        "D": "Business understanding"
+      },
+      "answer": "A",
+      "explanation": "Trong quy trình OSEMN, bước Scrub thực hiện làm sạch, xử lý thiếu/nhiễu và chuẩn hóa dữ liệu thô, tương ứng trực tiếp với giai đoạn Data Preparation trong CRISP-DM."
+    },
+    {
+      "id": 306,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết ứng dụng của khoa học dữ liệu bắt đầu thay đổi từ nhận thức đến hành vi trong nhiều lĩnh vực từ khi nào?",
+      "options": {
+        "A": "Từ những năm 1990",
+        "B": "Từ những năm 2010 đến nay",
+        "C": "Từ thập niên 1960–1970",
+        "D": "Từ năm 2001"
+      },
+      "answer": "B",
+      "explanation": "Từ những năm 2010 đến nay, nhờ sự bùng nổ của dữ liệu lớn, điện toán đám mây và học máy/AI, các ứng dụng khoa học dữ liệu bắt đầu tác động sâu rộng, làm thay đổi từ nhận thức đến hành vi trong nhiều lĩnh vực."
+    },
+    {
+      "id": 307,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết dữ liệu bệnh án trong y tế được khai thác nhằm mục đích gì?",
+      "options": {
+        "A": "Phát hiện gian lận trong thanh toán viện phí của bệnh nhân",
+        "B": "Dự báo nhu cầu vật tư để tối ưu tồn kho của bệnh viện",
+        "C": "Phân tích giá trị để điều trị, hỗ trợ phác đồ điều trị và đánh giá khả năng phục hồi",
+        "D": "Khai thác sở thích, thói quen của bệnh nhân để cá nhân hóa quảng cáo"
+      },
+      "answer": "C",
+      "explanation": "Trong y tế, dữ liệu hồ sơ bệnh án được khai thác để phân tích giá trị lâm sàng, hỗ trợ bác sĩ lựa chọn phác đồ điều trị phù hợp và đánh giá tiên lượng, khả năng phục hồi của bệnh nhân."
+    },
+    {
+      "id": 308,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết giai đoạn đầu tiên của quy trình CRISP-DM là gì?",
+      "options": {
+        "A": "Data Preparation",
+        "B": "Data understanding",
+        "C": "Business understanding",
+        "D": "Modeling"
+      },
+      "answer": "C",
+      "explanation": "CRISP-DM bắt đầu bằng giai đoạn Business understanding (hiểu bài toán và mục tiêu nghiệp vụ), rồi mới chuyển sang Data understanding, Data Preparation, Modeling, Evaluation và Deployment."
+    },
+    {
+      "id": 309,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết bước cuối cùng của quy trình OSEMN là gì?",
+      "options": {
+        "A": "Deployment – triển khai mô hình vào thực tế",
+        "B": "Model – xây dựng mô hình",
+        "C": "iNterpret – diễn giải kết quả, trình bày cho người ra quyết định",
+        "D": "Evaluation – đánh giá mô hình"
+      },
+      "answer": "C",
+      "explanation": "Quy trình OSEMN gồm 5 bước: Obtain (thu thập), Scrub (làm sạch), Explore (khám phá), Model (xây dựng mô hình) và cuối cùng là iNterpret (diễn giải kết quả cho người ra quyết định)."
+    },
+    {
+      "id": 310,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết nhu cầu quản trị dữ liệu bao gồm những hoạt động nào?",
+      "options": {
+        "A": "Tập hợp dữ liệu, lưu trữ dữ liệu và phân tích dữ liệu",
+        "B": "Lưu trữ dữ liệu, sao lưu dữ liệu và xóa dữ liệu",
+        "C": "Thu thập dữ liệu, mã hóa dữ liệu và bán dữ liệu",
+        "D": "Tập hợp dữ liệu, trực quan hóa dữ liệu và xuất bản dữ liệu"
+      },
+      "answer": "A",
+      "explanation": "Nhu cầu quản trị dữ liệu gồm ba hoạt động cốt lõi: tập hợp dữ liệu từ các nguồn, lưu trữ dữ liệu có tổ chức và phân tích dữ liệu để tạo ra giá trị sử dụng."
+    },
+    {
+      "id": 311,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết nguyên nhân chính trong tình huống sau: Một nhóm sinh viên nhận đề tài khoa học dữ liệu, ngay buổi đầu đã chọn TensorFlow và viết code mô hình; sau ba tuần, nhóm phát hiện mô hình không giải quyết đúng nhu cầu của đơn vị đặt hàng?",
+      "options": {
+        "A": "Nhóm thiếu nguồn lực tính toán như dịch vụ đám mây",
+        "B": "Nhóm chọn framework chưa đủ mạnh để xử lý dữ liệu lớn",
+        "C": "Nhóm chưa thực hiện bước diễn giải kết quả cho người ra quyết định",
+        "D": "Nhóm không bắt đầu từ việc hiểu bài toán xuất phát từ thực tế"
+      },
+      "answer": "D",
+      "explanation": "Nhóm đã bỏ qua bước khởi đầu quan trọng nhất là hiểu bài toán và yêu cầu thực tế của đơn vị đặt hàng mà vội chọn framework và lập trình ngay, dẫn đến mô hình lệch mục tiêu."
+    },
+    {
+      "id": 312,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết giai đoạn Deployment trong quy trình CRISP-DM thực hiện công việc gì?",
+      "options": {
+        "A": "Lựa chọn và áp dụng kỹ thuật mô hình hóa",
+        "B": "Thu thập dữ liệu ban đầu, khám phá sơ bộ",
+        "C": "Làm sạch, biến đổi dữ liệu thành dạng sẵn sàng phân tích",
+        "D": "Triển khai mô hình vào thực tế, giám sát và bảo trì"
+      },
+      "answer": "D",
+      "explanation": "Deployment trong CRISP-DM là giai đoạn đưa mô hình đạt chuẩn vào vận hành thực tế, đồng thời theo dõi hiệu năng, giám sát và bảo trì định kỳ. Ba phương án còn lại thuộc Modeling, Data understanding và Data Preparation."
+    },
+    {
+      "id": 313,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết nhận định sau thuộc giai đoạn nào của CRISP-DM và hướng xử lý hợp lý là gì: Một trường đại học xây dựng mô hình dự báo sinh viên có nguy cơ bỏ học; khi kiểm tra, mô hình có độ chính xác cao nhưng không giúp đạt mục tiêu giảm tỷ lệ bỏ học đã đặt ra?",
+      "options": {
+        "A": "Deployment; triển khai ngay vì mô hình đã đạt độ chính xác cao",
+        "B": "Data Preparation; làm sạch lại dữ liệu rồi kết thúc dự án",
+        "C": "Modeling; chỉ đổi thuật toán rồi triển khai mà không xem lại mục tiêu",
+        "D": "Evaluation; quay lại các giai đoạn trước như Business understanding để điều chỉnh"
+      },
+      "answer": "D",
+      "explanation": "Giai đoạn Evaluation kiểm tra xem mô hình có thực sự đáp ứng mục tiêu nghiệp vụ hay không. Khi chỉ số kỹ thuật cao nhưng không đạt mục tiêu thực tế, CRISP-DM yêu cầu quay vòng về các giai đoạn trước như Business understanding để điều chỉnh."
+    },
+    {
+      "id": 314,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết trong tam giác kỹ năng, yếu tố \"Kỹ năng lập trình và khoa học máy tính\" giữ vai trò gì?",
+      "options": {
+        "A": "Thu thập phản hồi từ người dùng",
+        "B": "Mô tả được từ thực tế cuộc sống",
+        "C": "Mô hình dữ liệu và xây dựng ứng dụng",
+        "D": "Quyết định sự thành công của ứng dụng"
+      },
+      "answer": "C",
+      "explanation": "Trong tam giác kỹ năng khoa học dữ liệu, kỹ năng lập trình và khoa học máy tính giữ vai trò tổ chức mô hình dữ liệu, hiện thực hóa thuật toán và xây dựng ứng dụng vận hành."
+    },
+    {
+      "id": 315,
+      "chapter": "Chương 1: Tổng quan về Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết nhóm nào gồm toàn các framework/công cụ thuộc hệ sinh thái khoa học dữ liệu?",
+      "options": {
+        "A": "Hadoop, Spark, TensorFlow, scikit-learn",
+        "B": "Python, R, Premiere, Illustrator",
+        "C": "TensorFlow, scikit-learn, Figma, Blender",
+        "D": "Hadoop, Spark, AutoCAD, Photoshop"
+      },
+      "answer": "A",
+      "explanation": "Hadoop và Spark phục vụ xử lý dữ liệu lớn, còn TensorFlow và scikit-learn là thư viện học máy/học sâu chuẩn mực. Các nhóm còn lại đều lẫn công cụ thiết kế đồ họa, dựng phim hoặc CAD."
+    },
+    {
+      "id": 316,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết dữ liệu nào sau đây là dữ liệu không cấu trúc (unstructured data)?",
+      "options": {
+        "A": "Bảng điểm danh sinh viên trên file Excel",
+        "B": "Một bài báo điện tử viết dưới dạng văn bản tự do",
+        "C": "Bảng khách hàng lưu trong CSDL SQL",
+        "D": "File *.db lưu danh sách lớp học"
+      },
+      "answer": "B",
+      "explanation": "Văn bản tự do của một bài báo điện tử không tuân theo cấu trúc bảng/lược đồ cố định nên là dữ liệu không cấu trúc. Bảng Excel, bảng SQL và file *.db đều là dữ liệu có cấu trúc."
+    },
+    {
+      "id": 317,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết phát biểu nào đúng khi một khách hàng mua sản phẩm tại cửa hàng và nhận hóa đơn ghi sản phẩm, số lượng, thời gian, giá bán?",
+      "options": {
+        "A": "Việc mua hàng là sự kiện trong thế giới thực, hóa đơn là dữ liệu",
+        "B": "Cả việc mua hàng và hóa đơn đều là sự kiện trong thế giới thực",
+        "C": "Cả việc mua hàng và hóa đơn đều là dữ liệu",
+        "D": "Việc mua hàng là dữ liệu, hóa đơn là sự kiện trong thế giới thực"
+      },
+      "answer": "A",
+      "explanation": "Hành vi mua sản phẩm là sự kiện diễn ra trong thực tế, còn hóa đơn ghi lại sản phẩm, số lượng, thời gian và giá bán là dữ liệu biểu diễn sự kiện đó."
+    },
+    {
+      "id": 318,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết học máy (machine learning) có quan hệ thế nào với trí tuệ nhân tạo (artificial intelligence)?",
+      "options": {
+        "A": "Là tập cha bao trùm trí tuệ nhân tạo",
+        "B": "Là tên gọi khác của trí tuệ nhân tạo",
+        "C": "Tách biệt hoàn toàn với trí tuệ nhân tạo",
+        "D": "Là tập con (subset) của trí tuệ nhân tạo"
+      },
+      "answer": "D",
+      "explanation": "Học máy (Machine Learning) là một nhánh con của Trí tuệ nhân tạo (Artificial Intelligence), tập trung vào các thuật toán cho phép hệ thống tự học từ dữ liệu."
+    },
+    {
+      "id": 319,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết nguồn của dữ liệu có cấu trúc có thể đến từ đâu?",
+      "options": {
+        "A": "Chỉ từ các cảm biến và thiết bị IoT",
+        "B": "Đa dạng, từ các hệ thống hoặc từ bên ngoài (được nhập trực tiếp)",
+        "C": "Chỉ từ hệ quản trị CSDL SQL nội bộ của tổ chức",
+        "D": "Chỉ từ các file Excel do người dùng tự tạo"
+      },
+      "answer": "B",
+      "explanation": "Dữ liệu có cấu trúc có thể đến từ nhiều nguồn đa dạng như các hệ thống nội bộ (CSDL, ERP/CRM), thiết bị/cảm biến hoặc từ nguồn bên ngoài và dữ liệu được nhập trực tiếp theo biểu mẫu."
+    },
+    {
+      "id": 320,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết thu thập dữ liệu bằng Google Forms hoặc bảng hỏi trực tuyến thuộc phương pháp nào?",
+      "options": {
+        "A": "Dữ liệu có sẵn từ bên ngoài (External or open data)",
+        "B": "Khảo sát hoặc biểu mẫu (Survey or forms)",
+        "C": "Thu thập tự động từ hệ thống (System-generated data)",
+        "D": "Nhập liệu trực tiếp (Manual data entry)"
+      },
+      "answer": "B",
+      "explanation": "Google Forms và các bảng hỏi trực tuyến thuộc nhóm phương pháp khảo sát hoặc biểu mẫu (Survey or forms) dùng để thu thập câu trả lời trực tiếp từ đối tượng nghiên cứu."
+    },
+    {
+      "id": 321,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết hệ thống (công cụ) lưu trữ nội dung thực tại nhằm mục đích gì?",
+      "options": {
+        "A": "Để thay thế các sự kiện trong thế giới thực",
+        "B": "Để ẩn toàn bộ thông tin khỏi người dùng",
+        "C": "Để giảm số lượng sự kiện cần ghi nhận",
+        "D": "Để có thể phân tích và khai thác dữ liệu"
+      },
+      "answer": "D",
+      "explanation": "Các hệ thống và công cụ lưu trữ ghi nhận nội dung thực tại thành dữ liệu có tổ chức nhằm phục vụ việc phân tích, khai thác thông tin và hỗ trợ ra quyết định."
+    },
+    {
+      "id": 322,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết quan hệ bao hàm đúng giữa Data Mining, Data Analytics và Data Science là gì?",
+      "options": {
+        "A": "Data Science ⊂ Data Analytics ⊂ Data Mining",
+        "B": "Data Mining ⊂ Data Analytics ⊂ Data Science",
+        "C": "Data Analytics ⊂ Data Mining ⊂ Data Science",
+        "D": "Data Mining ⊂ Data Science ⊂ Data Analytics"
+      },
+      "answer": "B",
+      "explanation": "Data Mining (khai phá mẫu ẩn) là một phần của Data Analytics (phân tích dữ liệu), và cả hai đều nằm trong phạm vi rộng hơn của Data Science (bao gồm kỹ thuật dữ liệu, học máy và triển khai)."
+    },
+    {
+      "id": 323,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết thứ tự đúng của các bước trong đường đi của dữ liệu không cấu trúc trong hệ thống học máy: (1) Transformation; (2) Selection; (3) Interpretation/Evaluation; (4) Preprocessing; (5) Data mining?",
+      "options": {
+        "A": "2 → 4 → 1 → 5 → 3",
+        "B": "2 → 1 → 4 → 5 → 3",
+        "C": "2 → 4 → 5 → 1 → 3",
+        "D": "4 → 2 → 1 → 5 → 3"
+      },
+      "answer": "A",
+      "explanation": "Đường đi của dữ liệu tuân theo quy trình KDD kinh điển: (2) Selection (chọn lọc) → (4) Preprocessing (tiền xử lý) → (1) Transformation (biến đổi) → (5) Data mining (khai phá dữ liệu) → (3) Interpretation/Evaluation (diễn giải và đánh giá)."
+    },
+    {
+      "id": 324,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết giá trị dữ liệu thường tồn tại ở đâu trong thế giới thực?",
+      "options": {
+        "A": "Chỉ trong các kho dữ liệu mở như Kaggle",
+        "B": "Trong các đối tượng, hoạt động, quá trình vận hành và mối quan hệ hằng ngày",
+        "C": "Trong các mô hình học máy đã được huấn luyện",
+        "D": "Chỉ trong các cơ sở dữ liệu lớn của doanh nghiệp"
+      },
+      "answer": "B",
+      "explanation": "Trong thế giới thực, giá trị dữ liệu vốn tồn tại ở mọi đối tượng, hoạt động, quá trình vận hành và mối quan hệ hằng ngày trước khi được thu thập và số hóa."
+    },
+    {
+      "id": 325,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết thứ tự đúng của các bước khoa học dữ liệu phục vụ trí tuệ nhân tạo: (1) Process; (2) Collecting; (3) Model; (4) Store; (5) Describe?",
+      "options": {
+        "A": "2 → 4 → 5 → 1 → 3",
+        "B": "2 → 4 → 1 → 5 → 3",
+        "C": "4 → 2 → 1 → 5 → 3",
+        "D": "2 → 1 → 4 → 5 → 3"
+      },
+      "answer": "B",
+      "explanation": "Chuỗi bước khoa học dữ liệu phục vụ trí tuệ nhân tạo diễn ra tuần tự: (2) Collecting (thu thập) → (4) Store (lưu trữ) → (1) Process (xử lý, làm sạch) → (5) Describe (mô tả, khám phá) → (3) Model (xây dựng mô hình)."
+    },
+    {
+      "id": 326,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết phương pháp \"nhập liệu\" và \"quan sát\" thuộc nhóm phương pháp thu thập dữ liệu nào?",
+      "options": {
+        "A": "Tự động từ hệ thống",
+        "B": "Thủ công",
+        "C": "Tự động bằng lập trình",
+        "D": "Bán tự động"
+      },
+      "answer": "B",
+      "explanation": "Nhập liệu và quan sát do con người trực tiếp ghi nhận thông tin mà không dùng cơ chế tự động từ hệ thống hay lập trình, nên thuộc nhóm phương pháp thu thập thủ công."
+    },
+    {
+      "id": 327,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết dữ liệu nhiệt độ, GPS, camera và thiết bị thông minh được thu thập bằng phương pháp nào?",
+      "options": {
+        "A": "Cảm biến và thiết bị IoT (Sensors and IoT)",
+        "B": "Khảo sát hoặc biểu mẫu (Survey or forms)",
+        "C": "Nhập liệu trực tiếp (Manual data entry)",
+        "D": "API và kết nối cơ sở dữ liệu (API and Linking Database)"
+      },
+      "answer": "A",
+      "explanation": "Dữ liệu nhiệt độ, tọa độ GPS, camera và thiết bị thông minh được thu nhận liên tục thông qua phương pháp cảm biến và thiết bị IoT (Sensors and IoT)."
+    },
+    {
+      "id": 328,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết khoa học dữ liệu nhắm đến những ứng dụng cụ thể nào?",
+      "options": {
+        "A": "Mã hóa, nén và truyền tải dữ liệu",
+        "B": "Thu thập, lưu trữ và sao lưu dữ liệu",
+        "C": "Khai thác, thống kê và phân tích dữ liệu",
+        "D": "Thiết kế, cài đặt và bảo trì CSDL"
+      },
+      "answer": "C",
+      "explanation": "Khoa học dữ liệu hướng tới các ứng dụng khai thác, thống kê và phân tích dữ liệu để rút ra tri thức và dự báo; các nhóm còn lại thiên về truyền thông mạng hoặc quản trị hạ tầng CSDL."
+    },
+    {
+      "id": 329,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết dữ liệu có cấu trúc thường được khai thác bằng cách nào?",
+      "options": {
+        "A": "Truy vấn (SQL) hoặc phần mềm chuyên dụng",
+        "B": "Nghe lại từng bản ghi âm thanh",
+        "C": "Đọc thủ công từng đoạn văn bản",
+        "D": "Xem lần lượt từng hình ảnh"
+      },
+      "answer": "A",
+      "explanation": "Do được lưu theo bảng và lược đồ chặt chẽ, dữ liệu có cấu trúc thường được khai thác nhanh và chính xác thông qua ngôn ngữ truy vấn (như SQL) hoặc phần mềm phân tích chuyên dụng."
+    },
+    {
+      "id": 330,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết đâu là ví dụ về nguồn dữ liệu có sẵn từ bên ngoài (external or open data)?",
+      "options": {
+        "A": "Phiếu khảo sát phát tại hội thảo",
+        "B": "Dữ liệu điểm danh của nhà trường",
+        "C": "Hệ thống ERP, CRM của doanh nghiệp",
+        "D": "Kaggle, dữ liệu Chính phủ mở, World Bank, WHO"
+      },
+      "answer": "D",
+      "explanation": "Kaggle, cổng dữ liệu Chính phủ mở, World Bank và WHO là những kho dữ liệu công khai có sẵn từ bên ngoài (external/open data). Các lựa chọn còn lại là dữ liệu nội bộ hoặc tự khảo sát."
+    },
+    {
+      "id": 331,
+      "chapter": "Chương 2: Cơ sở dữ liệu và Thu thập / Biên tập Dữ liệu",
+      "question": "Anh/chị hãy cho biết phương pháp thu thập phù hợp lần lượt cho ba nguồn dữ liệu sau của một nông trại thông minh: (1) Đo độ ẩm đất bằng cảm biến; (2) Lấy dữ liệu dự báo thời tiết từ dịch vụ web; (3) Tải bộ dữ liệu năng suất cây trồng công khai của Chính phủ mở?",
+      "options": {
+        "A": "(1) Cảm biến và thiết bị IoT; (2) API và kết nối cơ sở dữ liệu; (3) Dữ liệu có sẵn từ bên ngoài",
+        "B": "(1) Nhập liệu trực tiếp; (2) API và kết nối cơ sở dữ liệu; (3) Khảo sát hoặc biểu mẫu",
+        "C": "(1) API và kết nối cơ sở dữ liệu; (2) Cảm biến và thiết bị IoT; (3) Dữ liệu có sẵn từ bên ngoài",
+        "D": "(1) Cảm biến và thiết bị IoT; (2) Dữ liệu có sẵn từ bên ngoài; (3) API và kết nối cơ sở dữ liệu"
+      },
+      "answer": "A",
+      "explanation": "Đo độ ẩm đất bằng cảm biến dùng Cảm biến và thiết bị IoT; lấy dự báo thời tiết từ dịch vụ web dùng API và kết nối cơ sở dữ liệu; tải dữ liệu công khai của Chính phủ mở thuộc nguồn Dữ liệu có sẵn từ bên ngoài."
+    },
+    {
+      "id": 332,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết ngưỡng trên (upper bound) theo quy tắc Tukey's Fences (hệ số 1.5) của tập dữ liệu số giờ học mỗi tuần sau: [7, 3, 9, 30, 5, 8, 6, 4, 10, 2, 11]?",
+      "options": {
+        "A": "28",
+        "B": "25",
+        "C": "19",
+        "D": "16"
+      },
+      "answer": "C",
+      "explanation": "Sắp xếp 11 giá trị tăng dần: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 30]. Trung vị là 7; nửa dưới [2, 3, 4, 5, 6] cho Q1 = 4, nửa trên [8, 9, 10, 11, 30] cho Q3 = 10, suy ra IQR = 10 − 4 = 6. Ngưỡng trên = Q3 + 1.5 × IQR = 10 + 1.5 × 6 = 19."
+    },
+    {
+      "id": 333,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết trong vòng đời làm sạch dữ liệu (data cleaning cycle), bước nào nằm ngay sau Importing data?",
+      "options": {
+        "A": "De-duplication",
+        "B": "Normalization",
+        "C": "Merging data sets",
+        "D": "Exporting data"
+      },
+      "answer": "C",
+      "explanation": "Trong vòng đời làm sạch dữ liệu (data cleaning cycle), sau bước nhập dữ liệu ban đầu (Importing data) là bước gộp các tập dữ liệu từ nhiều nguồn lại với nhau (Merging data sets), trước khi khử trùng lặp, chuẩn hóa và xuất dữ liệu."
+    },
+    {
+      "id": 334,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết các giá trị \"Nam\", \"M\", \"male\" cùng một nghĩa trong một cột thuộc vấn đề chất lượng dữ liệu nào?",
+      "options": {
+        "A": "Thiếu dữ liệu",
+        "B": "Không nhất quán",
+        "C": "Trùng lặp",
+        "D": "Ngoại lai"
+      },
+      "answer": "B",
+      "explanation": "Việc cùng một ý nghĩa giới tính được ghi dưới nhiều ký hiệu/ngôn ngữ khác nhau ('Nam', 'M', 'male') trong cùng một cột là vấn đề dữ liệu không nhất quán."
+    },
+    {
+      "id": 335,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết công thức tính Z-score của một điểm dữ liệu x là gì?",
+      "options": {
+        "A": "z = (x − μ) / μ",
+        "B": "z = (μ − σ) / x",
+        "C": "z = (x − σ) / μ",
+        "D": "z = (x − μ) / σ"
+      },
+      "answer": "D",
+      "explanation": "Z-score đo khoảng cách từ điểm dữ liệu x tới giá trị trung bình μ tính theo đơn vị độ lệch chuẩn σ, với công thức z = (x − μ) / σ."
+    },
+    {
+      "id": 336,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết cách xử lý phù hợp trong bài toán tín dụng khi khách hàng không điền Thu_nhập_phụ thường có khả năng nợ xấu cao hơn?",
+      "options": {
+        "A": "Xóa toàn bộ các dòng thiếu Thu_nhập_phụ khỏi tập dữ liệu",
+        "B": "Điền Thu_nhập_phụ bằng phương pháp nội suy tuyến tính",
+        "C": "Thêm cột cờ is_Missing_Thu_nhap_phu kết hợp điền một giá trị cố định",
+        "D": "Điền Thu_nhập_phụ bằng giá trị xuất hiện nhiều nhất"
+      },
+      "answer": "C",
+      "explanation": "Vì bản thân việc thiếu Thu_nhập_phụ mang tín hiệu liên quan đến rủi ro nợ xấu, nên thêm biến cờ báo thiếu is_Missing_Thu_nhap_phu kết hợp điền một giá trị cố định để mô hình học được tín hiệu này thay vì xóa mẫu."
+    },
+    {
+      "id": 337,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết ô trống trong cột \"Tuổi\" hoặc \"Thu nhập\" thuộc vấn đề chất lượng dữ liệu nào?",
+      "options": {
+        "A": "Ngoại lai",
+        "B": "Thiếu dữ liệu",
+        "C": "Dữ liệu nhiễu",
+        "D": "Không nhất quán"
+      },
+      "answer": "B",
+      "explanation": "Các ô bị bỏ trống (null/NaN) ở những thuộc tính như Tuổi hay Thu nhập thuộc nhóm vấn đề thiếu dữ liệu (missing data)."
+    },
+    {
+      "id": 338,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết ngưỡng trên (upper bound) theo quy tắc Tukey's Fences được tính như thế nào?",
+      "options": {
+        "A": "Q1 + 1.5 × IQR",
+        "B": "Q3 + 1.5 × IQR",
+        "C": "Q2 + 1.5 × IQR",
+        "D": "Q3 + 0.5 × IQR"
+      },
+      "answer": "B",
+      "explanation": "Theo quy tắc Tukey's Fences, ngưỡng dưới là Q1 − 1.5 × IQR và ngưỡng trên là Q3 + 1.5 × IQR (trong đó IQR = Q3 − Q1)."
+    },
+    {
+      "id": 339,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết việc chuyển cột Nghề nghiệp gồm \"bác sĩ\", \"y tá\", \"điều dưỡng\", \"hộ sinh\" thành các giá trị 1, 2, 3, 4 thuộc công việc nào?",
+      "options": {
+        "A": "Giảm chiều dữ liệu",
+        "B": "Chuẩn hóa dữ liệu",
+        "C": "Xác thực, kiểm tra",
+        "D": "Mã hóa dữ liệu"
+      },
+      "answer": "D",
+      "explanation": "Chuyển đổi các giá trị phân loại dạng chuỗi ('bác sĩ', 'y tá', 'điều dưỡng', 'hộ sinh') sang giá trị số (1, 2, 3, 4) là thao tác mã hóa dữ liệu (encoding) để thuật toán có thể tính toán."
+    },
+    {
+      "id": 340,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết cách xử lý phù hợp lần lượt cho hai tình huống sau: (1) Tập 100.000 giao dịch ngân hàng có 10 giao dịch bị mất thông tin Tuổi do lỗi ngẫu nhiên; (2) Cột Mức_thu_nhập_hàng_tháng bị thiếu 80% do người dùng từ chối trả lời?",
+      "options": {
+        "A": "(1) Xóa các dòng bị thiếu; (2) Xóa cột bị thiếu",
+        "B": "(1) Xóa cột bị thiếu; (2) Xóa các dòng bị thiếu",
+        "C": "(1) Điền bằng nội suy; (2) Điền bằng giá trị trung bình",
+        "D": "(1) Điền bằng giá trị mode; (2) Điền bằng nội suy"
+      },
+      "answer": "A",
+      "explanation": "Ở tình huống (1), số dòng thiếu quá nhỏ (10/100.000 = 0,01%) và ngẫu nhiên nên xóa dòng an toàn, không làm lệch mẫu. Ở tình huống (2), cột thiếu tới 80% không còn đủ độ tin cậy để điền khuyết nên xóa cột là hợp lý."
+    },
+    {
+      "id": 341,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết công việc làm sạch dữ liệu (data cleaning) gồm những nội dung xử lý nào?",
+      "options": {
+        "A": "Chuyển đổi đơn vị đo và phạm vi giá trị của các thuộc tính",
+        "B": "Chia dữ liệu thành tập huấn luyện và tập kiểm tra",
+        "C": "Tạo ra các biến mới dựa trên dữ liệu gốc",
+        "D": "Dữ liệu thiếu, dữ liệu lặp lại, dữ liệu nhiễu và dữ liệu bất thường"
+      },
+      "answer": "D",
+      "explanation": "Làm sạch dữ liệu (data cleaning) tập trung xử lý dữ liệu thiếu, bản ghi lặp lại, dữ liệu nhiễu và dữ liệu bất thường/ngoại lai. Các phương án còn lại thuộc chuẩn hóa, chia tập dữ liệu và tạo đặc trưng."
+    },
+    {
+      "id": 342,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết kết quả in ra của đoạn code sau:\nimport pandas as pd\ndf = pd.DataFrame({'ten': ['An', 'Binh', 'An', 'Chi', 'Binh'],\n                   'tuoi': [20, 21, 20, 22, 23]})\nprint(df.duplicated().sum())",
+      "options": {
+        "A": "0",
+        "B": "1",
+        "C": "2",
+        "D": "3"
+      },
+      "answer": "B",
+      "explanation": "Mặc định df.duplicated() kiểm tra trùng lặp trên toàn bộ cột và giữ bản xuất hiện đầu tiên. Chỉ dòng thứ 3 ('An', 20) trùng hoàn toàn với dòng đầu ('Binh', 21 khác tuổi với 'Binh', 23), nên tổng số dòng trùng là 1."
+    },
+    {
+      "id": 343,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết vì sao phương pháp IQR bền vững (robust) hơn Z-score khi dữ liệu có ngoại lai?",
+      "options": {
+        "A": "Vì IQR dùng trung vị và tứ phân vị nên không bị ngoại lai kéo lệch",
+        "B": "Vì IQR dùng trung bình và độ lệch chuẩn nên ổn định hơn",
+        "C": "Vì IQR bắt buộc dữ liệu phải có phân phối chuẩn",
+        "D": "Vì IQR luôn dùng hệ số 3.0 thay cho 1.5"
+      },
+      "answer": "A",
+      "explanation": "IQR dựa trên Q1 và Q3 (các phân vị) nên không bị các giá trị cực đoan làm lệch mạnh, trong khi Z-score phụ thuộc trung bình và độ lệch chuẩn vốn rất nhạy cảm với ngoại lai."
+    },
+    {
+      "id": 344,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết phương pháp Mode imputation phù hợp với loại dữ liệu nào?",
+      "options": {
+        "A": "Biến nhị phân dùng để đánh dấu thiếu",
+        "B": "Biến phân loại (categorical variable)",
+        "C": "Biến số liên tục có phân phối chuẩn",
+        "D": "Biến số liên tục có phân phối lệch"
+      },
+      "answer": "B",
+      "explanation": "Mode (giá trị xuất hiện nhiều nhất) thích hợp nhất cho biến phân loại. Với biến số liên tục, thường dùng trung bình (phân phối chuẩn) hoặc trung vị (phân phối lệch)."
+    },
+    {
+      "id": 345,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết các giá trị ngoại lai theo phương pháp IQR (hệ số 1.5) của tập dữ liệu sau: [40, 42, 45, 47, 48, 50, 52, 55, 56, 58, 5]?",
+      "options": {
+        "A": "Chỉ có giá trị 5",
+        "B": "Có hai giá trị 5 và 40",
+        "C": "Có hai giá trị 5 và 58",
+        "D": "Không có giá trị ngoại lai nào"
+      },
+      "answer": "A",
+      "explanation": "Sắp xếp tăng dần: [5, 40, 42, 45, 47, 48, 50, 52, 55, 56, 58]. Có Q1 = 42, Q3 = 55, IQR = 13 → khoảng hợp lệ [22.5, 74.5] (nội suy tuyến tính cho [28.5, 68.5]). Duy nhất giá trị 5 nằm ngoài ngưỡng dưới nên là ngoại lai."
+    },
+    {
+      "id": 346,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết giảm chiều dữ liệu nhằm mục đích gì?",
+      "options": {
+        "A": "Xóa các bản ghi trùng lặp trong tập dữ liệu",
+        "B": "Gộp nhiều nguồn dữ liệu thành một bảng",
+        "C": "Sử dụng ít biến số hơn nhưng vẫn đảm bảo tính chính xác",
+        "D": "Tăng số biến số để mô hình chính xác hơn"
+      },
+      "answer": "C",
+      "explanation": "Giảm chiều dữ liệu loại bỏ biến dư thừa hoặc nhiễu để biểu diễn dữ liệu bằng ít biến hơn, giúp giảm chi phí tính toán và tránh quá khớp mà vẫn giữ được độ chính xác cần thiết."
+    },
+    {
+      "id": 347,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết dữ liệu ngày \"21/09/2026\" và \"2026-09-21\", hoặc chiều dài ghi bằng cm và m trong cùng một cột, thuộc vấn đề chất lượng dữ liệu nào?",
+      "options": {
+        "A": "Không nhất quán",
+        "B": "Khác định dạng hoặc khác thang đo",
+        "C": "Dữ liệu nhiễu",
+        "D": "Trùng lặp"
+      },
+      "answer": "B",
+      "explanation": "Các chuỗi ngày '21/09/2026' và '2026-09-21' thể hiện sự khác định dạng, còn chiều dài ghi bằng cm và m trong cùng cột thể hiện sự khác thang đo/đơn vị đo."
+    },
+    {
+      "id": 348,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết tứ phân vị thứ nhất Q1 là giá trị nào?",
+      "options": {
+        "A": "Giá trị chia 50% dữ liệu nhỏ nhất",
+        "B": "Giá trị chia 25% dữ liệu nhỏ nhất",
+        "C": "Giá trị chia 75% dữ liệu nhỏ nhất",
+        "D": "Giá trị trung bình của nửa dưới dữ liệu"
+      },
+      "answer": "B",
+      "explanation": "Tứ phân vị thứ nhất Q1 là phân vị thứ 25, tức mốc giá trị ngăn cách 25% dữ liệu nhỏ nhất với 75% dữ liệu lớn hơn còn lại."
+    },
+    {
+      "id": 349,
+      "chapter": "Chương 3: Tiền xử lý Dữ liệu",
+      "question": "Anh/chị hãy cho biết biến cờ báo thiếu (missing indicator) được tạo như thế nào?",
+      "options": {
+        "A": "Thêm một cột chứa số lượng giá trị thiếu mỗi dòng",
+        "B": "Thêm một cột nhị phân, 1 là thiếu và 0 là không thiếu",
+        "C": "Thêm một cột nhị phân, 0 là thiếu và 1 là không thiếu",
+        "D": "Thêm một cột chứa giá trị trung bình của thuộc tính"
+      },
+      "answer": "B",
+      "explanation": "Biến cờ báo thiếu (missing indicator) là cột nhị phân bổ sung mang giá trị 1 tại các dòng bị thiếu dữ liệu gốc và 0 tại các dòng không thiếu."
+    },
+    {
+      "id": 350,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết đặc trưng \"tính hữu hạn\" của thuật toán có nghĩa là gì?",
+      "options": {
+        "A": "Thuật toán phải kết thúc sau một số bước hữu hạn",
+        "B": "Thuật toán phải tạo ra kết quả sau khi thực hiện",
+        "C": "Mỗi bước của thuật toán phải được mô tả rõ ràng",
+        "D": "Thuật toán cần sử dụng thời gian và tài nguyên hợp lý"
+      },
+      "answer": "A",
+      "explanation": "Tính hữu hạn đòi hỏi thuật toán phải dừng lại sau một số hữu hạn bước thực hiện, không rơi vào vòng lặp vô hạn. Các lựa chọn còn lại mô tả tính đầu ra, tính xác định và tính hiệu quả."
+    },
+    {
+      "id": 351,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết entropy (log cơ số 2) của một nút có 50% điểm dữ liệu thuộc lớp c1 và 50% thuộc lớp c2 là bao nhiêu?",
+      "options": {
+        "A": "0",
+        "B": "0.5",
+        "C": "1",
+        "D": "2"
+      },
+      "answer": "C",
+      "explanation": "Entropy H = −(0.5 × log₂(0.5) + 0.5 × log₂(0.5)) = −(0.5 × (−1) + 0.5 × (−1)) = 1. Đây là mức độ hỗn loạn cực đại của bài toán phân loại hai lớp."
+    },
+    {
+      "id": 352,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết các bài toán điển hình của học không giám sát (unsupervised learning) là gì?",
+      "options": {
+        "A": "Dự báo doanh số và đánh giá rủi ro",
+        "B": "Phân cụm (clustering) và luật kết hợp (association)",
+        "C": "Hồi quy (regression) và phân loại (classification)",
+        "D": "Xe tự hành và chơi trò chơi (gaming)"
+      },
+      "answer": "B",
+      "explanation": "Học không giám sát khai phá cấu trúc trên dữ liệu không có nhãn, tiêu biểu là phân cụm và luật kết hợp. Hồi quy/phân loại thuộc học có giám sát, còn xe tự hành/chơi trò chơi gắn với học tăng cường."
+    },
+    {
+      "id": 353,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết đầu ra của nơ-ron có đầu vào x = (1, 2), trọng số w = (0.5, −1), bias b = 1, tổng z = Σwᵢxᵢ + b và hàm kích hoạt ReLU max(0, z)?",
+      "options": {
+        "A": "−0.5",
+        "B": "0.5",
+        "C": "0",
+        "D": "2.5"
+      },
+      "answer": "C",
+      "explanation": "Tính tổng tuyến tính z = 0.5×1 + (−1)×2 + 1 = 0.5 − 2 + 1 = −0.5. Áp dụng hàm kích hoạt ReLU: max(0, −0.5) = 0."
+    },
+    {
+      "id": 354,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết đầu ra phù hợp cho bài toán một trường đại học muốn dự đoán sinh viên có nguy cơ bỏ học hay không là gì?",
+      "options": {
+        "A": "Một chuỗi hành động cho mỗi sinh viên",
+        "B": "Một siêu phẳng cho mỗi sinh viên",
+        "C": "Một nhãn được xác định cho mỗi sinh viên",
+        "D": "Một giá trị liên tục cho mỗi sinh viên"
+      },
+      "answer": "C",
+      "explanation": "Dự đoán sinh viên có nguy cơ bỏ học hay không là bài toán phân loại, nên đầu ra phù hợp là một nhãn lớp xác định (ví dụ: Có nguy cơ / Không có nguy cơ) cho từng sinh viên."
+    },
+    {
+      "id": 355,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết giá trị P(A|B) là bao nhiêu khi biết P(B|A) = 0.8, P(A) = 0.3 và P(B) = 0.4?",
+      "options": {
+        "A": "0.32",
+        "B": "0.96",
+        "C": "0.6",
+        "D": "0.24"
+      },
+      "answer": "C",
+      "explanation": "Theo định lý Bayes: P(A|B) = [P(B|A) × P(A)] / P(B) = (0.8 × 0.3) / 0.4 = 0.24 / 0.4 = 0.6."
+    },
+    {
+      "id": 356,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết ID3 là viết tắt của cụm từ nào?",
+      "options": {
+        "A": "Iterative Dichotomiser 3",
+        "B": "Inductive Dichotomiser 3",
+        "C": "Information Decision 3",
+        "D": "Iterative Decision 3"
+      },
+      "answer": "A",
+      "explanation": "ID3 là viết tắt của Iterative Dichotomiser 3, thuật toán xây dựng cây quyết định do Ross Quinlan đề xuất dựa trên tiêu chí Information Gain."
+    },
+    {
+      "id": 357,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết trong bài toán gán nhãn từ loại (part-of-speech tagging) dùng HMM, đâu là trạng thái ẩn và đâu là quan sát?",
+      "options": {
+        "A": "Trạng thái ẩn và quan sát đều là các từ trong câu",
+        "B": "Trạng thái ẩn là các từ trong câu, quan sát là các từ loại (NN, VB, JJ)",
+        "C": "Trạng thái ẩn là các từ loại (NN, VB, JJ), quan sát là các từ trong câu",
+        "D": "Trạng thái ẩn và quan sát đều là các từ loại (NN, VB, JJ)"
+      },
+      "answer": "C",
+      "explanation": "Trong bài toán gán nhãn từ loại bằng HMM, chuỗi từ xuất hiện trong câu là các quan sát nhìn thấy trực tiếp, còn nhãn từ loại (NN, VB, JJ) cần suy luận chính là chuỗi trạng thái ẩn."
+    },
+    {
+      "id": 358,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết mô hình phù hợp lần lượt cho ba bài toán sau: (1) Dự đoán giá nhà dựa trên diện tích, số phòng, vị trí; (2) Robot học cách di chuyển trong mê cung, nhận +1 khi đến đích và −1 khi gặp chướng ngại; (3) Gán nhãn từ loại cho các từ trong câu?",
+      "options": {
+        "A": "(1) Hồi quy tuyến tính; (2) Mô hình Markov ẩn; (3) Q-Learning",
+        "B": "(1) Hồi quy tuyến tính; (2) Q-Learning; (3) Mô hình Markov ẩn",
+        "C": "(1) Mô hình Markov ẩn; (2) Q-Learning; (3) Hồi quy tuyến tính",
+        "D": "(1) Q-Learning; (2) Hồi quy tuyến tính; (3) Mô hình Markov ẩn"
+      },
+      "answer": "B",
+      "explanation": "(1) Dự đoán giá nhà (giá trị liên tục) dùng Hồi quy tuyến tính; (2) Robot học di chuyển theo phần thưởng +1/−1 dùng học tăng cường Q-Learning; (3) Gán nhãn từ loại theo chuỗi dùng Mô hình Markov ẩn."
+    },
+    {
+      "id": 359,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết trong cây quyết định (decision tree), mỗi nút biểu diễn điều gì?",
+      "options": {
+        "A": "Một nhãn lớp đầu ra",
+        "B": "Một đặc trưng (feature)",
+        "C": "Một quy luật (rule)",
+        "D": "Một kết quả cuối cùng"
+      },
+      "answer": "B",
+      "explanation": "Trong cây quyết định, mỗi nút trong biểu diễn một đặc trưng/thuộc tính dùng để kiểm tra phân chia, mỗi nhánh biểu diễn quy luật/giá trị phân nhánh, còn nút lá biểu diễn kết quả hoặc nhãn lớp cuối cùng."
+    },
+    {
+      "id": 360,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết chiến lược ε-greedy được dùng khi chọn hành động trong SARSA và Q-Learning nhằm mục đích gì?",
+      "options": {
+        "A": "Tăng tốc độ học α sau mỗi episode",
+        "B": "Giảm số lượng trạng thái trong Q-table",
+        "C": "Cân bằng giữa khám phá (exploration) và khai thác (exploitation)",
+        "D": "Loại bỏ các hành động có phần thưởng âm"
+      },
+      "answer": "C",
+      "explanation": "Chiến lược ε-greedy chọn ngẫu nhiên một hành động với xác suất ε để khám phá phương án mới và chọn hành động tối ưu hiện tại với xác suất 1 − ε để khai thác tri thức đã học."
+    },
+    {
+      "id": 361,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết trong bước Kiểm thử, thuật toán cần được kiểm tra với những loại dữ liệu nào?",
+      "options": {
+        "A": "Dữ liệu thông thường, dữ liệu lớn, dữ liệu rỗng, dữ liệu bất thường",
+        "B": "Chỉ dữ liệu thông thường đã được làm sạch",
+        "C": "Chỉ dữ liệu huấn luyện đã dùng khi thiết kế",
+        "D": "Chỉ dữ liệu lớn để đo thời gian chạy"
+      },
+      "answer": "A",
+      "explanation": "Trong bước Kiểm thử, thuật toán cần được kiểm tra trên cả dữ liệu thông thường, dữ liệu lớn, dữ liệu rỗng và dữ liệu bất thường (trường hợp biên) để xác minh tính đúng đắn và độ ổn định."
+    },
+    {
+      "id": 362,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết ký hiệu P(A|B) trong định lý Bayes có ý nghĩa gì?",
+      "options": {
+        "A": "Xác suất xảy ra B khi biết A đã xảy ra",
+        "B": "Xác suất xảy ra A không phụ thuộc vào B",
+        "C": "Xác suất để A và B cùng xảy ra",
+        "D": "Xác suất xảy ra A khi biết B đã xảy ra"
+      },
+      "answer": "D",
+      "explanation": "Ký hiệu P(A|B) biểu thị xác suất có điều kiện xảy ra biến cố A với điều kiện biết trước biến cố B đã xảy ra."
+    },
+    {
+      "id": 363,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết bước đầu tiên trong các bước xây dựng thuật toán là gì?",
+      "options": {
+        "A": "Thiết kế thuật toán",
+        "B": "Chọn ngôn ngữ lập trình",
+        "C": "Xác định bài toán",
+        "D": "Xác định dữ liệu đầu vào"
+      },
+      "answer": "C",
+      "explanation": "Xây dựng thuật toán luôn bắt đầu từ bước Xác định bài toán để làm rõ yêu cầu và mục tiêu, sau đó mới xác định dữ liệu đầu vào/ra, thiết kế, cài đặt, kiểm thử và đánh giá."
+    },
+    {
+      "id": 364,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết bước Đánh giá thuật toán xem xét những tiêu chí nào?",
+      "options": {
+        "A": "Thu thập, làm sạch, gán nhãn và lưu trữ dữ liệu",
+        "B": "Độ chính xác, thời gian chạy, bộ nhớ sử dụng, khả năng mở rộng",
+        "C": "Số lượng biến, số lượng bản ghi, tỷ lệ thiếu dữ liệu",
+        "D": "Bài toán, kết quả mong muốn, người sử dụng kết quả"
+      },
+      "answer": "B",
+      "explanation": "Bước Đánh giá thuật toán xem xét các tiêu chí hiệu quả cốt lõi gồm độ chính xác, thời gian chạy, bộ nhớ sử dụng và khả năng mở rộng khi kích thước dữ liệu tăng."
+    },
+    {
+      "id": 365,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết thuộc tính được thuật toán ID3 chọn làm nút gốc khi E(S) = 0.94 và entropy sau phân chia lần lượt là E(A, S) = 0.69, E(B, S) = 0.89, E(C, S) = 0.79, E(D, S) = 0.92?",
+      "options": {
+        "A": "Thuộc tính A, với IG = 0.25",
+        "B": "Thuộc tính B, với IG = 0.05",
+        "C": "Thuộc tính C, với IG = 0.15",
+        "D": "Thuộc tính D, với IG = 0.02"
+      },
+      "answer": "A",
+      "explanation": "ID3 chọn thuộc tính có độ lợi thông tin IG(X) = E(S) − E(X, S) lớn nhất. Ta có IG(A) = 0.94 − 0.69 = 0.25, lớn hơn B (0.05), C (0.15) và D (0.02), nên chọn A làm nút gốc."
+    },
+    {
+      "id": 366,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết giá trị Q(s, a) mới sau một lần cập nhật SARSA Q(s,a) ← Q(s,a) + α[r + γQ(s′,a′) − Q(s,a)], biết Q(s,a) = 2, α = 0.1, r = 1, γ = 0.9, Q(s′,a′) = 3?",
+      "options": {
+        "A": "0.17",
+        "B": "3.70",
+        "C": "2.17",
+        "D": "2.37"
+      },
+      "answer": "C",
+      "explanation": "Thay vào công thức cập nhật SARSA: Q(s, a) mới = 2 + 0.1 × [1 + 0.9 × 3 − 2] = 2 + 0.1 × (3.7 − 2) = 2 + 0.17 = 2.17."
+    },
+    {
+      "id": 367,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết cách tiếp cận (approach) của học tăng cường là gì?",
+      "options": {
+        "A": "Hiểu các mẫu và khám phá đầu ra từ dữ liệu không nhãn",
+        "B": "Ánh xạ đầu vào có nhãn sang đầu ra đã biết",
+        "C": "Gom nhóm dữ liệu theo khoảng cách",
+        "D": "Phương pháp thử và sai (trial and error)"
+      },
+      "answer": "D",
+      "explanation": "Học tăng cường tiếp cận theo cơ chế thử và sai: tác tử tương tác liên tục với môi trường, nhận thưởng hoặc phạt để tối ưu hóa chiến lược hành động theo thời gian."
+    },
+    {
+      "id": 368,
+      "chapter": "Chương 4: Mô hình Thuật toán và Học máy",
+      "question": "Anh/chị hãy cho biết câu hỏi \"Dữ liệu có thiếu hay không?\" thuộc bước nào khi xây dựng thuật toán?",
+      "options": {
+        "A": "Đánh giá",
+        "B": "Kiểm thử",
+        "C": "Xác định dữ liệu đầu vào",
+        "D": "Xác định bài toán"
+      },
+      "answer": "C",
+      "explanation": "Kiểm tra cấu trúc, phạm vi và chất lượng dữ liệu như 'Dữ liệu có thiếu hay không?' thuộc bước Xác định dữ liệu đầu vào trước khi thiết kế thuật toán."
+    },
+    {
+      "id": 369,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết nhận xét nào đúng từ ma trận tương quan sau: Số giờ tự học – Điểm thi: r = 0.98; Số giờ giải trí – Điểm thi: r = −0.96; Số giờ tham gia lớp – Điểm thi: r = 0.10?",
+      "options": {
+        "A": "Tự học và giải trí đều tương quan thuận rất mạnh, tham gia lớp gần như không có quan hệ tuyến tính với điểm thi",
+        "B": "Tự học tương quan thuận rất mạnh, giải trí gần như không có quan hệ tuyến tính, tham gia lớp tương quan nghịch mạnh với điểm thi",
+        "C": "Tự học tương quan nghịch rất mạnh, giải trí tương quan thuận rất mạnh, tham gia lớp tương quan thuận mạnh với điểm thi",
+        "D": "Tự học tương quan thuận rất mạnh, giải trí tương quan nghịch rất mạnh, tham gia lớp gần như không có quan hệ tuyến tính với điểm thi"
+      },
+      "answer": "D",
+      "explanation": "Hệ số r = 0.98 (gần +1) là tương quan thuận rất mạnh; r = −0.96 (gần −1) là tương quan nghịch rất mạnh; r = 0.10 (rất gần 0) cho thấy gần như không có quan hệ tuyến tính với điểm thi."
+    },
+    {
+      "id": 370,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết hệ số tương quan Pearson r là bao nhiêu khi hiệp phương sai Cov(X, Y) = 12, độ lệch chuẩn σX = 4 và σY = 5?",
+      "options": {
+        "A": "0.15",
+        "B": "0.6",
+        "C": "2.4",
+        "D": "60"
+      },
+      "answer": "B",
+      "explanation": "Hệ số tương quan Pearson r = Cov(X, Y) / (σX × σY) = 12 / (4 × 5) = 12 / 20 = 0.6."
+    },
+    {
+      "id": 371,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết lệnh nào dùng để cài đặt thư viện Matplotlib cùng pandas?",
+      "options": {
+        "A": "python setup matplotlib pandas",
+        "B": "pip install matplotlib pandas",
+        "C": "install.packages(matplotlib, pandas)",
+        "D": "import matplotlib pandas"
+      },
+      "answer": "B",
+      "explanation": "Trong Python, lệnh pip install matplotlib pandas dùng để tải và cài đặt đồng thời hai thư viện Matplotlib và pandas từ kho gói PyPI."
+    },
+    {
+      "id": 372,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết trục hoành (X-axis) của biểu đồ thường biểu diễn nội dung gì?",
+      "options": {
+        "A": "Cường độ của các giá trị trong ma trận",
+        "B": "Các đối tượng, nhóm dữ liệu hoặc thời gian",
+        "C": "Tỷ trọng của từng thành phần trong tổng thể",
+        "D": "Giá trị số lượng hoặc đại lượng cần phân tích"
+      },
+      "answer": "B",
+      "explanation": "Trục hoành (X-axis) thường biểu diễn biến độc lập như các đối tượng, nhóm phân loại hoặc trục thời gian, còn trục tung (Y-axis) thể hiện giá trị số lượng hay đại lượng cần phân tích."
+    },
+    {
+      "id": 373,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết nhãn dữ liệu (data labels) trên biểu đồ có vai trò gì?",
+      "options": {
+        "A": "Đặt tên cho trục hoành và trục tung",
+        "B": "Chia miền giá trị thành các khoảng",
+        "C": "Hiển thị giá trị cụ thể của từng điểm hoặc từng nhóm dữ liệu",
+        "D": "Cho biết nội dung tổng quát của biểu đồ"
+      },
+      "answer": "C",
+      "explanation": "Nhãn dữ liệu (data labels) ghi trực tiếp giá trị số cụ thể lên từng điểm, cột hoặc phần trên biểu đồ, giúp người xem đọc chính xác mà không cần gióng ước lượng theo trục."
+    },
+    {
+      "id": 374,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết biểu đồ nào phù hợp nhất để thể hiện doanh thu của cửa hàng từ tháng 1 đến tháng 6?",
+      "options": {
+        "A": "Biểu đồ nhiệt (heatmap)",
+        "B": "Biểu đồ tròn (pie chart)",
+        "C": "Biểu đồ đường (line chart)",
+        "D": "Biểu đồ tần suất (histogram)"
+      },
+      "answer": "C",
+      "explanation": "Biểu đồ đường là lựa chọn phù hợp nhất để theo dõi xu hướng biến động của đại lượng liên tục (doanh thu) theo chuỗi thời gian (từ tháng 1 đến tháng 6)."
+    },
+    {
+      "id": 375,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết điều gì xảy ra khi biểu đồ cột biểu diễn doanh thu từ 90 đến 100 triệu đồng nhưng trục tung bắt đầu từ 89 thay vì 0?",
+      "options": {
+        "A": "Các cột có chiều cao bằng nhau",
+        "B": "Chênh lệch giữa các cột bị phóng đại so với thực tế",
+        "C": "Chênh lệch giữa các cột bị thu nhỏ so với thực tế",
+        "D": "Các cột hiển thị đúng tỷ lệ giá trị thực tế"
+      },
+      "answer": "B",
+      "explanation": "Chiều cao cột trong biểu đồ cột mã hóa giá trị từ gốc 0. Khi cắt trục tung bắt đầu ở 89, cột 100 trông cao gấp nhiều lần cột 90 dù chênh lệch thực tế chỉ khoảng 11%, gây phóng đại sai lệch."
+    },
+    {
+      "id": 376,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết hàm nào của Matplotlib dùng để hiển thị biểu đồ?",
+      "options": {
+        "A": "plt.title()",
+        "B": "plt.grid(True)",
+        "C": "plt.xlabel()",
+        "D": "plt.show()"
+      },
+      "answer": "D",
+      "explanation": "Trong Matplotlib, plt.show() dùng để hiển thị biểu đồ. Các hàm plt.title(), plt.xlabel() và plt.grid(True) lần lượt đặt tiêu đề, nhãn trục hoành và bật lưới."
+    },
+    {
+      "id": 377,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết đâu là một lợi ích của trực quan hóa dữ liệu?",
+      "options": {
+        "A": "Phát hiện dữ liệu bất thường rõ hơn",
+        "B": "Loại bỏ nhu cầu tiền xử lý dữ liệu",
+        "C": "Giảm dung lượng lưu trữ dữ liệu",
+        "D": "Tăng tốc độ thu thập dữ liệu"
+      },
+      "answer": "A",
+      "explanation": "Trực quan hóa biến số liệu thành hình ảnh trực quan giúp nhận diện xu hướng, mẫu phân bố và phát hiện các điểm dữ liệu bất thường rõ ràng hơn so với xem bảng số thô."
+    },
+    {
+      "id": 378,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết biểu đồ nào phù hợp với mục đích phân tích độ phân tán, ví dụ so sánh điểm thi giữa các lớp?",
+      "options": {
+        "A": "Boxplot",
+        "B": "Line Chart",
+        "C": "Pie Chart",
+        "D": "Bar Chart"
+      },
+      "answer": "A",
+      "explanation": "Biểu đồ hộp (Boxplot) thể hiện rõ trung vị, khoảng tứ phân vị (IQR), biên độ biến thiên và các ngoại lai, rất phù hợp để phân tích và so sánh độ phân tán giữa các nhóm/lớp."
+    },
+    {
+      "id": 379,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết hệ số tương quan Pearson r luôn nằm trong khoảng nào?",
+      "options": {
+        "A": "0 ≤ r ≤ 100",
+        "B": "0 ≤ r ≤ 1",
+        "C": "−1 ≤ r ≤ 1",
+        "D": "−100 ≤ r ≤ 100"
+      },
+      "answer": "C",
+      "explanation": "Hệ số tương quan Pearson r luôn nằm trong đoạn [−1, 1], với +1 là tương quan thuận hoàn hảo, −1 là tương quan nghịch hoàn hảo và 0 là không có tương quan tuyến tính."
+    },
+    {
+      "id": 380,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết tổng tỷ trọng của nhóm sinh viên giỏi và khá trên biểu đồ tròn là bao nhiêu, biết trong 100 sinh viên có 5 giỏi, 25 khá, 30 trung bình, 20 yếu và 20 không đạt?",
+      "options": {
+        "A": "25%",
+        "B": "35%",
+        "C": "30%",
+        "D": "60%"
+      },
+      "answer": "C",
+      "explanation": "Tổng số sinh viên giỏi và khá là 5 + 25 = 30 trên tổng 100 sinh viên, tương ứng tỷ trọng 30/100 = 30%."
+    },
+    {
+      "id": 381,
+      "chapter": "Chương 5: Trực quan hóa Dữ liệu",
+      "question": "Anh/chị hãy cho biết đoạn code sau tạo ra biểu đồ như thế nào:\nimport matplotlib.pyplot as plt\nthang = [1, 2, 3, 4, 5, 6]\ndoanh_thu = [100, 120, 115, 140, 160, 180]\nplt.plot(thang, doanh_thu, marker='o')\nplt.grid(True)\nplt.show()",
+      "options": {
+        "A": "Biểu đồ tần suất chia dữ liệu doanh thu thành 6 khoảng",
+        "B": "Biểu đồ cột có hiển thị tỷ lệ phần trăm trên từng cột",
+        "C": "Biểu đồ đường có đánh dấu các điểm dữ liệu và hiển thị đường lưới",
+        "D": "Biểu đồ phân tán không có đường nối và không có đường lưới"
+      },
+      "answer": "C",
+      "explanation": "Hàm plt.plot() vẽ biểu đồ đường nối các mốc tháng và doanh thu, tham số marker='o' đánh dấu từng điểm dữ liệu và plt.grid(True) bật đường lưới tọa độ."
+    },
+    {
+      "id": 382,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết đâu là ứng dụng của khoa học dữ liệu trong lĩnh vực giao thông?",
+      "options": {
+        "A": "Phân tích hiệu quả của môn học",
+        "B": "Phân tích tai nạn giao thông",
+        "C": "Phân tích hiệu quả điều trị",
+        "D": "Phân tích sản phẩm bán chạy"
+      },
+      "answer": "B",
+      "explanation": "Phân tích tai nạn giao thông là ứng dụng trực tiếp trong lĩnh vực giao thông. Ba lựa chọn còn lại thuộc giáo dục, y tế và thương mại/bán lẻ."
+    },
+    {
+      "id": 383,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết đâu là ứng dụng của khoa học dữ liệu trong quản lý nhà nước?",
+      "options": {
+        "A": "Phân tích sản phẩm bán chạy",
+        "B": "Dự báo nhu cầu dịch vụ công",
+        "C": "Phát hiện gian lận giao dịch",
+        "D": "Cá nhân hóa quảng cáo"
+      },
+      "answer": "B",
+      "explanation": "Dự báo nhu cầu dịch vụ công giúp cơ quan quản lý nhà nước phân bổ nguồn lực và hoạch định chính sách; các lựa chọn còn lại thuộc bán lẻ, tài chính – ngân hàng và tiếp thị."
+    },
+    {
+      "id": 384,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết khi một mô hình đưa ra quyết định quan trọng, người sử dụng cần biết điều gì theo yêu cầu minh bạch?",
+      "options": {
+        "A": "Mô hình chạy trên máy chủ nào",
+        "B": "Tại sao mô hình đưa ra kết quả đó",
+        "C": "Mô hình có bao nhiêu dòng code",
+        "D": "Mô hình được viết bằng ngôn ngữ nào"
+      },
+      "answer": "B",
+      "explanation": "Nguyên tắc minh bạch đòi hỏi người sử dụng và đối tượng chịu tác động phải hiểu được lý do và căn cứ khiến mô hình đưa ra quyết định quan trọng đó."
+    },
+    {
+      "id": 385,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết vấn đề đạo đức chính trong tình huống sau: Dữ liệu sinh viên được thu thập để đánh giá chất lượng môn học, sau đó được chuyển cho một công ty để gửi quảng cáo khóa học mà sinh viên không được thông báo?",
+      "options": {
+        "A": "Dữ liệu không đại diện cho đối tượng mà mô hình được áp dụng",
+        "B": "Mô hình đưa ra kết luận không kèm giải thích cho người sử dụng",
+        "C": "Dữ liệu có nhiều giá trị thiếu và ngoại lai cần xử lý",
+        "D": "Sử dụng dữ liệu cho mục đích khác ban đầu và không có sự đồng ý của người cung cấp"
+      },
+      "answer": "D",
+      "explanation": "Dữ liệu thu thập để đánh giá môn học nhưng lại chia sẻ cho doanh nghiệp quảng cáo mà sinh viên không được biết và không đồng ý đã vi phạm nguyên tắc giới hạn mục đích và sự đồng thuận."
+    },
+    {
+      "id": 386,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết những thông tin nào là dư thừa trong tình huống sau: Giảng viên muốn phân tích mối quan hệ giữa số giờ tự học và GPA, nhưng đã thu thập Mã sinh viên, Họ tên, Điểm, GPA, Số điện thoại, Địa chỉ, Email?",
+      "options": {
+        "A": "Số điện thoại, Địa chỉ, Email, GPA",
+        "B": "Họ tên, Số điện thoại, Địa chỉ, Email",
+        "C": "Điểm, GPA, Email, Địa chỉ",
+        "D": "Mã sinh viên, GPA, Số điện thoại"
+      },
+      "answer": "B",
+      "explanation": "Để phân tích liên hệ giữa số giờ tự học và GPA thì GPA là biến cần thiết, còn Họ tên, Số điện thoại, Địa chỉ và Email là thông tin định danh/liên hệ cá nhân dư thừa cần loại bỏ theo nguyên tắc thu thập vừa đủ."
+    },
+    {
+      "id": 387,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết sáu nguyên tắc cơ bản trong sử dụng dữ liệu có trách nhiệm gồm những nguyên tắc nào?",
+      "options": {
+        "A": "Thu thập vừa đủ, bảo vệ quyền riêng tư, tối đa lợi nhuận, đảm bảo tốc độ, công bằng, chịu trách nhiệm",
+        "B": "Mục đích rõ ràng, thu thập vừa đủ, bảo vệ quyền riêng tư, đảm bảo chất lượng dữ liệu, công bằng, minh bạch và chịu trách nhiệm",
+        "C": "Mục đích rõ ràng, thu thập tối đa, công khai dữ liệu, đảm bảo chất lượng dữ liệu, công bằng, minh bạch và chịu trách nhiệm",
+        "D": "Mục đích rõ ràng, thu thập vừa đủ, bảo vệ quyền riêng tư, giảm chi phí, tăng dung lượng, chịu trách nhiệm"
+      },
+      "answer": "B",
+      "explanation": "Sáu nguyên tắc cơ bản của sử dụng dữ liệu có trách nhiệm gồm: mục đích rõ ràng, thu thập vừa đủ, bảo vệ quyền riêng tư, đảm bảo chất lượng dữ liệu, công bằng, minh bạch và chịu trách nhiệm."
+    },
+    {
+      "id": 388,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết câu hỏi \"Nếu mô hình sai thì ai chịu trách nhiệm?\" gắn với nguyên tắc nào trong sử dụng dữ liệu có trách nhiệm?",
+      "options": {
+        "A": "Minh bạch và chịu trách nhiệm",
+        "B": "Mục đích rõ ràng",
+        "C": "Đảm bảo chất lượng dữ liệu",
+        "D": "Thu thập vừa đủ"
+      },
+      "answer": "A",
+      "explanation": "Câu hỏi xác định người/tổ chức chịu trách nhiệm khi mô hình gây ra sai sót gắn trực tiếp với nguyên tắc Minh bạch và chịu trách nhiệm giải trình."
+    },
+    {
+      "id": 389,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết đâu là ứng dụng của khoa học dữ liệu trong lĩnh vực tài chính – ngân hàng?",
+      "options": {
+        "A": "Cá nhân hóa nội dung học tập",
+        "B": "Tối ưu hóa tuyến đường",
+        "C": "Đánh giá khả năng cấp tín dụng",
+        "D": "Quản lý hồ sơ hành chính"
+      },
+      "answer": "C",
+      "explanation": "Đánh giá rủi ro và khả năng cấp tín dụng (credit scoring) là ứng dụng tiêu biểu của khoa học dữ liệu trong tài chính – ngân hàng. Các phương án khác thuộc giáo dục, giao thông và hành chính công."
+    },
+    {
+      "id": 390,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết hai vấn đề chính trong tình huống sau: Hệ thống hỗ trợ chẩn đoán bệnh đạt độ chính xác cao, nhưng bác sĩ không biết vì sao hệ thống đưa ra kết luận và dữ liệu huấn luyện chỉ lấy từ một bệnh viện tại thành phố?",
+      "options": {
+        "A": "Thu thập dữ liệu không vừa đủ và mục đích sử dụng không rõ ràng",
+        "B": "Mô hình chạy chậm và chi phí triển khai quá cao",
+        "C": "Thiếu minh bạch, khả năng giải thích và dữ liệu có thể không đại diện",
+        "D": "Thiếu sự đồng ý của bệnh nhân và dữ liệu bị rò rỉ ra bên ngoài"
+      },
+      "answer": "C",
+      "explanation": "Bác sĩ không rõ vì sao mô hình kết luận phản ánh sự thiếu minh bạch/khả năng giải thích, còn dữ liệu chỉ lấy từ một bệnh viện tại thành phố khiến mẫu huấn luyện có nguy cơ thiếu tính đại diện."
+    },
+    {
+      "id": 391,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết trường hợp nào có thể khiến một mô hình đạt độ chính xác rất cao vẫn gây hậu quả nghiêm trọng?",
+      "options": {
+        "A": "Dữ liệu được lưu dưới định dạng CSV",
+        "B": "Mô hình được cài đặt bằng ngôn ngữ Python",
+        "C": "Dữ liệu được sử dụng cho mục đích khác với mục đích ban đầu",
+        "D": "Mô hình được chạy trên máy tính cấu hình cao"
+      },
+      "answer": "C",
+      "explanation": "Ngay cả khi mô hình có độ chính xác kỹ thuật rất cao, việc sử dụng dữ liệu sai mục đích ban đầu (vi phạm đạo đức, quyền riêng tư hoặc áp dụng sai bối cảnh) vẫn có thể gây hậu quả nghiêm trọng."
+    },
+    {
+      "id": 392,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết nguyên tắc \"thu thập vừa đủ\" có nghĩa là gì?",
+      "options": {
+        "A": "Kiểm tra khả năng thiên lệch của dữ liệu và mô hình",
+        "B": "Không thu thập những dữ liệu không cần thiết",
+        "C": "Mã hóa toàn bộ dữ liệu trước khi phân tích",
+        "D": "Không tiết lộ thông tin cá nhân không cần thiết"
+      },
+      "answer": "B",
+      "explanation": "Nguyên tắc thu thập vừa đủ (data minimization) yêu cầu chỉ thu thập các thông tin thật sự cần cho mục tiêu đã xác định, tránh thu thập dữ liệu dư thừa."
+    },
+    {
+      "id": 393,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết lý do hệ thống ngân hàng nên đánh dấu kiểm tra giao dịch sau: Một khách hàng thường giao dịch số tiền nhỏ vào ban ngày bằng điện thoại tại TP. Hồ Chí Minh, nay phát sinh giao dịch rất lớn lúc 3 giờ sáng từ một máy tính ở nước ngoài?",
+      "options": {
+        "A": "Giao dịch thực hiện bằng máy tính nên không an toàn bằng điện thoại",
+        "B": "Giao dịch diễn ra ở nước ngoài nên luôn là gian lận",
+        "C": "Giao dịch có số tiền lớn nên luôn phải bị từ chối",
+        "D": "Giao dịch khác biệt bất thường về số tiền, thời gian, địa điểm và thiết bị so với hành vi thông thường"
+      },
+      "answer": "D",
+      "explanation": "Hệ thống phát hiện gian lận đối chiếu giao dịch hiện tại với mẫu hành vi thông thường của khách hàng; giao dịch này bất thường đồng thời cả về số tiền, khung giờ, vị trí địa lý lẫn thiết bị."
+    },
+    {
+      "id": 394,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết nhóm nào gồm toàn các thông tin cá nhân?",
+      "options": {
+        "A": "Lưu lượng giao thông trung bình của khu vực",
+        "B": "Tổng số sinh viên, điểm trung bình của lớp",
+        "C": "Tổng số giao dịch của toàn ngân hàng trong năm",
+        "D": "Họ tên, số điện thoại, email, ngày sinh"
+      },
+      "answer": "D",
+      "explanation": "Họ tên, số điện thoại, email và ngày sinh là các thông tin định danh cá nhân (PII); ba nhóm còn lại chỉ là số liệu thống kê tổng hợp không gắn với cá nhân cụ thể."
+    },
+    {
+      "id": 395,
+      "chapter": "Chương 6: Ứng dụng và Đạo đức trong Khoa học Dữ liệu",
+      "question": "Anh/chị hãy cho biết bài học rút ra khi thiết kế mẫu khảo sát thu thập dữ liệu từ con người là gì?",
+      "options": {
+        "A": "Mẫu khảo sát càng nhiều câu hỏi càng tốt",
+        "B": "Mẫu khảo sát không cần nêu mục đích",
+        "C": "Tiêu đề của mẫu khảo sát rất quan trọng",
+        "D": "Mẫu khảo sát phải luôn yêu cầu họ tên"
+      },
+      "answer": "C",
+      "explanation": "Tiêu đề rõ ràng giúp người tham gia hiểu ngay chủ đề và mục đích khảo sát, nâng cao chất lượng phản hồi. Ngược lại, không nên hỏi quá nhiều câu thừa, không được giấu mục đích và không bắt buộc họ tên nếu không cần thiết."
     }
   ],
   "description": "Bộ câu hỏi được thực hiện bởi Nor, chúc các bạn thi tốt"
