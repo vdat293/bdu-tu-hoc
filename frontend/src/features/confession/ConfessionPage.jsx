@@ -261,7 +261,8 @@ function postAvatarUser(post, user, presentation) {
   return {
     ...post.author,
     name: getIdentityName(user, presentation),
-    photo_url: getIdentityPhoto(user, presentation)
+    photo_url: getIdentityPhoto(user, presentation),
+    avatar_proxy_url: post.author?.avatar_proxy_url || presentation?.avatar_proxy_url || null
   };
 }
 
@@ -786,7 +787,7 @@ function PostOptionsMenu({ post, open, onToggle, onEdit, onDelete, pending }) {
   );
 }
 
-function PostContent({ post, onReplayAchievement }) {
+function PostContent({ post, author = null, onReplayAchievement }) {
   return (
     <>
       {post.title && post.title !== 'BDU Confession' && (
@@ -796,7 +797,7 @@ function PostContent({ post, onReplayAchievement }) {
       <PostAttachments
         attachments={post.attachments}
         sourceUrl={facebookSourceUrl(post)}
-        author={post.author}
+        author={author || post.author}
         onReplayAchievement={onReplayAchievement}
       />
     </>
@@ -924,7 +925,7 @@ function PostDetailModal({
           {optionsMenu}
         </PostHeaderBlock>
 
-        <PostContent post={post} onReplayAchievement={onReplayAchievement} />
+        <PostContent post={post} author={author} onReplayAchievement={onReplayAchievement} />
         <PostStats post={post} onOpenComments={focusComposer} />
         <PostActionBar
           post={post}
@@ -1114,9 +1115,12 @@ export default function ConfessionPage() {
   };
 
   const [avatarManagerOpen, setAvatarManagerOpen] = useState(false);
-  const [replayAchievement, setReplayAchievement] = useState(null);
+  const [achievementModal, setAchievementModal] = useState(null);
   const openAchievementReplay = useCallback((profile, signature) => {
-    setReplayAchievement({ profile, signature });
+    setAchievementModal({ mode: 'replay', profile, signature });
+  }, []);
+  const openOwnAchievement = useCallback(() => {
+    setAchievementModal({ mode: 'own' });
   }, []);
 
   const pickAvatarFromDevice = () => {
@@ -1665,7 +1669,7 @@ export default function ConfessionPage() {
                       />
                     </PostHeaderBlock>
 
-                    <PostContent post={post} onReplayAchievement={openAchievementReplay} />
+                    <PostContent post={post} author={author} onReplayAchievement={openAchievementReplay} />
                     <PostStats post={post} onOpenComments={(event) => openPostComments(post.id, event)} />
                     <PostActionBar
                       post={post}
@@ -2367,13 +2371,14 @@ export default function ConfessionPage() {
         onConfirm={confirmAvatarCrop}
       />
 
-      {replayAchievement && (
+      {achievementModal && (
         <Suspense fallback={null}>
           <AchievementShowcaseModal
-            open={Boolean(replayAchievement)}
-            onClose={() => setReplayAchievement(null)}
-            externalProfile={replayAchievement.profile}
-            externalSignature={replayAchievement.signature}
+            open={Boolean(achievementModal)}
+            onClose={() => setAchievementModal(null)}
+            externalProfile={achievementModal.mode === 'replay' ? achievementModal.profile : null}
+            externalSignature={achievementModal.mode === 'replay' ? achievementModal.signature : null}
+            onCreateOwn={achievementModal.mode === 'replay' ? openOwnAchievement : null}
           />
         </Suspense>
       )}

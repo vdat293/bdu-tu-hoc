@@ -459,12 +459,23 @@ export function profileFromAchievementAttachment(card = {}, author = null) {
       rawAuthorPhoto
     ].filter(Boolean))];
 
+  const rankLabel = String(card.rank_label || '').trim();
+  const authorMatchesRank = Boolean(
+    rankLabel
+    && !card.is_anonymous
+    && author?.highlight_rank_top_caption
+    && (!author?.highlight_rank_label || author.highlight_rank_label.trim().toLowerCase() === rankLabel.toLowerCase())
+  );
+  const rankTopCaption = String(card.rank_top_caption || '').trim()
+    || (authorMatchesRank ? String(author.highlight_rank_top_caption).trim() : '')
+    || (rankLabel ? 'Bảng xếp hạng BDU' : '');
+
   return {
     fullName,
     mssv: card.is_anonymous ? '' : (card.mssv || ''),
     initials: card.is_anonymous ? 'SV' : getInitials(fullName),
     cohort: normalizeCohortDisplayValue(card.cohort),
-    academicYears: card.academic_years || 'BDU ACHIEVEMENT',
+    academicYears: card.academic_years || 'BDU PORTAL',
     faculty: card.faculty || '',
     major: card.major || '',
     className: card.is_anonymous ? '' : (card.class_name || ''),
@@ -474,8 +485,8 @@ export function profileFromAchievementAttachment(card = {}, author = null) {
     classification: card.classification || theme.label,
     tier,
     theme,
-    rankLabel: card.rank_label || '',
-    rankTopCaption: card.rank_label ? 'Bảng xếp hạng BDU' : '',
+    rankLabel,
+    rankTopCaption,
     semestersCount: Number(card.semesters_count) || 0,
     passedCourses: Number(card.passed_courses) || 0,
     avatarUrl: avatarCandidates[0] || '',
@@ -505,6 +516,7 @@ export function buildAchievementCardPayload(profile, signature = null, { isAnony
     credits: profile.credits,
     classification: profile.classification,
     rank_label: showRank ? (profile.rankLabel || '') : '',
+    rank_top_caption: showRank ? (profile.rankTopCaption || '') : '',
     semesters_count: profile.semestersCount || null,
     passed_courses: profile.passedCourses || null,
     tier: profile.tier,

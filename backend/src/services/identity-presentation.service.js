@@ -1,4 +1,5 @@
 import { isDatabaseConfigured, query } from '../db/database.js';
+import { formatHighlightRankFromSnapshot } from './academic-ranking.service.js';
 import { MediaStorageService } from './media-storage.service.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +9,19 @@ const RANK_LIMIT = 10;
 
 function normalizeMssv(value) {
   return String(value || '').trim().toUpperCase();
+}
+
+function parseJsonObject(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }
 
 function httpError(message, status = 400) {
@@ -526,6 +540,8 @@ function mapPresentationRow(row) {
     const { proxyPath } = MediaStorageService.getConfig();
     return `${proxyPath}/${key}`;
   })();
+  const rankings = parseJsonObject(row.rankings);
+  const highlightRank = formatHighlightRankFromSnapshot(rankings);
 
   return {
     mssv: row.mssv,
@@ -539,6 +555,8 @@ function mapPresentationRow(row) {
     student_class_code: row.student_class_code || row.ranking_class_code || null,
     student_faculty_code: row.student_faculty_code || row.ranking_faculty_code || null,
     student_cohort: row.student_cohort || row.ranking_cohort || null,
+    highlight_rank_label: highlightRank.label || null,
+    highlight_rank_top_caption: highlightRank.topCaption || null,
     max_titles: MAX_DISPLAYED_TITLES,
     can_create_clan: Boolean(hasTtcds),
     clans: Array.isArray(row.clans) ? row.clans : [],

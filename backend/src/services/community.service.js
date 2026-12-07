@@ -127,15 +127,43 @@ async function enrichCommunityIdentities(records) {
   return records.map((record) => {
     const presentation = presentations.get(record.author?.mssv);
     if (!presentation || record.author?.is_anonymous) return record;
+
+    let nextAttachments = record.attachments;
+    if (
+      Array.isArray(record.attachments)
+      && presentation.highlight_rank_top_caption
+      && presentation.highlight_rank_label
+    ) {
+      const targetLabel = presentation.highlight_rank_label.trim().toLowerCase();
+      let changed = false;
+      const hydrated = record.attachments.map((item) => {
+        if (
+          isAchievementCardAttachment(item)
+          && !item.is_anonymous
+          && String(item.rank_label || '').trim()
+          && !String(item.rank_top_caption || '').trim()
+          && String(item.rank_label).trim().toLowerCase() === targetLabel
+        ) {
+          changed = true;
+          return { ...item, rank_top_caption: presentation.highlight_rank_top_caption };
+        }
+        return item;
+      });
+      if (changed) nextAttachments = hydrated;
+    }
+
     return {
       ...record,
+      attachments: nextAttachments,
       author: {
         ...record.author,
         photo_url: presentation.avatar_url,
         avatar_proxy_url: presentation.avatar_proxy_url || null,
         avatar_source: presentation.avatar_source,
         titles: presentation.selected_titles,
-        equipped_frame_id: presentation.equipped_frame_id || null
+        equipped_frame_id: presentation.equipped_frame_id || null,
+        highlight_rank_label: presentation.highlight_rank_label || null,
+        highlight_rank_top_caption: presentation.highlight_rank_top_caption || null
       }
     };
   });
@@ -448,6 +476,7 @@ export function sanitizeAchievementCardAttachment(item, { isAnonymous = false } 
   const major = String(item.major ?? '').trim().slice(0, 120);
   const className = String(item.class_name ?? '').trim().slice(0, 40);
   const rankLabel = String(item.rank_label ?? '').trim().slice(0, 80);
+  const rankTopCaption = rankLabel ? String(item.rank_top_caption ?? '').trim().slice(0, 80) : '';
   const academicYears = String(item.academic_years ?? '').trim().slice(0, 40);
   const rawClassification = String(item.classification ?? '').trim().slice(0, 40);
 
@@ -469,6 +498,7 @@ export function sanitizeAchievementCardAttachment(item, { isAnonymous = false } 
     credits: credits !== null ? Math.round(credits * 10) / 10 : null,
     classification: rawClassification || classificationFromTier(tier),
     rank_label: rankLabel,
+    rank_top_caption: rankTopCaption,
     semesters_count: semestersCount !== null ? Math.trunc(semestersCount) : null,
     passed_courses: passedCourses !== null ? Math.trunc(passedCourses) : null,
     tier,

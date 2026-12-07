@@ -26,6 +26,25 @@ function ShareArrowIcon() {
   );
 }
 
+function ReplayIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+      <path d="M3 3v5h5" />
+    </svg>
+  );
+}
+
+function CreateCertificateIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z" />
+      <path d="M19 15v6" />
+      <path d="M16 18h6" />
+    </svg>
+  );
+}
+
 /**
  * Trình chiếu Khoe Thành Tích 9:16 theo phong cách Facebook Reels tinh gọn:
  *  - Không còn hộp viền hay bảng công cụ bên phải: chỉ giữ khung 9:16 ở trung tâm
@@ -38,9 +57,11 @@ export default function AchievementShowcaseModal({
   onClose,
   externalProfile = null,
   externalSignature = null,
+  onCreateOwn = null,
   openerRef = null
 }) {
-  const isReplayOnly = Boolean(externalProfile);
+  const [switchedToOwn, setSwitchedToOwn] = useState(false);
+  const isReplayOnly = Boolean(externalProfile) && !switchedToOwn;
   const auth = useAuth();
   const { notify } = useToasts();
   const navigate = useNavigate();
@@ -82,10 +103,17 @@ export default function AchievementShowcaseModal({
     setShareSubmitted(false);
     setShareCaption('');
     setShareAnonymous(false);
+    setSwitchedToOwn(false);
     onClose?.();
   }, [onClose]);
 
   useViewportDialog(open, handleClose, dialogRef, closeBtnRef, openerRef);
+
+  useEffect(() => {
+    if (!open || externalProfile) {
+      setSwitchedToOwn(false);
+    }
+  }, [open, externalProfile]);
 
   // Đóng popover Share khi bấm ra ngoài
   useEffect(() => {
@@ -135,10 +163,16 @@ export default function AchievementShowcaseModal({
       c: profile.className,
       k: profile.cohort,
       f: profile.faculty,
+      ay: profile.academicYears,
       g4: profile.gpa4,
       g10: profile.gpa10,
       cr: profile.credits,
+      pc: profile.passedCourses,
+      cl: profile.classification,
+      tr: profile.tier,
       rk: profile.rankLabel,
+      rkt: profile.rankTopCaption,
+      an: Boolean(profile.isAnonymous),
       av: profile.avatarUrl,
       avc: (profile.avatarCandidates || []).join('|'),
       sp: savedSignature?.penStyle || '',
@@ -194,6 +228,20 @@ export default function AchievementShowcaseModal({
     if (recordingPct !== null) return;
     setShareMenuOpen(false);
     stageCtrlRef.current?.playFromStart?.();
+  };
+
+  const handleCreateOwn = () => {
+    if (recordingPct !== null) return;
+    setShareMenuOpen(false);
+    setShareSubmitted(false);
+    setShareCaption('');
+    setShareAnonymous(false);
+    setView('loading');
+    if (typeof onCreateOwn === 'function') {
+      onCreateOwn();
+    } else {
+      setSwitchedToOwn(true);
+    }
   };
 
   const handleExportPng = async () => {
@@ -345,60 +393,85 @@ export default function AchievementShowcaseModal({
               )}
             </div>
 
-            {/* DUY NHẤT 1 CỤC TRÒN SHARE NỔI BÊN NGOÀI GÓC DƯỚI PHẢI (GIỐNG FB REELS) */}
-            <div className="achv-reels-rail" ref={shareWrapRef}>
-              {shareMenuOpen && (
-                <div className="achv-share-popover" role="menu" aria-label="Tùy chọn chia sẻ 9:16">
-                  {!isReplayOnly && (
-                    <>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="achv-share-item"
-                        onClick={handleExportPng}
-                        disabled={exportingPng || isRecording}
-                      >
-                        <span aria-hidden="true">⬇</span>
-                        <span>{exportingPng ? 'Đang tạo PNG…' : 'Tải ảnh 9:16 (PNG)'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="achv-share-item"
-                        onClick={handleRecordVideo}
-                        disabled={isRecording || exportingPng}
-                      >
-                        <span aria-hidden="true">▶</span>
-                        <span>Xuất Video 9:16</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="achv-share-item"
-                        onClick={() => {
-                          setShareMenuOpen(false);
-                          setShareSubmitted(false);
-                          setView('share');
-                        }}
-                        disabled={isRecording}
-                      >
-                        <span aria-hidden="true">✦</span>
-                        <span>Chia sẻ lên BDU Confession</span>
-                      </button>
-                      <div className="achv-share-divider" />
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="achv-share-item"
-                    onClick={handleReplay}
-                    disabled={isRecording}
-                  >
-                    <span aria-hidden="true">↻</span>
-                    <span>Phát lại từ đầu</span>
-                  </button>
-                  {!isReplayOnly && (
+            {/* Bảng điều khiển nổi bên ngoài khung 9:16: Phát lại + Tạo của bạn khi xem của người khác; Chia sẻ khi xem bản cá nhân */}
+            {isReplayOnly ? (
+              <div className="achv-reels-rail is-replay-rail">
+                <button
+                  type="button"
+                  className="achv-reels-action"
+                  onClick={handleReplay}
+                  disabled={isRecording}
+                  aria-label="Phát lại chứng nhận từ đầu"
+                  title="Phát lại từ đầu"
+                >
+                  <span className="achv-reels-share-orb" aria-hidden="true">
+                    <ReplayIcon />
+                  </span>
+                  <span className="achv-reels-orb-label">Phát lại</span>
+                </button>
+                <button
+                  type="button"
+                  className="achv-reels-action is-create-cta"
+                  onClick={handleCreateOwn}
+                  disabled={isRecording}
+                  aria-label="Tạo chứng nhận của bạn"
+                  title="Tạo chứng nhận thành tích của riêng bạn"
+                >
+                  <span className="achv-reels-create-orb" aria-hidden="true">
+                    <CreateCertificateIcon />
+                  </span>
+                  <span className="achv-reels-orb-label is-create-label">Tạo của bạn</span>
+                </button>
+              </div>
+            ) : (
+              <div className="achv-reels-rail" ref={shareWrapRef}>
+                {shareMenuOpen && (
+                  <div className="achv-share-popover" role="menu" aria-label="Tùy chọn chia sẻ 9:16">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="achv-share-item"
+                      onClick={handleExportPng}
+                      disabled={exportingPng || isRecording}
+                    >
+                      <span aria-hidden="true">⬇</span>
+                      <span>{exportingPng ? 'Đang tạo PNG…' : 'Tải ảnh 9:16 (PNG)'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="achv-share-item"
+                      onClick={handleRecordVideo}
+                      disabled={isRecording || exportingPng}
+                    >
+                      <span aria-hidden="true">▶</span>
+                      <span>Xuất Video 9:16</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="achv-share-item"
+                      onClick={() => {
+                        setShareMenuOpen(false);
+                        setShareSubmitted(false);
+                        setView('share');
+                      }}
+                      disabled={isRecording}
+                    >
+                      <span aria-hidden="true">✦</span>
+                      <span>Chia sẻ lên BDU Confession</span>
+                    </button>
+                    <div className="achv-share-divider" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="achv-share-item"
+                      onClick={handleReplay}
+                      disabled={isRecording}
+                    >
+                      <span aria-hidden="true">↻</span>
+                      <span>Phát lại từ đầu</span>
+                    </button>
                     <button
                       type="button"
                       role="menuitem"
@@ -412,24 +485,26 @@ export default function AchievementShowcaseModal({
                       <span aria-hidden="true">✎</span>
                       <span>Ký lại chữ ký mẫu</span>
                     </button>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
 
-              <button
-                type="button"
-                className={`achv-reels-share-orb${shareMenuOpen ? ' is-open' : ''}`}
-                onClick={() => setShareMenuOpen((prev) => !prev)}
-                disabled={isRecording}
-                aria-label="Chia sẻ thành tích 9:16"
-                aria-haspopup="menu"
-                aria-expanded={shareMenuOpen}
-                title="Chia sẻ / Tải xuống"
-              >
-                <ShareArrowIcon />
-              </button>
-              <span className="achv-reels-orb-label">Chia sẻ</span>
-            </div>
+                <button
+                  type="button"
+                  className={`achv-reels-action${shareMenuOpen ? ' is-open' : ''}`}
+                  onClick={() => setShareMenuOpen((prev) => !prev)}
+                  disabled={isRecording}
+                  aria-label="Chia sẻ thành tích 9:16"
+                  aria-haspopup="menu"
+                  aria-expanded={shareMenuOpen}
+                  title="Chia sẻ / Tải xuống"
+                >
+                  <span className={`achv-reels-share-orb${shareMenuOpen ? ' is-open' : ''}`} aria-hidden="true">
+                    <ShareArrowIcon />
+                  </span>
+                  <span className="achv-reels-orb-label">Chia sẻ</span>
+                </button>
+              </div>
+            )}
 
             {/* Tóm tắt semantic cho trình đọc màn hình & kiểm thử */}
             <div className="achv-sr-only" data-testid="achievement-sr-summary">

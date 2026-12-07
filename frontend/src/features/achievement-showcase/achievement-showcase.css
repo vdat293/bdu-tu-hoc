@@ -91,7 +91,7 @@
   height: 100%;
 }
 
-/* Cục tròn Share nổi bên ngoài góc dưới phải (giống Facebook Reels desktop, giữ khung 9:16 căn giữa tuyệt đối) */
+/* Cục tròn hành động nổi bên ngoài góc dưới phải (giống Facebook Reels desktop, giữ khung 9:16 căn giữa tuyệt đối) */
 .achv-reels-rail {
   position: absolute;
   left: calc(100% + 16px);
@@ -99,7 +99,34 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 14px;
+}
+
+.achv-reels-action {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 6px;
+  transition: transform 0.14s ease;
+}
+
+.achv-reels-action:focus-visible {
+  outline: 2.5px solid #facc15;
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+
+.achv-reels-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .achv-reels-share-orb {
@@ -124,6 +151,8 @@
   outline-offset: 2px;
 }
 
+.achv-reels-action:hover:not(:disabled) .achv-reels-share-orb,
+.achv-reels-action.is-open .achv-reels-share-orb,
 .achv-reels-share-orb:hover:not(:disabled),
 .achv-reels-share-orb.is-open {
   background: #ffffff;
@@ -137,12 +166,37 @@
   cursor: not-allowed;
 }
 
+.achv-reels-create-orb {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  border: 1px solid rgba(254, 240, 138, 0.72);
+  background: linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #d97706 100%);
+  color: #1f1202;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 24px rgba(217, 119, 6, 0.45);
+  transition: transform 0.14s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.achv-reels-action:hover:not(:disabled) .achv-reels-create-orb {
+  transform: scale(1.06);
+  filter: brightness(1.06);
+  box-shadow: 0 12px 28px rgba(245, 158, 11, 0.62);
+}
+
 .achv-reels-orb-label {
   font-size: 12px;
   font-weight: 700;
   color: rgba(248, 250, 252, 0.9);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
   user-select: none;
+  white-space: nowrap;
+}
+
+.achv-reels-orb-label.is-create-label {
+  color: #fef08a;
 }
 
 /* Menu nổi gọn khi bấm nút tròn Share */
@@ -940,7 +994,7 @@
 }
 
 /* Tablet & màn hình trung bình: giữ popover Share mở vào trong để không bị cắt mép phải */
-@media (max-width: 1080px) {
+@media (max-width: 1200px) {
   .achv-share-popover {
     left: auto;
     right: 0;
@@ -948,7 +1002,7 @@
   }
 }
 
-/* Điện thoại: căn giữa tuyệt đối thẻ 9:16 và đặt nút Chia sẻ gọn gàng phía dưới đáy thẻ */
+/* Điện thoại: căn giữa tuyệt đối thẻ 9:16 và đặt nút hành động gọn gàng phía dưới đáy thẻ */
 @media (max-width: 680px) {
   .achv-modal-backdrop {
     padding:
@@ -985,12 +1039,57 @@
     bottom: auto;
     flex-direction: row;
     align-items: center;
+    justify-content: center;
     gap: 10px;
   }
 
-  .achv-reels-share-orb {
+  .achv-reels-action {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .achv-reels-share-orb,
+  .achv-reels-create-orb {
     width: 48px;
     height: 48px;
+  }
+
+  .achv-reels-rail.is-replay-rail .achv-reels-action {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(34, 38, 48, 0.86);
+    color: #ffffff;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(10px);
+  }
+
+  .achv-reels-rail.is-replay-rail .achv-reels-action.is-create-cta {
+    border-color: rgba(254, 240, 138, 0.72);
+    background: linear-gradient(135deg, #fde047 0%, #f59e0b 55%, #d97706 100%);
+    color: #1f1202;
+    box-shadow: 0 10px 24px rgba(217, 119, 6, 0.45);
+  }
+
+  .achv-reels-rail.is-replay-rail .achv-reels-action.is-create-cta .achv-reels-orb-label {
+    color: #1f1202;
+    text-shadow: none;
+  }
+
+  .achv-reels-rail.is-replay-rail .achv-reels-share-orb,
+  .achv-reels-rail.is-replay-rail .achv-reels-create-orb,
+  .achv-reels-rail.is-replay-rail .achv-reels-action:hover:not(:disabled) .achv-reels-share-orb,
+  .achv-reels-rail.is-replay-rail .achv-reels-action:hover:not(:disabled) .achv-reels-create-orb {
+    width: auto;
+    height: auto;
+    background: none;
+    border: 0;
+    color: inherit;
+    box-shadow: none;
+    backdrop-filter: none;
+    filter: none;
+    transform: none;
   }
 
   .achv-share-popover {
@@ -1031,7 +1130,9 @@
   }
 
   .achv-viewport-close-btn,
+  .achv-reels-action,
   .achv-reels-share-orb,
+  .achv-reels-create-orb,
   .achv-share-item,
   .achv-btn-primary,
   .achv-btn-secondary,

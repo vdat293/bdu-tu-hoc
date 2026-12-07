@@ -24,6 +24,7 @@ import {
 } from '../../frontend/src/features/achievement-showcase/achievementData.js';
 import AchievementShareCard from '../../frontend/src/features/achievement-showcase/AchievementShareCard.jsx';
 import AchievementShowcaseModal from '../../frontend/src/features/achievement-showcase/AchievementShowcaseModal.jsx';
+import { createAchievementStage } from '../../frontend/src/features/achievement-showcase/AchievementScene3D.js';
 import { getMySignature, saveMySignature } from '../../frontend/src/api/identity.js';
 import { createCommunityPost } from '../../frontend/src/api/community.js';
 
@@ -292,6 +293,41 @@ describe('achievementData & AchievementShareCard', () => {
     expect(anonPayload.student_name).toBe('Sinh viên BDU ẩn danh');
     expect(anonPayload.mssv).toBe('');
     expect(anonPayload.signature).toBeNull();
+
+    // Đảm bảo rankTopCaption đồng bộ 1:1 giữa bản cá nhân và bản chia sẻ lên Confession
+    const rankedProfile = buildAchievementProfile({
+      user: { mssv: '24050126', name: 'Nguyễn Vũ Đạt' },
+      rankingData: {
+        xep_hang_noi_bat: {
+          tong_hop: { hang: 1, tong_sinh_vien: 640, pham_vi: 'toàn trường' }
+        }
+      },
+      gradesResponse: { data: { ds_diem_hocky: [{ dtb_tich_luy_he_4: '3.95', dtb_tich_luy_he_10: '9.50', so_tin_chi_dat_tich_luy: '101', ds_diem_mon_hoc: [] }] } }
+    });
+    expect(rankedProfile.rankLabel).toBe('#1 toàn trường');
+    expect(rankedProfile.rankTopCaption).toBe('Top 1% toàn trường');
+
+    const sharedPayload = buildAchievementCardPayload(rankedProfile, MOCK_SIG);
+    expect(sharedPayload.rank_label).toBe('#1 toàn trường');
+    expect(sharedPayload.rank_top_caption).toBe('Top 1% toàn trường');
+
+    const replayFromShared = profileFromAchievementAttachment(sharedPayload);
+    expect(replayFromShared.rankLabel).toBe('#1 toàn trường');
+    expect(replayFromShared.rankTopCaption).toBe('Top 1% toàn trường');
+
+    const replayFromLegacyWithAuthor = profileFromAchievementAttachment(
+      { type: 'achievement_card', student_name: 'Nguyễn Vũ Đạt', gpa_4: 3.95, rank_label: '#1 toàn trường' },
+      { highlight_rank_label: '#1 toàn trường', highlight_rank_top_caption: 'Top 1% toàn trường' }
+    );
+    expect(replayFromLegacyWithAuthor.rankTopCaption).toBe('Top 1% toàn trường');
+
+    const replayFromLegacyNoAuthor = profileFromAchievementAttachment({
+      type: 'achievement_card',
+      student_name: 'Nguyễn Vũ Đạt',
+      gpa_4: 3.95,
+      rank_label: '#1 toàn trường'
+    });
+    expect(replayFromLegacyNoAuthor.rankTopCaption).toBe('Bảng xếp hạng BDU');
   });
 
   it('hiển thị AchievementShareCard trên Confession và cho phép bấm phát lại 3D 9:16', () => {
@@ -370,5 +406,108 @@ describe('AchievementShowcaseModal flow', () => {
         ]
       }));
     });
+  });
+
+  it('ẩn nút Chia sẻ khi xem chứng nhận của người khác trên Confession và hiển thị nút Phát lại + Tạo của bạn', async () => {
+    const externalProfile = profileFromAchievementAttachment({
+      type: 'achievement_card',
+      student_name: 'Trần Gia Huy',
+      cohort: '26',
+      faculty: 'CNTT',
+      gpa_4: 3.91,
+      gpa_10: 9.3,
+      credits: 108,
+      classification: 'Xuất sắc',
+      rank_label: '#2 toàn trường',
+      rank_top_caption: 'Top 1% toàn trường',
+      tier: 'excellent'
+    });
+    const onCreateOwn = vi.fn();
+
+    renderWithProviders(
+      <AchievementShowcaseModal
+        open
+        onClose={vi.fn()}
+        externalProfile={externalProfile}
+        externalSignature={MOCK_SIG}
+        onCreateOwn={onCreateOwn}
+      />
+    );
+
+    await waitFor(() => {
+      expect(createAchievementStage).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('button', { name: /Chia sẻ thành tích 9:16/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Chia sẻ')).not.toBeInTheDocument();
+
+    const stageInstance = await createAchievementStage.mock.results[0].value;
+    fireEvent.click(screen.getByRole('button', { name: /Phát lại chứng nhận từ đầu/i }));
+    expect(stageInstance.playFromStart).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo chứng nhận của bạn/i }));
+    expect(onCreateOwn).toHaveBeenCalledTimes(1);
+  });
+
+  it('tự chuyển sang luồng tạo chứng nhận cá nhân khi bấm Tạo của bạn mà không truyền onCreateOwn', async () => {
+    getMySignature.mockResolvedValue({ exists: false, signature: null, persisted: true });
+    const externalProfile = profileFromAchievementAttachment({
+      type: 'achievement_card',
+      student_name: 'Trần Gia Huy',
+      gpa_4: 3.91,
+      credits: 108,
+      classification: 'Xuất sắc',
+      tier: 'excellent'
+    });
+
+    renderWithProviders(
+      <AchievementShowcaseModal
+        open
+        onClose={vi.fn()}
+        externalProfile={externalProfile}
+        externalSignature={MOCK_SIG}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Tạo chứng nhận của bạn/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo chứng nhận của bạn/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Ký tên của bạn để tạo hiệu ứng xác thực 3D/i)).toBeInTheDocument();
+    });
+  });
+
+  it('vào thẳng sân khấu cá nhân có nút Chia sẻ khi bấm Tạo của bạn và đã có chữ ký mẫu', async () => {
+    getMySignature.mockResolvedValue({ exists: true, signature: MOCK_SIG, persisted: true });
+    const externalProfile = profileFromAchievementAttachment({
+      type: 'achievement_card',
+      student_name: 'Trần Gia Huy',
+      gpa_4: 3.91,
+      credits: 108,
+      classification: 'Xuất sắc',
+      tier: 'excellent'
+    });
+
+    renderWithProviders(
+      <AchievementShowcaseModal
+        open
+        onClose={vi.fn()}
+        externalProfile={externalProfile}
+        externalSignature={MOCK_SIG}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Tạo chứng nhận của bạn/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Tạo chứng nhận của bạn/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Chia sẻ thành tích 9:16/i })).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('achievement-sr-summary').textContent).toContain('Nguyễn Minh Khôi');
   });
 });

@@ -428,6 +428,61 @@ function chooseHighlightedRanking(rankingsByScope = {}) {
   return publicResult;
 }
 
+const HIGHLIGHT_METRICS = ['tong_hop', 'gpa_tich_luy', 'tin_chi_tich_luy'];
+const SCOPE_KEY_BY_LABEL = new Map(
+  Object.entries(HIGHLIGHT_SCOPES).map(([scopeKey, config]) => [config.label.toLowerCase(), scopeKey])
+);
+
+function buildHighlightRankEntry(pos, total, scope) {
+  const pct = Math.max(1, Math.ceil((pos / total) * 100));
+  return {
+    label: `#${pos} ${scope}`,
+    topCaption: pct <= 25 ? `Top ${pct}% ${scope}` : `${pos}/${total} ${scope}`
+  };
+}
+
+export function formatHighlightRankFromSnapshot(rankings = null, targetRankLabel = '') {
+  if (!rankings || typeof rankings !== 'object') {
+    return { label: '', topCaption: '' };
+  }
+
+  const trimmedTarget = String(targetRankLabel || '').trim();
+  const match = trimmedTarget.match(/^#(\d+)\s+(.+)$/i);
+  if (match) {
+    const targetPos = Number(match[1]);
+    const scopeKey = SCOPE_KEY_BY_LABEL.get(match[2].trim().toLowerCase());
+    if (scopeKey) {
+      const scope = HIGHLIGHT_SCOPES[scopeKey].label;
+      const scopeEntries = HIGHLIGHT_METRICS
+        .map((metric) => rankings?.[metric]?.[scopeKey])
+        .filter((item) => {
+          const pos = Number(item?.hang);
+          const total = Number(item?.tong_sinh_vien);
+          return Number.isInteger(pos) && pos >= 1 && Number.isInteger(total) && total >= 1;
+        });
+      const preferred = scopeEntries.find((item) => Number(item.hang) === targetPos) || scopeEntries[0];
+      if (preferred) {
+        return buildHighlightRankEntry(Number(preferred.hang), Number(preferred.tong_sinh_vien), scope);
+      }
+    }
+  }
+
+  const candidates = [
+    chooseHighlightedRanking(rankings.tong_hop),
+    chooseHighlightedRanking(rankings.gpa_tich_luy),
+    chooseHighlightedRanking(rankings.tin_chi_tich_luy)
+  ];
+  for (const rank of candidates) {
+    const pos = Number(rank?.hang);
+    const total = Number(rank?.tong_sinh_vien);
+    if (Number.isInteger(pos) && pos >= 1 && Number.isInteger(total) && total >= 1) {
+      const scope = String(rank?.pham_vi || 'Toàn trường').trim();
+      return buildHighlightRankEntry(pos, total, scope);
+    }
+  }
+  return { label: '', topCaption: '' };
+}
+
 function normalizeLeaderboardScope(value) {
   const aliases = {
     class: 'class', lop: 'class',
@@ -941,6 +996,7 @@ export const AcademicRankingInternals = {
   rollingCohortWindow,
   rankAllStudents,
   chooseHighlightedRanking,
+  formatHighlightRankFromSnapshot,
   buildLeaderboard,
   collectRankings,
   retentionKeepCount,
