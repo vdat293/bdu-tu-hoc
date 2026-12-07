@@ -1,0 +1,1041 @@
+/* ==========================================================================
+   BDU Achievement Showcase 9:16 — Pure Facebook Reels Layout & Ivory Luxury
+   ========================================================================== */
+
+.achv-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  background: rgba(7, 9, 14, 0.90);
+  backdrop-filter: blur(12px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(18px + env(safe-area-inset-top, 0px))
+    calc(18px + env(safe-area-inset-right, 0px))
+    calc(18px + env(safe-area-inset-bottom, 0px))
+    calc(18px + env(safe-area-inset-left, 0px));
+  overscroll-behavior: contain;
+}
+
+.achv-viewport-close-btn {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: calc(18px + env(safe-area-inset-right, 0px));
+  z-index: 1420;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(24, 28, 38, 0.80);
+  color: #f8fafc;
+  font-size: 18px;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(8px);
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.achv-viewport-close-btn:focus-visible {
+  outline: 2.5px solid #facc15;
+  outline-offset: 2px;
+}
+
+.achv-viewport-close-btn:hover:not(:disabled) {
+  background: rgba(45, 52, 68, 0.92);
+  transform: scale(1.05);
+}
+
+.achv-viewport-close-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------- PURE REELS 9:16 STAGE (KHÔNG KHUNG HỘP, KHÔNG BẢNG PHẢI) ---------- */
+.achv-reels-dialog {
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.achv-reels-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.achv-reels-frame {
+  position: relative;
+  height: min(90dvh, 840px);
+  aspect-ratio: 9 / 16;
+  max-width: calc(100vw - 172px);
+  border-radius: 22px;
+  overflow: hidden;
+  background: #fdfbf5;
+  box-shadow:
+    0 28px 68px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.achv-stage-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Cục tròn Share nổi bên ngoài góc dưới phải (giống Facebook Reels desktop, giữ khung 9:16 căn giữa tuyệt đối) */
+.achv-reels-rail {
+  position: absolute;
+  left: calc(100% + 16px);
+  bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.achv-reels-share-orb {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(34, 38, 48, 0.86);
+  color: #ffffff;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.achv-reels-share-orb:focus-visible {
+  outline: 2.5px solid #facc15;
+  outline-offset: 2px;
+}
+
+.achv-reels-share-orb:hover:not(:disabled),
+.achv-reels-share-orb.is-open {
+  background: #ffffff;
+  color: #111827;
+  border-color: #ffffff;
+  transform: scale(1.06);
+}
+
+.achv-reels-share-orb:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.achv-reels-orb-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(248, 250, 252, 0.9);
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+  user-select: none;
+}
+
+/* Menu nổi gọn khi bấm nút tròn Share */
+.achv-share-popover {
+  position: absolute;
+  left: calc(100% + 12px);
+  bottom: 14px;
+  width: 244px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(20, 24, 34, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 20;
+}
+
+.achv-share-item {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #f8fafc;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: background 0.14s ease;
+}
+
+.achv-share-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.achv-share-item:focus-visible {
+  outline: 2px solid #facc15;
+  outline-offset: -2px;
+}
+
+.achv-share-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.achv-share-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.11);
+  margin: 4px 6px;
+}
+
+.achv-recording-overlay {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 14px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(239, 68, 68, 0.72);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.achv-rec-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 10px #ef4444;
+  animation: achvPulse 1s ease-in-out infinite;
+}
+
+@keyframes achvPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.achv-rec-cancel {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ---------- COMPACT LIGHT IVORY DIALOG (Signature Studio / Loading / Confession Form) ---------- */
+.achv-compact-dialog {
+  width: min(680px, 100%);
+  max-height: min(92dvh, 800px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 26px;
+  border-radius: 20px;
+  background: linear-gradient(165deg, #fdfbf5 0%, #f4ede0 100%);
+  border: 1.5px solid rgba(180, 120, 24, 0.42);
+  box-shadow: 0 28px 66px rgba(0, 0, 0, 0.58);
+  color: #111827;
+  outline: none;
+}
+
+.achv-loading-box {
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #334155;
+  font-weight: 600;
+}
+
+.achv-spinner {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid rgba(180, 83, 9, 0.2);
+  border-top-color: #b45309;
+  animation: achvSpin 0.8s linear infinite;
+}
+
+@keyframes achvSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* ---------- Signature Studio (Bright Ivory Paper) ---------- */
+.achv-sig-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.achv-sig-head {
+  text-align: center;
+}
+
+.achv-sig-eyebrow {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #b45309;
+}
+
+.achv-sig-title {
+  margin: 6px 0 0;
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 20px;
+  font-weight: 800;
+  color: #111827;
+  text-wrap: balance;
+}
+
+.achv-sig-desc {
+  margin: 6px auto 0;
+  max-width: 520px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.achv-sig-pad-frame {
+  position: relative;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid rgba(180, 120, 24, 0.48);
+  background: radial-gradient(circle at 50% 40%, #ffffff 0%, #faf6ec 100%);
+  box-shadow: inset 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+.achv-sig-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 640 / 266;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.achv-sig-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  color: rgba(71, 85, 105, 0.48);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.achv-sig-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.achv-sig-pen-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.achv-pen-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.78);
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.achv-pen-chip:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.achv-pen-chip.is-active {
+  border-color: #b45309;
+  background: #fef3c7;
+  color: #78350f;
+}
+
+.achv-pen-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.achv-sig-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.achv-width-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: #334155;
+}
+
+.achv-sig-mini-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.achv-sig-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.achv-btn-primary,
+.achv-btn-secondary,
+.achv-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 10px 15px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter 0.14s ease, background 0.14s ease;
+}
+
+.achv-btn-primary:focus-visible,
+.achv-btn-secondary:focus-visible,
+.achv-btn-ghost:focus-visible,
+.achv-rec-cancel:focus-visible,
+.achv-feed-replay-btn:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.achv-btn-primary {
+  border: 1px solid #111827;
+  background: #111827;
+  color: #fef08a;
+}
+
+.achv-btn-secondary {
+  border: 1px solid rgba(15, 23, 42, 0.22);
+  background: #ffffff;
+  color: #111827;
+}
+
+.achv-btn-ghost {
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  background: rgba(255, 255, 255, 0.72);
+  color: #334155;
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+
+.achv-btn-primary:hover:not(:disabled),
+.achv-btn-secondary:hover:not(:disabled),
+.achv-btn-ghost:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.achv-btn-primary:disabled,
+.achv-btn-secondary:disabled,
+.achv-btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------- Share to Confession Form ---------- */
+.achv-share-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.achv-share-preview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(180, 120, 24, 0.36);
+}
+
+.achv-share-preview-summary > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.achv-share-preview-summary span {
+  font-size: 12px;
+  color: #475569;
+}
+
+.achv-share-preview-stats {
+  display: flex;
+  gap: 12px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: #334155;
+}
+
+.achv-share-preview-stats strong {
+  color: #92400e;
+}
+
+.achv-share-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.achv-share-field textarea {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  background: #ffffff;
+  color: #111827;
+  padding: 11px 13px;
+  font-family: inherit;
+  font-size: 13.5px;
+  resize: vertical;
+}
+
+.achv-share-anon-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  cursor: pointer;
+}
+
+.achv-share-anon-row p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: #475569;
+}
+
+.achv-share-done {
+  padding: 18px;
+  border-radius: 14px;
+  background: #ecfdf5;
+  border: 1px solid #34d399;
+  color: #064e3b;
+  line-height: 1.55;
+}
+
+.achv-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   AchievementShareCard — Giấy Chứng Nhận Thành Tích trên BDU Confession
+   (Logo BDU & Chữ ký tay nằm chìm cùng nhau dưới nền văn bằng)
+   ========================================================================== */
+.achv-feed-card {
+  --fc-bg-1: #fdfbf5;
+  --fc-bg-2: #f1e8d6;
+  --fc-accent: #b45309;
+  --fc-rich: #92400e;
+  --fc-soft: #fef3c7;
+  --fc-border: rgba(180, 120, 24, 0.46);
+  --fc-pill-start: #fde047;
+  --fc-pill-end: #d97706;
+  --fc-pill-ink: #1f1202;
+
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 20px 22px 18px;
+  background: radial-gradient(circle at 50% 30%, var(--fc-bg-1) 0%, var(--fc-bg-2) 92%);
+  border: 2px solid var(--fc-border);
+  box-shadow:
+    0 12px 28px -12px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  color: #111827;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  isolation: isolate;
+}
+
+.achv-feed-card.is-tier-good {
+  --fc-bg-1: #f8fcf9;
+  --fc-bg-2: #e2f2e9;
+  --fc-accent: #047857;
+  --fc-rich: #065f46;
+  --fc-soft: #d1fae5;
+  --fc-border: rgba(5, 150, 105, 0.42);
+  --fc-pill-start: #34d399;
+  --fc-pill-end: #047857;
+  --fc-pill-ink: #ffffff;
+}
+
+.achv-feed-card.is-tier-fair {
+  --fc-bg-1: #f8faff;
+  --fc-bg-2: #e3ecfc;
+  --fc-accent: #1d4ed8;
+  --fc-rich: #1e3a8a;
+  --fc-soft: #dbeafe;
+  --fc-border: rgba(37, 99, 235, 0.42);
+  --fc-pill-start: #3b82f6;
+  --fc-pill-end: #1d4ed8;
+  --fc-pill-ink: #ffffff;
+}
+
+.achv-feed-card.is-tier-average {
+  --fc-bg-1: #fcfbf8;
+  --fc-bg-2: #ede4d4;
+  --fc-accent: #92400e;
+  --fc-rich: #78350f;
+  --fc-soft: #fef3c7;
+  --fc-border: rgba(180, 83, 9, 0.4);
+  --fc-pill-start: #fbbf24;
+  --fc-pill-end: #b45309;
+  --fc-pill-ink: #1f1202;
+}
+
+/* Viền chỉ kép trong lòng giấy chứng nhận */
+.achv-cert-inner-frame {
+  position: absolute;
+  inset: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--fc-border);
+  opacity: 0.52;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Lớp nền chìm tách biệt 2 góc đối xứng: Logo BDU góc trên phải, Chữ ký nổi bật góc dưới trái */
+.achv-cert-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.achv-feed-crest-watermark {
+  position: absolute;
+  right: -24px;
+  top: -16px;
+  width: 188px;
+  height: 188px;
+  object-fit: contain;
+  opacity: 0.14;
+  filter: saturate(0.92);
+}
+
+.achv-cert-bg-signature {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: min(88%, 420px);
+  height: auto;
+  transform: translate(-50%, -50%) rotate(-5deg);
+  opacity: 0.30;
+  filter: drop-shadow(0 2px 8px rgba(15, 23, 42, 0.1));
+}
+
+.achv-feed-top,
+.achv-cert-head,
+.achv-feed-meta,
+.achv-feed-stats,
+.achv-feed-footer {
+  position: relative;
+  z-index: 1;
+}
+
+.achv-feed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.achv-cert-banner-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  max-height: 44px;
+}
+
+.achv-cert-banner-img {
+  width: 152px;
+  height: 48px;
+  object-fit: cover;
+  object-position: left 44.6%;
+  display: block;
+}
+
+.achv-feed-tier-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--fc-pill-start), var(--fc-pill-end));
+  color: var(--fc-pill-ink);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px -4px var(--fc-border);
+}
+
+.achv-cert-head {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px 0;
+}
+
+.achv-cert-doc-title {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  color: var(--fc-rich);
+  line-height: 1.2;
+}
+
+.achv-cert-doc-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #475569;
+  letter-spacing: 0.02em;
+}
+
+.achv-cert-rule {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: min(220px, 70%);
+  margin: 4px 0;
+}
+
+.achv-cert-rule-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--fc-border), transparent);
+}
+
+.achv-cert-rule-diamond {
+  font-size: 9px;
+  color: var(--fc-accent);
+  line-height: 1;
+}
+
+.achv-cert-honor-kicker {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--fc-accent);
+  margin-top: 2px;
+}
+
+.achv-feed-name {
+  margin: 1px 0 0;
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 20px;
+  font-weight: 900;
+  color: #111827;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+.achv-cert-mssv {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #111827;
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.achv-feed-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.achv-feed-chip {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(2px);
+  font-size: 11.5px;
+  color: #334155;
+}
+
+.achv-feed-chip strong {
+  color: #111827;
+}
+
+.achv-feed-chip.is-accent {
+  background: var(--fc-soft);
+  border-color: var(--fc-border);
+  color: var(--fc-rich);
+  font-weight: 700;
+}
+
+.achv-feed-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.achv-feed-stat {
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  backdrop-filter: blur(2px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.achv-feed-stat.is-hero {
+  border-color: var(--fc-border);
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.achv-feed-stat-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #475569;
+}
+
+.achv-feed-stat-val {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 18px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--fc-rich);
+}
+
+.achv-feed-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fc-border);
+}
+
+.achv-cert-attest {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.achv-feed-verified {
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--fc-rich);
+}
+
+.achv-cert-attest-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #475569;
+  letter-spacing: 0.03em;
+}
+
+.achv-feed-replay-btn {
+  min-height: 36px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid #111827;
+  background: #111827;
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+  transition: filter 0.14s ease, transform 0.12s ease;
+}
+
+.achv-feed-replay-btn:hover {
+  filter: brightness(1.15);
+  transform: translateY(-1px);
+}
+
+/* Tablet & màn hình trung bình: giữ popover Share mở vào trong để không bị cắt mép phải */
+@media (max-width: 1080px) {
+  .achv-share-popover {
+    left: auto;
+    right: 0;
+    bottom: calc(100% + 12px);
+  }
+}
+
+/* Điện thoại: căn giữa tuyệt đối thẻ 9:16 và đặt nút Chia sẻ gọn gàng phía dưới đáy thẻ */
+@media (max-width: 680px) {
+  .achv-modal-backdrop {
+    padding:
+      calc(14px + env(safe-area-inset-top, 0px))
+      14px
+      calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .achv-reels-dialog {
+    width: 100%;
+  }
+
+  .achv-reels-wrap {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    width: 100%;
+  }
+
+  .achv-reels-frame {
+    height: min(
+      calc(100dvh - 134px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc((100vw - 28px) * 16 / 9)
+    );
+    width: auto;
+    max-width: calc(100vw - 28px);
+    border-radius: 20px;
+  }
+
+  .achv-reels-rail {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .achv-reels-share-orb {
+    width: 48px;
+    height: 48px;
+  }
+
+  .achv-share-popover {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    bottom: calc(100% + 12px);
+    width: min(268px, calc(100vw - 28px));
+  }
+
+  .achv-compact-dialog {
+    padding: 18px 16px;
+  }
+
+  .achv-feed-card {
+    padding: 16px 14px 14px;
+  }
+
+  .achv-cert-banner-img {
+    width: 128px;
+    height: 40px;
+  }
+
+  .achv-cert-doc-title {
+    font-size: 16px;
+    letter-spacing: 0.12em;
+  }
+
+  .achv-feed-name {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .achv-rec-dot,
+  .achv-spinner {
+    animation: none;
+  }
+
+  .achv-viewport-close-btn,
+  .achv-reels-share-orb,
+  .achv-share-item,
+  .achv-btn-primary,
+  .achv-btn-secondary,
+  .achv-btn-ghost {
+    transition: none;
+  }
+}

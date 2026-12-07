@@ -4,6 +4,7 @@ import { PermissionService, SYSTEM_ROLE_LEVELS } from './permission.service.js';
 import { MediaUploadService } from './media-upload.service.js';
 import { MediaStorageService } from './media-storage.service.js';
 import { MediaCleanupService } from './media-cleanup.service.js';
+import { compactSignatureForAttachment } from '../utils/signature-validator.js';
 
 function normalizeMssv(mssv) {
   return String(mssv || '').trim().toUpperCase();
@@ -397,6 +398,83 @@ export function isGradeCardAttachment(item) {
   return Boolean(item && typeof item === 'object' && item.type === 'grade_card');
 }
 
+export function isAchievementCardAttachment(item) {
+  return Boolean(item && typeof item === 'object' && item.type === 'achievement_card');
+}
+
+const VALID_ACHIEVEMENT_TIERS = new Set(['excellent', 'good', 'fair', 'average']);
+
+function resolveAchievementCardTier({ gpa4, gpa10 }) {
+  if (gpa4 !== null) {
+    if (gpa4 >= 3.6) return 'excellent';
+    if (gpa4 >= 3.2) return 'good';
+    if (gpa4 >= 2.5) return 'fair';
+    return 'average';
+  }
+  if (gpa10 !== null) {
+    if (gpa10 >= 9.0) return 'excellent';
+    if (gpa10 >= 8.0) return 'good';
+    if (gpa10 >= 6.5) return 'fair';
+    return 'average';
+  }
+  return 'average';
+}
+
+function classificationFromTier(tier) {
+  if (tier === 'excellent') return 'Xuất sắc';
+  if (tier === 'good') return 'Giỏi';
+  if (tier === 'fair') return 'Khá';
+  return 'Trung bình';
+}
+
+export function sanitizeAchievementCardAttachment(item, { isAnonymous = false } = {}) {
+  if (!isAchievementCardAttachment(item)) return null;
+
+  const gpa4 = parseBoundedNumber(item.gpa_4 ?? item.gpa4, 0, 4);
+  const gpa10 = parseBoundedNumber(item.gpa_10 ?? item.gpa10, 0, 10);
+  const credits = parseBoundedNumber(item.credits ?? item.earned_credits, 0, 400);
+  if (gpa4 === null && gpa10 === null && credits === null) return null;
+
+  const semestersCount = parseBoundedNumber(item.semesters_count, 0, 30);
+  const passedCourses = parseBoundedNumber(item.passed_courses, 0, 200);
+  const computedTier = resolveAchievementCardTier({ gpa4, gpa10 });
+  const tier = VALID_ACHIEVEMENT_TIERS.has(computedTier) ? computedTier : 'average';
+
+  const rawName = String(item.student_name ?? '').trim().slice(0, 120);
+  const rawMssv = String(item.mssv ?? '').trim().toUpperCase().slice(0, 32);
+  const cohort = String(item.cohort ?? '').trim().slice(0, 40);
+  const faculty = String(item.faculty ?? '').trim().slice(0, 120);
+  const major = String(item.major ?? '').trim().slice(0, 120);
+  const className = String(item.class_name ?? '').trim().slice(0, 40);
+  const rankLabel = String(item.rank_label ?? '').trim().slice(0, 80);
+  const academicYears = String(item.academic_years ?? '').trim().slice(0, 40);
+  const rawClassification = String(item.classification ?? '').trim().slice(0, 40);
+
+  const anonymous = Boolean(isAnonymous || item.is_anonymous);
+  const signature = anonymous ? null : compactSignatureForAttachment(item.signature);
+
+  return {
+    type: 'achievement_card',
+    is_anonymous: anonymous,
+    student_name: anonymous ? 'Sinh viên BDU ẩn danh' : (rawName || 'Sinh viên BDU'),
+    mssv: anonymous ? '' : rawMssv,
+    cohort,
+    faculty,
+    major,
+    class_name: anonymous ? '' : className,
+    academic_years: academicYears,
+    gpa_4: gpa4,
+    gpa_10: gpa10,
+    credits: credits !== null ? Math.round(credits * 10) / 10 : null,
+    classification: rawClassification || classificationFromTier(tier),
+    rank_label: rankLabel,
+    semesters_count: semestersCount !== null ? Math.trunc(semestersCount) : null,
+    passed_courses: passedCourses !== null ? Math.trunc(passedCourses) : null,
+    tier,
+    signature
+  };
+}
+
 export function sanitizeGradeCardAttachment(item) {
   if (!isGradeCardAttachment(item)) return null;
   const courseName = String(item.course_name ?? item.ten_mon ?? '').trim().slice(0, 160);
@@ -444,10 +522,13 @@ export function sanitizeGradeCardAttachment(item) {
  * descriptor (đã whitelist host/prefix), thẻ khoe điểm đi qua bộ kiểm tra
  * riêng, các URL khác đi qua bộ phân tích Drive/YouTube/Link như trước.
  */
-function parsePostAttachments(attachments) {
+function parsePostAttachments(attachments, { isAnonymous = false } = {}) {
   const parsed = attachments.map((item) => {
     if (isGradeCardAttachment(item)) {
       return sanitizeGradeCardAttachment(item);
+    }
+    if (isAchievementCardAttachment(item)) {
+      return sanitizeAchievementCardAttachment(item, { isAnonymous });
     }
     if (MediaUploadService.isImageAttachment(item)) {
       return MediaUploadService.sanitizeImageAttachment(item)
@@ -469,6 +550,10 @@ function parsePostAttachments(attachments) {
   const gradeCardCount = parsed.filter(isGradeCardAttachment).length;
   if (gradeCardCount > 1) {
     throw httpError('Mỗi bài viết chỉ được đính kèm tối đa 1 thẻ điểm.');
+  }
+  const achievementCardCount = parsed.filter(isAchievementCardAttachment).length;
+  if (achievementCardCount > 1) {
+    throw httpError('Mỗi bài viết chỉ được đính kèm tối đa 1 thẻ thành tích.');
   }
   return parsed;
 }
@@ -556,7 +641,11 @@ export const CommunityService = {
     if (!POST_SCOPES.has(cleanScope)) throw httpError('Phạm vi bài viết không hợp lệ.');
     if (cleanScope === 'clan' && !cleanScopeId) throw httpError('Bài viết CLB phải xác định CLB nhận bài.');
     const hasRichAttachment = Array.isArray(attachments)
-      && attachments.some((item) => MediaUploadService.isImageAttachment(item) || isGradeCardAttachment(item));
+      && attachments.some((item) => (
+        MediaUploadService.isImageAttachment(item)
+        || isGradeCardAttachment(item)
+        || isAchievementCardAttachment(item)
+      ));
     if (!cleanTitle) throw httpError('Tiêu đề bài viết không được để trống.');
     if (!cleanContent && !hasRichAttachment) throw httpError('Nội dung bài viết không được để trống.');
     if (cleanTitle.length > MAX_TITLE_LENGTH) throw httpError(`Tiêu đề không được vượt quá ${MAX_TITLE_LENGTH} ký tự.`);
@@ -592,8 +681,8 @@ export const CommunityService = {
       };
     }
 
-    // Chuẩn hóa danh sách đính kèm: ảnh R2 + Drive File/Folder/Video...
-    const parsedAttachments = parsePostAttachments(attachments);
+    // Chuẩn hóa danh sách đính kèm: ảnh R2 + thẻ điểm/thành tích + Drive/YouTube...
+    const parsedAttachments = parsePostAttachments(attachments, { isAnonymous: normalizeBoolean(isAnonymous) });
 
     let finalPinned = normalizeBoolean(isPinned);
 
@@ -1134,7 +1223,11 @@ export const CommunityService = {
     if (cleanTitle !== null && !cleanTitle) throw httpError('Tiêu đề bài viết không được để trống.');
     if (cleanTitle !== null && cleanTitle.length > MAX_TITLE_LENGTH) throw httpError(`Tiêu đề không được vượt quá ${MAX_TITLE_LENGTH} ký tự.`);
     if (cleanContent !== null && cleanContent.length > MAX_CONTENT_LENGTH) throw httpError(`Nội dung không được vượt quá ${MAX_CONTENT_LENGTH} ký tự.`);
-    const isRichAttachment = (item) => MediaUploadService.isImageAttachment(item) || isGradeCardAttachment(item);
+    const isRichAttachment = (item) => (
+      MediaUploadService.isImageAttachment(item)
+      || isGradeCardAttachment(item)
+      || isAchievementCardAttachment(item)
+    );
     if (cleanContent !== null && !cleanContent && Array.isArray(attachments) && !attachments.some(isRichAttachment)) {
       throw httpError('Nội dung bài viết không được để trống.');
     }
@@ -1145,19 +1238,30 @@ export const CommunityService = {
 
     let parsedAttachments = null;
     if (Array.isArray(attachments)) {
-      parsedAttachments = parsePostAttachments(attachments);
+      parsedAttachments = parsePostAttachments(attachments, {
+        isAnonymous: isAnonymous !== undefined ? normalizeBoolean(isAnonymous) : false
+      });
     }
 
     let previousAttachments = null;
     const updatedRow = await transaction(async (client) => {
       const postResult = await client.query(
-        'SELECT id, author_mssv, scope, scope_id, deleted_at, attachments FROM community_posts WHERE id = $1 FOR UPDATE',
+        'SELECT id, author_mssv, scope, scope_id, deleted_at, is_anonymous, attachments FROM community_posts WHERE id = $1 FOR UPDATE',
         [cleanPostId]
       );
       if (!postResult.rowCount) throw httpError('Không tìm thấy bài viết.', 404);
       const postRow = postResult.rows[0];
       if (postRow.deleted_at) throw httpError('Bài viết đã bị xoá và không thể chỉnh sửa.', 410);
       previousAttachments = postRow.attachments;
+
+      const effectiveAnonymous = isAnonymous === undefined
+        ? Boolean(postRow.is_anonymous)
+        : normalizeBoolean(isAnonymous);
+      if (Array.isArray(attachments)) {
+        parsedAttachments = parsePostAttachments(attachments, { isAnonymous: effectiveAnonymous });
+      } else if (effectiveAnonymous && Array.isArray(postRow.attachments) && postRow.attachments.some(isAchievementCardAttachment)) {
+        parsedAttachments = parsePostAttachments(postRow.attachments, { isAnonymous: true });
+      }
 
       const isAuthor = postRow.author_mssv === cleanRequester
         && (postRow.scope !== 'clan' || (await canAccessPost(postRow, cleanRequester, client)));

@@ -1,0 +1,169 @@
+/* ==========================================================================
+   Trigger button ("Chứng nhận") — Responsive & Theme-Aware (NB + Claymorphism)
+   ========================================================================== */
+
+.achv-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: var(--radius-md, 6px);
+  border: 2px solid var(--border-color, #111111);
+  background: linear-gradient(135deg, #1d4ed8 0%, #0f172a 100%);
+  color: #fef08a;
+  font-family: var(--font-display, system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: var(--nb-shadow-sm, 3px 3px 0 #111111);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.16s ease, background 0.16s ease;
+  white-space: nowrap;
+}
+
+.achv-trigger-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--nb-shadow-md, 4px 4px 0 #111111);
+  filter: brightness(1.08);
+}
+
+.achv-trigger-btn:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 var(--nb-shadow-color, #111111);
+}
+
+.achv-trigger-btn:focus-visible {
+  outline: 2.5px solid #facc15;
+  outline-offset: 2px;
+}
+
+.achv-trigger-spark {
+  color: #facc15;
+  font-size: 14px;
+  line-height: 1;
+}
+
+/* Claymorphism theme harmony: bỏ viền đen cứng, hòa hợp mặt kính xanh của Hero GPA & mặt sáng của Info */
+html[data-ui-style="claymorphism"] .hero-profile .achv-trigger-btn {
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  backdrop-filter: blur(10px);
+  box-shadow:
+    0 6px 16px rgba(15, 23, 42, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+html[data-ui-style="claymorphism"] .hero-profile .achv-trigger-btn:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 8px 20px rgba(15, 23, 42, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html[data-ui-style="claymorphism"] .hero-profile .achv-trigger-btn:active {
+  transform: translateY(1px);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.16);
+}
+
+html[data-ui-style="claymorphism"] .section-header-box .achv-trigger-btn {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 14px;
+  background: var(--clay-accent-gradient, linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%));
+  color: #ffffff;
+  box-shadow: var(--clay-shadow-btn, 0 8px 18px rgba(37, 99, 235, 0.28));
+}
+
+html[data-ui-style="claymorphism"] .section-header-box .achv-trigger-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.05);
+  box-shadow: var(--clay-shadow, 0 10px 24px rgba(37, 99, 235, 0.34));
+}
+
+/* Container wrapping protection trên /gpa và /info: chống bóp nghẹt thông tin sinh viên */
+.hero-profile:has(.achv-hero-action-slot) {
+  flex-wrap: wrap;
+}
+
+.hero-profile:has(.achv-hero-action-slot) .hero-info {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.hero-profile:has(.achv-hero-action-slot) .hero-tags {
+  flex-wrap: wrap;
+}
+
+.hero-profile:has(.achv-hero-action-slot) .hero-tags .tag {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.section-header-box:has(.achv-hero-action-slot) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+}
+
+.section-header-box:has(.achv-hero-action-slot) > div:not(.achv-hero-action-slot) {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.achv-hero-action-slot {
+  position: relative;
+  z-index: 1;
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 768px) {
+  .hero-profile:has(.achv-hero-action-slot) .hero-info {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .hero-profile:has(.achv-hero-action-slot) .achv-hero-action-slot {
+    flex: 1 0 100%;
+    width: 100%;
+    margin-left: 0;
+    margin-top: 4px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    justify-content: flex-start;
+  }
+
+  .section-header-box:has(.achv-hero-action-slot) .achv-hero-action-slot {
+    flex: 1 0 100%;
+    width: 100%;
+    margin-left: 0;
+    margin-top: 2px;
+  }
+
+  .achv-trigger-btn {
+    min-height: 44px;
+    padding: 10px 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .achv-trigger-btn {
+    transition: none;
+  }
+
+  .achv-trigger-btn:hover,
+  .achv-trigger-btn:active {
+    transform: none;
+  }
+}

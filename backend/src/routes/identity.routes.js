@@ -15,6 +15,9 @@ export function registerIdentityPortalRoutes(router) {
   router.get('/students/me/presentation', ApiController.getMyIdentityPresentation);
   router.put('/students/me/presentation', ApiController.updateMyIdentityPresentation);
   router.put('/students/me/cosmetics/frame', ApiController.updateMyEquippedFrame);
+  router.get('/students/me/signature', ApiController.getMySignature);
+  router.put('/students/me/signature', ApiController.saveMySignature);
+  router.delete('/students/me/signature', ApiController.deleteMySignature);
   router.get('/identity/frames', ApiController.getIdentityFrames);
   router.get('/students/search', ApiController.searchActiveStudents);
   router.get('/students/:mssv/profile', ApiController.getStudentProfile);

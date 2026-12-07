@@ -1,8 +1,12 @@
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getProfile } from '../../api/academics.js';
 import { getMyIdentityPresentation } from '../../api/identity.js';
 import { useAuth, useToasts } from '../../app/providers.jsx';
 import { SkeletonBlock } from '../../components/feedback/Loading.jsx';
+import '../achievement-showcase/achievement-trigger.css';
+
+const AchievementShowcaseModal = lazy(() => import('../achievement-showcase/AchievementShowcaseModal.jsx'));
 
 const PROFILE_RECORD_KEYS = ['ds_thong_tin_sinh_vien', 'thong_tin_sinh_vien', 'student', 'sinh_vien'];
 const PROFILE_FIELD_KEYS = new Set([
@@ -104,6 +108,8 @@ function InfoPageSkeleton() {
 export default function InfoPage() {
   const auth = useAuth();
   const { notify } = useToasts();
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const showcaseOpenerRef = useRef(null);
 
   const profile = useQuery({
     queryKey: ['profile', auth.user?.mssv],
@@ -158,6 +164,18 @@ export default function InfoPage() {
         <div>
           <h2 className="section-title">Lý Lịch & Hồ Sơ Sinh Viên</h2>
           <p className="section-desc">Thông tin học vụ cá nhân được đồng bộ từ cổng quản lý sinh viên BDU</p>
+        </div>
+        <div className="achv-hero-action-slot">
+          <button
+            ref={showcaseOpenerRef}
+            id="btn-info-achievement-showcase"
+            type="button"
+            className="achv-trigger-btn"
+            onClick={() => setShowcaseOpen(true)}
+          >
+            <span className="achv-trigger-spark" aria-hidden="true">✦</span>
+            <span>Chứng nhận</span>
+          </button>
         </div>
       </div>
 
@@ -332,6 +350,16 @@ export default function InfoPage() {
           </div>
         </div>
       </div>
+
+      {showcaseOpen && (
+        <Suspense fallback={null}>
+          <AchievementShowcaseModal
+            open={showcaseOpen}
+            onClose={() => setShowcaseOpen(false)}
+            openerRef={showcaseOpenerRef}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

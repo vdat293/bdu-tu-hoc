@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getGrades, getMyAcademicRanking, getProfile } from '../../api/academics.js';
@@ -12,6 +12,9 @@ import AvatarCropDialog from '../../components/identity/AvatarCropDialog.jsx';
 import AvatarManagerDialog from '../../components/identity/AvatarManagerDialog.jsx';
 import GradeShareCard, { buildGradeCardPayload } from '../../components/grades/GradeShareCard.jsx';
 import { SkeletonBlock } from '../../components/feedback/Loading.jsx';
+import '../achievement-showcase/achievement-trigger.css';
+
+const AchievementShowcaseModal = lazy(() => import('../achievement-showcase/AchievementShowcaseModal.jsx'));
 import GpaTrendChart from './GpaTrendChart.jsx';
 import GradeDistChart from './GradeDistChart.jsx';
 import {
@@ -308,6 +311,8 @@ export default function GpaPage() {
   };
 
   const [avatarManagerOpen, setAvatarManagerOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const showcaseOpenerRef = useRef(null);
 
   const pickAvatarFromDevice = () => {
     setAvatarManagerOpen(false);
@@ -643,6 +648,18 @@ export default function GpaPage() {
                 Email: <span id="hero-email">{userEmail}</span>
               </span>
             </div>
+          </div>
+          <div className="achv-hero-action-slot">
+            <button
+              ref={showcaseOpenerRef}
+              id="btn-open-achievement-showcase"
+              type="button"
+              className="achv-trigger-btn"
+              onClick={() => setShowcaseOpen(true)}
+            >
+              <span className="achv-trigger-spark" aria-hidden="true">✦</span>
+              <span>Chứng nhận</span>
+            </button>
           </div>
         </div>
 
@@ -1480,6 +1497,16 @@ export default function GpaPage() {
         onCancel={cancelAvatarCrop}
         onConfirm={confirmAvatarCrop}
       />
+
+      {showcaseOpen && (
+        <Suspense fallback={null}>
+          <AchievementShowcaseModal
+            open={showcaseOpen}
+            onClose={() => setShowcaseOpen(false)}
+            openerRef={showcaseOpenerRef}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -42,6 +42,9 @@ import AvatarCropDialog from '../../components/identity/AvatarCropDialog.jsx';
 import AvatarManagerDialog from '../../components/identity/AvatarManagerDialog.jsx';
 import { useConfirm } from '../../components/feedback/ConfirmDialog.jsx';
 import GradeShareCard from '../../components/grades/GradeShareCard.jsx';
+import AchievementShareCard from '../achievement-showcase/AchievementShareCard.jsx';
+
+const AchievementShowcaseModal = lazy(() => import('../achievement-showcase/AchievementShowcaseModal.jsx'));
 import MentionAutocomplete from './MentionAutocomplete.jsx';
 import { renderContentWithMentions } from './renderMentions.jsx';
 import {
@@ -306,10 +309,13 @@ function FacebookLinkPreview({ attachment }) {
   );
 }
 
-function AttachmentRenderer({ attachment }) {
+function AttachmentRenderer({ attachment, onReplayAchievement }) {
   if (!attachment) return null;
   if (attachment.type === 'grade_card') {
     return <GradeShareCard card={attachment} compact />;
+  }
+  if (attachment.type === 'achievement_card') {
+    return <AchievementShareCard card={attachment} onReplay={onReplayAchievement} />;
   }
   const targetUrl = attachment.direct_url || attachment.url || '#';
   const isVideo = attachment.type === 'youtube' || attachment.type === 'video';
@@ -357,7 +363,7 @@ function AttachmentRenderer({ attachment }) {
  * Ảnh gom thành lưới như Facebook; các đính kèm khác render riêng.
  * Link bài gốc Facebook không hiện thành thẻ nữa — nó nằm ở tên tác giả.
  */
-function PostAttachments({ attachments, sourceUrl = null }) {
+function PostAttachments({ attachments, sourceUrl = null, onReplayAchievement }) {
   // Ảnh nhập từ Facebook nằm ở `/media/fb-import/...` và có thể đã mất file;
   // ảnh tải lỗi bị loại khỏi lưới để không hiện icon vỡ (lưới tự co lại/ẩn).
   const [failedUrls, setFailedUrls] = useState(() => new Set());
@@ -399,6 +405,7 @@ function PostAttachments({ attachments, sourceUrl = null }) {
             <AttachmentRenderer
               key={`${item.type || 'att'}-${item.course_code || item.url || ''}-${index}`}
               attachment={item}
+              onReplayAchievement={onReplayAchievement}
             />
           ))}
         </div>
@@ -778,14 +785,18 @@ function PostOptionsMenu({ post, open, onToggle, onEdit, onDelete, pending }) {
   );
 }
 
-function PostContent({ post }) {
+function PostContent({ post, onReplayAchievement }) {
   return (
     <>
       {post.title && post.title !== 'BDU Confession' && (
         <h4 className="fbc-post-title">{post.title}</h4>
       )}
       {post.content && <p className="fbc-post-text">{renderContentWithMentions(post.content, post.mentions)}</p>}
-      <PostAttachments attachments={post.attachments} sourceUrl={facebookSourceUrl(post)} />
+      <PostAttachments
+        attachments={post.attachments}
+        sourceUrl={facebookSourceUrl(post)}
+        onReplayAchievement={onReplayAchievement}
+      />
     </>
   );
 }
@@ -861,7 +872,8 @@ function PostDetailModal({
   dialogRef,
   closeButtonRef,
   composerInputRef,
-  optionsMenu = null
+  optionsMenu = null,
+  onReplayAchievement = null
 }) {
   if (!post) return null;
 
@@ -910,7 +922,7 @@ function PostDetailModal({
           {optionsMenu}
         </PostHeaderBlock>
 
-        <PostContent post={post} />
+        <PostContent post={post} onReplayAchievement={onReplayAchievement} />
         <PostStats post={post} onOpenComments={focusComposer} />
         <PostActionBar
           post={post}
@@ -1100,6 +1112,10 @@ export default function ConfessionPage() {
   };
 
   const [avatarManagerOpen, setAvatarManagerOpen] = useState(false);
+  const [replayAchievement, setReplayAchievement] = useState(null);
+  const openAchievementReplay = useCallback((profile, signature) => {
+    setReplayAchievement({ profile, signature });
+  }, []);
 
   const pickAvatarFromDevice = () => {
     setAvatarManagerOpen(false);
@@ -1205,8 +1221,8 @@ export default function ConfessionPage() {
     if (editPostId === null) return;
     const content = editDraft.content.trim();
     const existingImages = (editDraft.attachments || []).filter((item) => item?.type === 'image' && item.url);
-    const hasGradeCard = (editDraft.attachments || []).some((item) => item?.type === 'grade_card');
-    if (!content && existingImages.length === 0 && editImages.images.length === 0 && !hasGradeCard) {
+    const hasRichCard = (editDraft.attachments || []).some((item) => item?.type === 'grade_card' || item?.type === 'achievement_card');
+    if (!content && existingImages.length === 0 && editImages.images.length === 0 && !hasRichCard) {
       notify('Vui lòng nhập nội dung bài viết.', 'warning');
       return;
     }
@@ -1647,7 +1663,7 @@ export default function ConfessionPage() {
                       />
                     </PostHeaderBlock>
 
-                    <PostContent post={post} />
+                    <PostContent post={post} onReplayAchievement={openAchievementReplay} />
                     <PostStats post={post} onOpenComments={(event) => openPostComments(post.id, event)} />
                     <PostActionBar
                       post={post}
@@ -1672,6 +1688,7 @@ export default function ConfessionPage() {
             viewer={identityUser}
             presentation={presentation}
             onClose={closePostModal}
+            onReplayAchievement={openAchievementReplay}
             onLike={() => like.mutate(openPost.id)}
             onShare={() => sharePost(openPost.id)}
             likePending={like.isPending}
@@ -2347,6 +2364,17 @@ export default function ConfessionPage() {
         onCancel={cancelAvatarCrop}
         onConfirm={confirmAvatarCrop}
       />
+
+      {replayAchievement && (
+        <Suspense fallback={null}>
+          <AchievementShowcaseModal
+            open={Boolean(replayAchievement)}
+            onClose={() => setReplayAchievement(null)}
+            externalProfile={replayAchievement.profile}
+            externalSignature={replayAchievement.signature}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

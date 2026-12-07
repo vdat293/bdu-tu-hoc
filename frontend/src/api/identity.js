@@ -42,3 +42,24 @@ export async function deleteMyAvatar(token) {
   });
   return unwrap(data, data);
 }
+
+export async function getMySignature(token, { signal } = {}) {
+  const data = await request('/api/students/me/signature', {
+    token, signal, defaultMessage: 'Không thể tải chữ ký mẫu.'
+  });
+  return unwrap(data, { exists: false, signature: null });
+}
+
+export async function saveMySignature(token, signature) {
+  const data = await request('/api/students/me/signature', {
+    method: 'PUT', token, body: { signature }, defaultMessage: 'Không thể lưu chữ ký mẫu.'
+  });
+  return unwrap(data, data);
+}
+
+export async function deleteMySignature(token) {
+  const data = await request('/api/students/me/signature', {
+    method: 'DELETE', token, defaultMessage: 'Không thể xóa chữ ký mẫu.'
+  });
+  return unwrap(data, data);
+}

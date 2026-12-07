@@ -10,6 +10,7 @@ import { BduService } from '../../services/bdu.service.js';
 import { BduIdentityService } from '../../services/bdu-identity.service.js';
 import { IdentityPresentationService } from '../../services/identity-presentation.service.js';
 import { IdentityAdminService } from '../../services/identity-admin.service.js';
+import { StudentSignatureService } from './student-signature.service.js';
 import { CommunityRealtime } from '../../services/community-realtime.service.js';
 import { AcademicSnapshotService } from '../../services/academic-snapshot.service.js';
 import { AcademicRankingService } from '../../services/academic-ranking.service.js';
@@ -349,6 +350,49 @@ export const IdentityController = {
       return res.status(err.status || 500).json({
         result: false,
         message: err.message || 'Không thể tìm kiếm sinh viên.'
+      });
+    }
+  },
+
+  async getMySignature(req, res) {
+    try {
+      res.setHeader('Cache-Control', 'private, no-store');
+      const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
+      const data = await StudentSignatureService.getSignature(mssv);
+      return res.json({ result: true, data });
+    } catch (err) {
+      return res.status(err.status || 500).json({
+        result: false,
+        message: err.message || 'Không thể tải chữ ký mẫu.'
+      });
+    }
+  },
+
+  async saveMySignature(req, res) {
+    try {
+      res.setHeader('Cache-Control', 'private, no-store');
+      const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
+      const payload = req.body?.signature ?? req.body;
+      const data = await StudentSignatureService.saveSignature(mssv, payload);
+      return res.json({ result: true, data });
+    } catch (err) {
+      return res.status(err.status || 500).json({
+        result: false,
+        message: err.message || 'Không thể lưu chữ ký mẫu.'
+      });
+    }
+  },
+
+  async deleteMySignature(req, res) {
+    try {
+      res.setHeader('Cache-Control', 'private, no-store');
+      const mssv = await BduIdentityService.resolveVerifiedMssv(req.headers.authorization);
+      const data = await StudentSignatureService.deleteSignature(mssv);
+      return res.json({ result: true, data });
+    } catch (err) {
+      return res.status(err.status || 500).json({
+        result: false,
+        message: err.message || 'Không thể xóa chữ ký mẫu.'
       });
     }
   },
