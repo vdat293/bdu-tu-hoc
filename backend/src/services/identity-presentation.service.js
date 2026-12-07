@@ -1,4 +1,5 @@
 import { isDatabaseConfigured, query } from '../db/database.js';
+import { MediaStorageService } from './media-storage.service.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -517,10 +518,20 @@ function mapPresentationRow(row) {
   const hasTtcds = availableTitles.some((t) => t.id === 'title:ttcds' || t.id === 'achievement:ttcds' || String(t.label || '').toUpperCase().includes('TTCDS'))
     || (process.env.SYSTEM_OWNER_MSSV && normalizeMssv(row.mssv) === normalizeMssv(process.env.SYSTEM_OWNER_MSSV));
 
+  const overrideProxyUrl = (() => {
+    if (!row.avatar_override_url) return null;
+    const key = MediaStorageService.normalizeKey(row.avatar_override_storage_key)
+      || MediaStorageService.keyFromUrl(row.avatar_override_url, { allowedPrefixes: ['avatars/'] });
+    if (!key || !key.startsWith('avatars/')) return null;
+    const { proxyPath } = MediaStorageService.getConfig();
+    return `${proxyPath}/${key}`;
+  })();
+
   return {
     mssv: row.mssv,
     name: row.full_name || row.mssv,
     avatar_url: row.avatar_override_url || row.bdu_avatar_url || null,
+    avatar_proxy_url: overrideProxyUrl,
     avatar_source: row.avatar_override_url ? 'override' : (row.bdu_avatar_url ? 'bdu' : 'initials'),
     avatar_updated_at: row.avatar_override_updated_at || null,
     // Keep the last successfully synced academic snapshot available to the
@@ -645,6 +656,7 @@ async function readPresentationRows(mssvs, { includeCatalog = true } = {}) {
       students.full_name,
       students.avatar_url AS bdu_avatar_url,
       avatar_overrides.url_img AS avatar_override_url,
+      avatar_overrides.storage_key AS avatar_override_storage_key,
       avatar_overrides.updated_at AS avatar_override_updated_at,
       students.displayed_title_ids,
       students.equipped_frame_id,

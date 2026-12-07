@@ -16,6 +16,8 @@ import {
 import {
   buildAchievementCardPayload,
   buildAchievementProfile,
+  deriveSameOriginAvatarProxyUrl,
+  profileFromAchievementAttachment,
   resolveAchievementTier,
   resolveStudentClassCode,
   resolveStudentHonorTitle
@@ -251,6 +253,40 @@ describe('achievementData & AchievementShareCard', () => {
     expect(profile.gpa4).toBe(3.64);
     expect(profile.credits).toBe(101);
     expect(profile.avatarUrl).toBe('/media/r2/avatars/custom-override.webp');
+
+    // Môi trường prod dùng R2_PUBLIC_BASE_URL (CDN cross-origin): chứng nhận vẫn phải ưu tiên
+    // đường dẫn proxy same-origin (`/media/r2/avatars/...`) trước CDN và trước ảnh thẻ BDU.
+    const prodProfile = buildAchievementProfile({
+      user: { mssv: '24050126', name: 'Nguyễn Vũ Đạt' },
+      profileResponse: {
+        data: { ho_ten: 'Nguyễn Vũ Đạt', lop: '27TH03' },
+        student_image: 'data:image/jpeg;base64,BDU_ID_PHOTO'
+      },
+      presentation: {
+        avatar_source: 'override',
+        avatar_url: 'https://cdn.bdutuhoc.com/avatars/24050126/abc123.webp',
+        avatar_proxy_url: '/media/r2/avatars/24050126/abc123.webp'
+      }
+    });
+    expect(prodProfile.avatarUrl).toBe('/media/r2/avatars/24050126/abc123.webp');
+    expect(prodProfile.avatarCandidates[0]).toBe('/media/r2/avatars/24050126/abc123.webp');
+    expect(prodProfile.avatarCandidates[1]).toBe('https://cdn.bdutuhoc.com/avatars/24050126/abc123.webp');
+    expect(prodProfile.avatarCandidates[2]).toBe('data:image/jpeg;base64,BDU_ID_PHOTO');
+
+    // Trường hợp cache cũ chưa có avatar_proxy_url: tự suy ra `/media/r2/avatars/...` từ URL CDN R2
+    expect(deriveSameOriginAvatarProxyUrl('https://pub-12345.r2.dev/avatars/24050126/abc123.webp'))
+      .toBe('/media/r2/avatars/24050126/abc123.webp');
+    expect(deriveSameOriginAvatarProxyUrl('https://sv.bdu.edu.vn/avatars/24050126/abc123.jpg')).toBe('');
+
+    const replayWithAuthor = profileFromAchievementAttachment(
+      { type: 'achievement_card', student_name: 'Nguyễn Vũ Đạt', gpa_4: 3.7, tier: 'excellent' },
+      { photo_url: 'https://cdn.bdutuhoc.com/avatars/24050126/abc123.webp', avatar_proxy_url: '/media/r2/avatars/24050126/abc123.webp' }
+    );
+    expect(replayWithAuthor.avatarUrl).toBe('/media/r2/avatars/24050126/abc123.webp');
+    expect(replayWithAuthor.avatarCandidates).toEqual([
+      '/media/r2/avatars/24050126/abc123.webp',
+      'https://cdn.bdutuhoc.com/avatars/24050126/abc123.webp'
+    ]);
 
     const anonPayload = buildAchievementCardPayload(profile, MOCK_SIG, { isAnonymous: true });
     expect(anonPayload.student_name).toBe('Sinh viên BDU ẩn danh');

@@ -53,26 +53,75 @@ const FONT_MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monosp
 
 const imageCache = new Map();
 
-export function loadCanvasSafeImage(url) {
-  if (!url || typeof window === 'undefined' || typeof window.Image !== 'function') return Promise.resolve(null);
-  if (imageCache.has(url)) return imageCache.get(url);
+function isSameOriginCanvasUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return false;
+  if (raw.startsWith('data:') || raw.startsWith('blob:')) return true;
+  if (raw.startsWith('/') && !raw.startsWith('//')) return true;
+  if (typeof window === 'undefined' || !window.location?.origin) return false;
+  try {
+    return new URL(raw, window.location.origin).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
 
-  const promise = new Promise((resolve) => {
+function appendCorsCacheBuster(url) {
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set('_bdu_cors', '1');
+    return parsed.toString();
+  } catch {
+    return `${url}${url.includes('?') ? '&' : '?'}_bdu_cors=1`;
+  }
+}
+
+function loadImageOnce(src, { useCors }) {
+  return new Promise((resolve) => {
     const img = new window.Image();
-    if (!String(url).startsWith('data:') && !String(url).startsWith('blob:')) {
-      img.crossOrigin = 'anonymous';
-    }
+    if (useCors) img.crossOrigin = 'anonymous';
     img.decoding = 'async';
     img.onload = () => {
       if (img.naturalWidth > 0 && img.naturalHeight > 0) resolve(img);
       else resolve(null);
     };
     img.onerror = () => resolve(null);
-    img.src = url;
+    img.src = src;
   });
+}
+
+export function loadCanvasSafeImage(url) {
+  if (!url || typeof window === 'undefined' || typeof window.Image !== 'function') return Promise.resolve(null);
+  if (imageCache.has(url)) return imageCache.get(url);
+
+  const sameOrigin = isSameOriginCanvasUrl(url);
+  const promise = (async () => {
+    if (sameOrigin) {
+      const img = await loadImageOnce(url, { useCors: false });
+      if (!img) imageCache.delete(url);
+      return img;
+    }
+
+    // Ảnh cross-origin (vd CDN R2 trên prod): tải với crossOrigin='anonymous' để giữ canvas sạch.
+    // Nếu thất bại do trình duyệt đã cache bản non-CORS từ thẻ <img> khác, thử lại 1 lần có cache-buster.
+    let img = await loadImageOnce(url, { useCors: true });
+    if (!img) {
+      img = await loadImageOnce(appendCorsCacheBuster(url), { useCors: true });
+    }
+    if (!img) imageCache.delete(url);
+    return img;
+  })();
 
   imageCache.set(url, promise);
   return promise;
+}
+
+async function loadFirstAvailableImage(urls) {
+  for (const url of urls) {
+    const img = await loadCanvasSafeImage(url);
+    if (img) return img;
+  }
+  return null;
 }
 
 export async function preloadShowcaseAssets(profile) {
@@ -84,16 +133,16 @@ export async function preloadShowcaseAssets(profile) {
     ? profile.avatarCandidates
     : [profile?.avatarUrl].filter(Boolean);
 
-  const [logoImg, bannerImg, ...loadedAvatars] = await Promise.all([
+  const [logoImg, bannerImg, avatarImg] = await Promise.all([
     loadCanvasSafeImage(BDU_LOGO_URL),
     loadCanvasSafeImage(BDU_BANNER_URL),
-    ...avatarUrls.map((u) => loadCanvasSafeImage(u))
+    loadFirstAvailableImage(avatarUrls)
   ]);
 
   return {
     logoImg,
     bannerImg,
-    avatarImg: loadedAvatars.find(Boolean) || null
+    avatarImg
   };
 }
 

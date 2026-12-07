@@ -140,6 +140,7 @@ export default function AchievementShowcaseModal({
       cr: profile.credits,
       rk: profile.rankLabel,
       av: profile.avatarUrl,
+      avc: (profile.avatarCandidates || []).join('|'),
       sp: savedSignature?.penStyle || '',
       sw: savedSignature?.strokeWidth || 0,
       sc: savedSignature?.strokes?.length || 0,

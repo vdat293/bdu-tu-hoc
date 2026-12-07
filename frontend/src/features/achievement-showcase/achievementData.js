@@ -317,6 +317,27 @@ function formatHighlightRank(rankingData) {
 }
 
 /**
+ * Chuyển URL CDN R2 (`https://.../avatars/<mssv>/<file>`) sang đường dẫn proxy
+ * same-origin (`/media/r2/avatars/...`) để Canvas 2D / WebGL / xuất PNG & Video
+ * trong môi trường production không bị lỗi CORS hoặc taint canvas.
+ */
+export function deriveSameOriginAvatarProxyUrl(url) {
+  const raw = String(url || '').trim();
+  if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return '';
+  if (/^\/media\/r2\/avatars\/[A-Za-z0-9][A-Za-z0-9._/-]*$/i.test(raw)) return raw;
+  if (!/^https?:\/\//i.test(raw)) return '';
+  try {
+    const parsed = new URL(raw);
+    if (/(?:^|\.)sv\.bdu\.edu\.vn$/i.test(parsed.hostname)) return '';
+    const match = parsed.pathname.match(/\/(avatars\/[A-Za-z0-9][A-Za-z0-9._/-]*)$/);
+    if (!match || match[1].includes('..')) return '';
+    return `/media/r2/${match[1]}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Gộp toàn bộ nguồn dữ liệu học vụ BDU của sinh viên thành `AchievementProfile` thống nhất.
  */
 export function buildAchievementProfile({
@@ -366,10 +387,18 @@ export function buildAchievementProfile({
 
   const rankInfo = formatHighlightRank(rankingData);
 
-  // Đồng bộ tuyệt đối với ảnh đang tải/hiển thị trên /gpa và Confession:
-  // ưu tiên getIdentityPhoto (ảnh tự upload -> ảnh presentation) rồi mới tới ảnh profile BDU
+  // Đồng bộ tuyệt đối với ảnh đại diện người dùng tự upload (cả dev và prod):
+  // 1) Ưu tiên đường dẫn proxy same-origin (`/media/r2/avatars/...`) để Canvas 2D/WebGL
+  //    và xuất PNG/Video không bao giờ bị lỗi CORS với CDN R2 trên production.
+  // 2) Tiếp đến URL ảnh tự upload trực tiếp (presentation.avatar_url / identityPhoto).
+  // 3) Cuối cùng mới fallback về ảnh thẻ từ cổng BDU (student_image).
   const identityPhoto = getIdentityPhoto(user, presentation);
+  const uploadedProxyUrl = presentation?.avatar_proxy_url
+    || deriveSameOriginAvatarProxyUrl(presentation?.avatar_url)
+    || deriveSameOriginAvatarProxyUrl(identityPhoto);
   const avatarCandidates = [...new Set([
+    uploadedProxyUrl,
+    presentation?.avatar_source === 'override' ? presentation?.avatar_url : '',
     identityPhoto,
     presentation?.avatar_url,
     profileResponse?.student_image,
@@ -412,7 +441,7 @@ export function buildAchievementProfile({
 }
 
 /** Chuyển attachment `achievement_card` từ Confession thành `AchievementProfile` để phát lại 3D 9:16. */
-export function profileFromAchievementAttachment(card = {}) {
+export function profileFromAchievementAttachment(card = {}, author = null) {
   const tier = ACHIEVEMENT_TIER_THEMES[card.tier]
     ? card.tier
     : resolveAchievementTier({ gpa4: card.gpa_4, gpa10: card.gpa_10 });
@@ -420,6 +449,15 @@ export function profileFromAchievementAttachment(card = {}) {
   const fullName = card.is_anonymous
     ? 'Sinh viên BDU ẩn danh'
     : (card.student_name || 'Sinh viên BDU');
+
+  const rawAuthorPhoto = card.is_anonymous ? '' : (author?.photo_url || card.avatar_url || '');
+  const avatarCandidates = card.is_anonymous
+    ? []
+    : [...new Set([
+      author?.avatar_proxy_url || card.avatar_proxy_url || '',
+      deriveSameOriginAvatarProxyUrl(rawAuthorPhoto),
+      rawAuthorPhoto
+    ].filter(Boolean))];
 
   return {
     fullName,
@@ -440,8 +478,8 @@ export function profileFromAchievementAttachment(card = {}) {
     rankTopCaption: card.rank_label ? 'Bảng xếp hạng BDU' : '',
     semestersCount: Number(card.semesters_count) || 0,
     passedCourses: Number(card.passed_courses) || 0,
-    avatarUrl: '',
-    avatarCandidates: [],
+    avatarUrl: avatarCandidates[0] || '',
+    avatarCandidates,
     selectedTitles: [],
     isAnonymous: Boolean(card.is_anonymous)
   };

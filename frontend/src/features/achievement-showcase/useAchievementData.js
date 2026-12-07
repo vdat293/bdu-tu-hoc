@@ -77,7 +77,7 @@ export function useAchievementData({ enabled = true } = {}) {
     queryFn: ({ signal }) => getMyIdentityPresentation(token, { signal }),
     enabled: active,
     staleTime: 5 * 60 * 1000,
-    retry: false
+    retry: 1
   });
 
   const signatureQuery = useQuery({

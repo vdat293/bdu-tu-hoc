@@ -132,6 +132,7 @@ async function enrichCommunityIdentities(records) {
       author: {
         ...record.author,
         photo_url: presentation.avatar_url,
+        avatar_proxy_url: presentation.avatar_proxy_url || null,
         avatar_source: presentation.avatar_source,
         titles: presentation.selected_titles,
         equipped_frame_id: presentation.equipped_frame_id || null

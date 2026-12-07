@@ -23,8 +23,8 @@ function signatureToSvgPaths(signature) {
  * Bố cục trang trọng kiểu văn bằng chứng nhận, Logo BDU và chữ ký tay sinh viên
  * nằm tinh tế dưới lớp nền giấy ngà.
  */
-export default function AchievementShareCard({ card, onReplay }) {
-  const profile = useMemo(() => profileFromAchievementAttachment(card), [card]);
+export default function AchievementShareCard({ card, author = null, onReplay }) {
+  const profile = useMemo(() => profileFromAchievementAttachment(card, author), [card, author]);
   const theme = getTierTheme(profile.tier);
   const honorTitle = resolveStudentHonorTitle(profile);
   const sigPaths = useMemo(

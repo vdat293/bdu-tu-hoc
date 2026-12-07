@@ -309,13 +309,13 @@ function FacebookLinkPreview({ attachment }) {
   );
 }
 
-function AttachmentRenderer({ attachment, onReplayAchievement }) {
+function AttachmentRenderer({ attachment, author = null, onReplayAchievement }) {
   if (!attachment) return null;
   if (attachment.type === 'grade_card') {
     return <GradeShareCard card={attachment} compact />;
   }
   if (attachment.type === 'achievement_card') {
-    return <AchievementShareCard card={attachment} onReplay={onReplayAchievement} />;
+    return <AchievementShareCard card={attachment} author={author} onReplay={onReplayAchievement} />;
   }
   const targetUrl = attachment.direct_url || attachment.url || '#';
   const isVideo = attachment.type === 'youtube' || attachment.type === 'video';
@@ -363,7 +363,7 @@ function AttachmentRenderer({ attachment, onReplayAchievement }) {
  * Ảnh gom thành lưới như Facebook; các đính kèm khác render riêng.
  * Link bài gốc Facebook không hiện thành thẻ nữa — nó nằm ở tên tác giả.
  */
-function PostAttachments({ attachments, sourceUrl = null, onReplayAchievement }) {
+function PostAttachments({ attachments, sourceUrl = null, author = null, onReplayAchievement }) {
   // Ảnh nhập từ Facebook nằm ở `/media/fb-import/...` và có thể đã mất file;
   // ảnh tải lỗi bị loại khỏi lưới để không hiện icon vỡ (lưới tự co lại/ẩn).
   const [failedUrls, setFailedUrls] = useState(() => new Set());
@@ -405,6 +405,7 @@ function PostAttachments({ attachments, sourceUrl = null, onReplayAchievement })
             <AttachmentRenderer
               key={`${item.type || 'att'}-${item.course_code || item.url || ''}-${index}`}
               attachment={item}
+              author={author}
               onReplayAchievement={onReplayAchievement}
             />
           ))}
@@ -795,6 +796,7 @@ function PostContent({ post, onReplayAchievement }) {
       <PostAttachments
         attachments={post.attachments}
         sourceUrl={facebookSourceUrl(post)}
+        author={post.author}
         onReplayAchievement={onReplayAchievement}
       />
     </>
