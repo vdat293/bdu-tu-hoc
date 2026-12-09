@@ -19,7 +19,7 @@ export default function BlockNote({ block, feIp }) {
   const text = typeof raw === 'string' && feIp
     ? raw.replace(/http:\/\/FE_IP:3000\//g, `http://${feIp}:3000/`)
     : raw;
-  const copyCode = block?.copyCode !== false;
+  const copyCode = block?.copyCode === true;
   return (
     <div id={block?.id} tabIndex={block?.id ? -1 : undefined} className={`guide-block-note ${tone}`.trim()}>
       {block?.title && (

@@ -109,7 +109,7 @@ function renderSegments(input, { copyCode, insideLink }, keyPrefix) {
   ));
 }
 
-export default function RichText({ text, copyCode = true }) {
+export default function RichText({ text, copyCode = false }) {
   const content = String(text ?? '');
   if (!content) return null;
   const lines = content.split('\n');

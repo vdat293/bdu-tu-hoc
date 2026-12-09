@@ -2,7 +2,7 @@ import RichText from './RichText.jsx';
 
 export default function BlockList({ block }) {
   const items = Array.isArray(block?.items) ? block.items : [];
-  const copyCode = block?.copyCode !== false;
+  const copyCode = block?.copyCode === true;
   const ListTag = block?.ordered ? 'ol' : 'ul';
 
   return (

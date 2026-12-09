@@ -92,7 +92,7 @@ export default function BlockArchitecture({ block }) {
               </div>
               <div className="guide-arch-node is-s3">
                 <strong>Amazon S3 (Tùy chọn)</strong>
-                <span>Bucket riêng tại Singapore (`ap-southeast-1`)</span>
+                <span><RichText text="Bucket riêng tại Singapore (`ap-southeast-1`)" /></span>
                 <span><RichText text="Lưu ảnh minh chứng trong `anh/` qua `bdu-be-role`" /></span>
               </div>
             </div>

@@ -1393,9 +1393,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     expect(mocks.notify).toHaveBeenCalledWith(expect.not.stringMatching(/CloudShell/i), 'success');
   });
 
-  it('renders BlockTable, BlockList and BlockArchitecture with 1-click inline code copy', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
+  it('renders BlockTable, BlockList and BlockArchitecture with clean inline code (no inline copy buttons by default)', () => {
     renderWithClient(
       <>
         <BlockRenderer
@@ -1421,11 +1419,10 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     );
 
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sao chép 8000' })).toBeInTheDocument();
+    expect(screen.getAllByText('bdu-sg-be')[0].tagName).toBe('CODE');
+    expect(screen.getByText('8000').tagName).toBe('CODE');
     expect(screen.getByRole('region', { name: /Sơ đồ kiến trúc 3 tầng/ })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Sao chép 8000' }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith('8000'));
+    expect(screen.queryByRole('button', { name: /Sao chép/i })).not.toBeInTheDocument();
   });
 
   it('switches BlockCodeTabs between Windows CMD and Git Bash and copies active tab command', async () => {
