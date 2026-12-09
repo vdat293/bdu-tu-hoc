@@ -46,7 +46,10 @@ const CAMERA_DISTANCE = 3.7;
 const CAMERA_HEIGHT = 1.22;
 const LOOK_TARGET_Y = 0.86;
 const STAGE_ASPECT = 470 / 300;
-const MAX_PIXEL_RATIO = 2;
+const MAX_PIXEL_RATIO = 1.5;
+const IDLE_FRAME_MS = 1000 / 30;
+const ACTIVE_FRAME_MS = 1000 / 60;
+const ACTIVE_HOLD_MS = 1200;
 
 const HOVER_SCALE = 1.045;
 const SIT_ANCHOR_X = 0.45;
@@ -65,12 +68,12 @@ function easeInOut(value) {
   return t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2;
 }
 
-async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, onUnsupported, debugRef, debugEnabled }) {
+async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, onUnsupported, debugRef, debugEnabled, wakeRef }) {
   // Người dùng bật giảm chuyển động: vẫn dựng cảnh nhưng ở chế độ tĩnh.
   const calmMotion = shouldReduceMotion();
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   } catch {
     // Máy không tạo được WebGL: báo rõ lý do để `?scene3d-debug` hiện được.
     onUnsupported?.('webgl');
@@ -94,7 +97,7 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
   const keyLight = new THREE.DirectionalLight(0xfff1e6, 1.5);
   keyLight.position.set(2.6, 3.4, 2.9);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.mapSize.set(512, 512);
   keyLight.shadow.camera.left = -1.8;
   keyLight.shadow.camera.right = 1.8;
   keyLight.shadow.camera.top = 1.9;
@@ -263,10 +266,22 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
   const bookRestQuaternion = new THREE.Quaternion();
   const workingPosition = new THREE.Vector3();
   const workingQuaternion = new THREE.Quaternion();
+  const chestPos = new THREE.Vector3();
+  const badgeEuler = new THREE.Euler();
   const upAxis = new THREE.Vector3(0, 1, 0);
+  const xAxis = new THREE.Vector3(1, 0, 0);
+  const carryTiltQuaternion = new THREE.Quaternion().setFromAxisAngle(xAxis, -0.3);
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
   const tiltQuaternion = new THREE.Quaternion();
+  const interactiveMeshes = [];
+  props.interactive.forEach(({ group }) => {
+    group.traverse((node) => {
+      if (node.isMesh && !node.userData?.isOutline) {
+        interactiveMeshes.push(node);
+      }
+    });
+  });
 
   // Kích thước canvas: đo lại mỗi khi khung chứa đổi kích thước, không chỉ một
   // lần lúc khởi động. Nếu lúc khởi động panel chưa có bố cục (CSS chưa áp xong,
@@ -296,7 +311,7 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
     debugLast = now;
     const gl = renderer.getContext();
     const info = gl.getExtension('WEBGL_debug_renderer_info');
-    const position = student.node?.geometry?.attributes?.position;
+    const position = (student.skinning?.meshes?.[0] ?? student.node)?.geometry?.attributes?.position;
     const sample = position ? [position.getX(0), position.getY(0), position.getZ(0)].map((v) => v.toFixed(2)).join(', ') : 'n/a';
     const bookLift = bookLiftAmounts({ away: player.lookAway, sitting: player.sitAmount });
     debugRef.current.textContent = [
@@ -310,21 +325,36 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
     ].join('\n  ');
   };
 
-  const readPointer = (event) => {    const bounds = host.getBoundingClientRect();
+  let disposed = false;
+  let isVisible = typeof document !== 'undefined' ? !document.hidden : true;
+  let isIntersecting = true;
+  let activeUntil = performance.now() + ACTIVE_HOLD_MS;
+  let lastRenderAt = 0;
+  let staticRenderRaf = 0;
+  let hoverDirty = false;
+  const hoverClient = { x: 0, y: 0 };
+
+  const markActive = (holdMs = ACTIVE_HOLD_MS) => {
+    activeUntil = Math.max(activeUntil, performance.now() + holdMs);
+  };
+
+  const readPointer = (event) => {
+    const bounds = host.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
     const centerX = bounds.left + bounds.width / 2;
     const centerY = bounds.top + bounds.height / 2;
     raw.x = Math.max(-1, Math.min(1, (event.clientX - centerX) / (bounds.width * 0.75)));
     raw.y = Math.max(-1, Math.min(1, (event.clientY - centerY) / (bounds.height * 0.75)));
+    if (!calmMotion) markActive();
   };
 
-  const propUnderPointer = (event) => {
+  const propUnderPointer = (clientX, clientY) => {
     const bounds = canvas.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return null;
-    pointerNdc.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-    pointerNdc.y = -(((event.clientY - bounds.top) / bounds.height) * 2 - 1);
+    pointerNdc.x = ((clientX - bounds.left) / bounds.width) * 2 - 1;
+    pointerNdc.y = -(((clientY - bounds.top) / bounds.height) * 2 - 1);
     raycaster.setFromCamera(pointerNdc, camera);
-    const hits = raycaster.intersectObjects(props.interactive.map((entry) => entry.group), true);
+    const hits = raycaster.intersectObjects(interactiveMeshes, false);
     if (hits.length === 0) return null;
     let node = hits[0].object;
     while (node) {
@@ -335,21 +365,40 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
   };
 
   const onCanvasPointerMove = (event) => {
-    hoveredProp = propUnderPointer(event);
-    canvas.style.cursor = hoveredProp ? 'pointer' : '';
+    hoverClient.x = event.clientX;
+    hoverClient.y = event.clientY;
+    hoverDirty = true;
+    if (!calmMotion) markActive();
   };
   const onCanvasPointerLeave = () => {
+    hoverDirty = false;
     hoveredProp = null;
     canvas.style.cursor = '';
   };
   const onCanvasClick = (event) => {
-    const prop = propUnderPointer(event);
+    const prop = propUnderPointer(event.clientX, event.clientY);
     const action = prop ? PROP_ACTIONS[prop] : null;
     if (action) onAction(action);
   };
 
-  const frame = () => {
+  const frame = (nowMs = performance.now()) => {
+    if (disposed || calmMotion || !isVisible || !isIntersecting) {
+      raf = 0;
+      return;
+    }
     raf = window.requestAnimationFrame(frame);
+    const isMoving =
+      nowMs < activeUntil ||
+      Boolean(player.enterAction) ||
+      player.pageHold > 0 ||
+      Math.abs(pointer.x - raw.x) > 0.002 ||
+      Math.abs(pointer.y - raw.y) > 0.002 ||
+      Math.abs(player.sitAmount - (player.appliedSit ? 1 : 0)) > 0.002 ||
+      Math.abs(player.wear - (player.appliedWear ? 1 : 0)) > 0.002 ||
+      Math.abs(player.lookAway - (document.body.classList.contains('password-active') ? 1 : 0)) > 0.002;
+    const minInterval = isMoving ? ACTIVE_FRAME_MS : IDLE_FRAME_MS;
+    if (lastRenderAt && nowMs - lastRenderAt < minInterval - 1.5) return;
+    lastRenderAt = nowMs;
     try {
       renderFrame();
     } catch {
@@ -363,6 +412,11 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
   const renderFrame = () => {
     // Bố cục chưa sẵn sàng thì chưa render, tránh vẽ vào buffer 1x1.
     if (!hasValidSize && !resize()) return;
+    if (!calmMotion && hoverDirty) {
+      hoverDirty = false;
+      hoveredProp = propUnderPointer(hoverClient.x, hoverClient.y);
+      canvas.style.cursor = hoveredProp ? 'pointer' : '';
+    }
     const now = performance.now() / 1000;
     const dt = lastTick ? Math.min(now - lastTick, 0.05) : 0.016;
     lastTick = now;
@@ -415,7 +469,6 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
 
     // Chế độ tĩnh: không chạy mixer, tư thế đã được đặt bằng applyStaticPose.
     if (!calmMotion) student.mixer.update(dt);
-    student.skinning?.update();
 
     // Góc xoay cộng thêm sau mixer: dõi theo con trỏ, cúi đầu đọc sách khi ngồi,
     // quay mặt đi khi gõ mật khẩu lúc còn đứng. Đặt lên khớp phụ với giá trị TUYỆT
@@ -459,14 +512,17 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
       );
     });
 
+    // Cập nhật skinning sau khi đã đặt góc xoay cho các pivot đầu/tay để tránh trễ 1 frame.
+    student.skinning?.update();
+
     // Huy hiệu BDU bám trước ngực, luôn hướng ra ngoài như mặt trước nhân vật.
     const wearT = Math.min(1, Math.max(0, player.wear));
-    const chestPos = new THREE.Vector3();
     if (student.chestBone) student.chestBone.getWorldPosition(chestPos);
     else chestPos.set(0, 0.9, 0);
     if (student.badge && student.chestBone) {
       student.badge.position.set(chestPos.x, chestPos.y + 0.06, chestPos.z + 0.26);
-      student.badge.quaternion.setFromEuler(new THREE.Euler(0, pointer.x * 0.1, 0));
+      badgeEuler.set(0, pointer.x * 0.1, 0);
+      student.badge.quaternion.setFromEuler(badgeEuler);
     }
     // Dây đeo ngang ngực chỉ hiện khi ba lô đã lên lưng.
     const strapOn = wearT > 0.5;
@@ -496,7 +552,7 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
       carryQuaternion
         .copy(student.root.quaternion)
         .multiply(tiltQuaternion.setFromAxisAngle(upAxis, Math.PI * 0.5))
-        .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.3));
+        .multiply(carryTiltQuaternion);
 
       const split = 0.45;
       if (wearT < split) {
@@ -571,18 +627,64 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
   };
 
   const stop = () => {
-    if (!raf) return;
-    window.cancelAnimationFrame(raf);
-    raf = 0;
+    if (raf) {
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    if (staticRenderRaf) {
+      window.cancelAnimationFrame(staticRenderRaf);
+      staticRenderRaf = 0;
+    }
+  };
+  const scheduleStaticRender = () => {
+    if (disposed || !calmMotion || !isVisible || !isIntersecting) return;
+    if (staticRenderRaf) return;
+    staticRenderRaf = window.requestAnimationFrame(() => {
+      staticRenderRaf = 0;
+      if (disposed || !isVisible || !isIntersecting) return;
+      try {
+        renderFrame();
+      } catch {
+        stop();
+        onUnsupported?.('frame');
+      }
+    });
   };
   const start = () => {
-    if (raf) return;
+    if (disposed || calmMotion || !isVisible || !isIntersecting || raf) return;
     lastTick = 0;
+    lastRenderAt = 0;
     frame();
   };
+  const syncPlayback = () => {
+    if (disposed) return;
+    if (!isVisible || !isIntersecting) {
+      stop();
+      return;
+    }
+    if (calmMotion) {
+      scheduleStaticRender();
+    } else {
+      start();
+    }
+  };
+  const wake = () => {
+    if (disposed) return;
+    markActive();
+    if (calmMotion) {
+      scheduleStaticRender();
+    } else if (isVisible && isIntersecting && !raf) {
+      start();
+    }
+  };
+  if (wakeRef) wakeRef.current = wake;
+
+  const onResize = () => {
+    if (resize() && calmMotion) scheduleStaticRender();
+  };
   const onVisibilityChange = () => {
-    if (document.hidden) stop();
-    else start();
+    isVisible = !document.hidden;
+    syncPlayback();
   };
   const onContextLost = (event) => {
     event.preventDefault();
@@ -590,21 +692,49 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
   };
 
   resize();
-  const resizeObserver = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(resize) : null;
+  const resizeObserver = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(onResize) : null;
   resizeObserver?.observe(host);
-  window.addEventListener('resize', resize);
+  const intersectionObserver = typeof window.IntersectionObserver === 'function'
+    ? new window.IntersectionObserver((entries) => {
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        isIntersecting = entry.isIntersecting;
+        syncPlayback();
+      })
+    : null;
+  intersectionObserver?.observe(host);
+
+  let lastPasswordActive = typeof document !== 'undefined' && document.body
+    ? document.body.classList.contains('password-active')
+    : false;
+  const bodyClassObserver = typeof window.MutationObserver === 'function' && document.body
+    ? new window.MutationObserver(() => {
+        const nextPasswordActive = document.body.classList.contains('password-active');
+        if (nextPasswordActive !== lastPasswordActive) {
+          lastPasswordActive = nextPasswordActive;
+          wake();
+        }
+      })
+    : null;
+  bodyClassObserver?.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+
+  window.addEventListener('resize', onResize);
   window.addEventListener('pointermove', readPointer, { passive: true });
   document.addEventListener('visibilitychange', onVisibilityChange);
   canvas.addEventListener('pointermove', onCanvasPointerMove);
   canvas.addEventListener('pointerleave', onCanvasPointerLeave);
   canvas.addEventListener('click', onCanvasClick);
   canvas.addEventListener('webglcontextlost', onContextLost);
-  start();
+  syncPlayback();
 
   return function teardown() {
+    disposed = true;
+    if (wakeRef) wakeRef.current = null;
     stop();
     resizeObserver?.disconnect();
-    window.removeEventListener('resize', resize);
+    intersectionObserver?.disconnect();
+    bodyClassObserver?.disconnect();
+    window.removeEventListener('resize', onResize);
     window.removeEventListener('pointermove', readPointer);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     canvas.removeEventListener('pointermove', onCanvasPointerMove);
@@ -628,6 +758,7 @@ async function startStudentScene({ THREE, GLTFLoader, host, getState, onAction, 
 export default function StudentScene({ onUnsupported }) {
   const canvasHostRef = useRef(null);
   const debugRef = useRef(null);
+  const wakeRef = useRef(null);
   const [sceneState, setSceneState] = useState(createSceneState);
   const [announcement, setAnnouncement] = useState('');
   const debugEnabled = typeof window !== 'undefined'
@@ -640,6 +771,7 @@ export default function StudentScene({ onUnsupported }) {
     stateRef.current = next;
     setSceneState(next);
     setAnnouncement(describeSceneState(next));
+    wakeRef.current?.();
   }, []);
   onActionRef.current = handleAction;
 
@@ -670,7 +802,7 @@ export default function StudentScene({ onUnsupported }) {
       }
       if (disposed || notified) return;
       try {
-        teardown = await startStudentScene({
+        const cleanupFn = await startStudentScene({
           THREE,
           GLTFLoader,
           host: canvasHost,
@@ -678,8 +810,14 @@ export default function StudentScene({ onUnsupported }) {
           onAction: (action) => onActionRef.current?.(action),
           onUnsupported: fail,
           debugRef,
-          debugEnabled
+          debugEnabled,
+          wakeRef
         });
+        if (disposed || notified) {
+          cleanupFn?.();
+          return;
+        }
+        teardown = cleanupFn;
       } catch {
         fail('start');
       }

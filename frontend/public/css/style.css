@@ -932,48 +932,28 @@ textarea {
   margin-bottom: 6px;
 }
 
-@property --rank-shine-position {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: -35%;
-}
-
 .hero-overall-rank-badge {
-  --rank-color: rgba(255, 255, 255, .64);
-  --rank-glint: rgba(255, 255, 255, .98);
+  --rank-color: rgba(255, 255, 255, .72);
   --rank-spark-color: rgba(255, 255, 255, .88);
-  --rank-shine-position: -35%;
   align-items: center;
-  animation: hero-rank-text-shimmer 13s linear infinite;
-  background-image: linear-gradient(105deg,
-      var(--rank-color) 0%,
-      var(--rank-color) calc(var(--rank-shine-position) - 9%),
-      var(--rank-glint) var(--rank-shine-position),
-      var(--rank-color) calc(var(--rank-shine-position) + 9%),
-      var(--rank-color) 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
   color: var(--rank-color);
   display: inline-flex;
-  filter: drop-shadow(0 0 3px rgba(255, 255, 255, .12));
   font-family: var(--font-main);
   font-size: .64rem;
   font-weight: 700;
   letter-spacing: .065em;
   line-height: 1.35;
-  opacity: .8;
+  opacity: .84;
   position: relative;
-  -webkit-text-fill-color: transparent;
   text-transform: none;
   white-space: nowrap;
 }
 
 .hero-overall-rank-badge.rank-top-1 {
   --rank-color: #edc75f;
-  --rank-glint: #fff7cf;
   --rank-spark-color: #ffe894;
-  animation: hero-rank-text-shimmer 13s linear infinite, hero-rank-top-burst 13s ease-out infinite;
-  filter: drop-shadow(0 0 4px rgba(244, 199, 83, .72)) drop-shadow(0 0 13px rgba(244, 199, 83, .4));
+  animation: hero-rank-top-burst 13s ease-out infinite;
+  text-shadow: 0 0 8px rgba(244, 199, 83, .62);
   font-size: .71rem;
   font-weight: 900;
   opacity: 1;
@@ -981,10 +961,9 @@ textarea {
 
 .hero-overall-rank-badge.rank-top-2 {
   --rank-color: #dce3ea;
-  --rank-glint: #fff;
   --rank-spark-color: #f8fbff;
-  animation: hero-rank-text-shimmer 13s linear infinite, hero-rank-top-burst 13s ease-out infinite;
-  filter: drop-shadow(0 0 4px rgba(220, 227, 234, .64)) drop-shadow(0 0 11px rgba(179, 197, 216, .35));
+  animation: hero-rank-top-burst 13s ease-out infinite;
+  text-shadow: 0 0 7px rgba(220, 227, 234, .54);
   font-size: .69rem;
   font-weight: 850;
   opacity: .96;
@@ -992,19 +971,17 @@ textarea {
 
 .hero-overall-rank-badge.rank-top-3 {
   --rank-color: #e3a36f;
-  --rank-glint: #ffe0c2;
   --rank-spark-color: #ffc995;
-  animation: hero-rank-text-shimmer 13s linear infinite, hero-rank-top-burst 13s ease-out infinite;
-  filter: drop-shadow(0 0 4px rgba(227, 163, 111, .66)) drop-shadow(0 0 11px rgba(190, 104, 54, .36));
+  animation: hero-rank-top-burst 13s ease-out infinite;
+  text-shadow: 0 0 7px rgba(227, 163, 111, .56);
   font-size: .68rem;
   font-weight: 850;
   opacity: .96;
 }
 
 .hero-overall-rank-badge.rank-top-10 {
-  --rank-color: rgba(244, 157, 145, .76);
-  --rank-glint: #ffd2cb;
-  opacity: .84;
+  --rank-color: rgba(244, 157, 145, .82);
+  opacity: .86;
 }
 
 .hero-overall-rank-badge.rank-top-1::before,
@@ -1047,17 +1024,6 @@ textarea {
 .hero-overall-rank-badge.rank-top-3::before,
 .hero-overall-rank-badge.rank-top-3::after {
   font-size: .45rem;
-}
-
-@keyframes hero-rank-text-shimmer {
-  0% {
-    --rank-shine-position: -35%;
-  }
-
-  14%,
-  100% {
-    --rank-shine-position: 135%;
-  }
 }
 
 @keyframes hero-rank-top-burst {
@@ -3897,7 +3863,7 @@ body.theme-dark .identity-title-badge.tone-violet {
 }
 
 .identity-title-badge.rarity-epic {
-  animation: achievement-border-flow 4.5s linear infinite;
+  background-position: 0 0, 50% 0;
 }
 
 .identity-title-badge.rarity-legendary {
@@ -3909,7 +3875,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .12),
     0 4px 16px color-mix(in srgb, var(--achievement-accent-a, #fbbf24) 42%, transparent),
     0 0 24px color-mix(in srgb, var(--achievement-accent-b, #fb7185) 20%, transparent);
-  animation: achievement-legendary-glow 2.8s ease-in-out infinite;
 }
 
 .identity-title-badge.rarity-legendary::before {
@@ -3925,11 +3890,12 @@ body.theme-dark .identity-title-badge.tone-violet {
 .identity-title-badge.rarity-legendary::after {
   position: absolute;
   z-index: -1;
-  inset: -40% auto -40% -35%;
+  inset: -40% auto -40% 0;
+  left: 0;
   width: 28%;
   content: '';
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .6), transparent);
-  transform: skewX(-18deg);
+  transform: translateX(-130%) skewX(-18deg);
   animation: achievement-shimmer 3.2s ease-in-out infinite;
 }
 
@@ -3952,7 +3918,6 @@ body.theme-dark .identity-title-badge.tone-violet {
     0 4px 13px rgba(34, 211, 238, .36),
     inset 0 0 12px rgba(34, 211, 238, .1);
   text-shadow: 0 0 7px rgba(103, 232, 249, .7);
-  animation: achievement-ttcds-signal 2.8s steps(6, end) infinite;
 }
 
 .identity-title-badge.rarity-vip::before {
@@ -4016,7 +3981,6 @@ body.theme-dark .identity-title-badge.tone-violet {
     0 0 26px rgba(45, 212, 191, .3),
     inset 0 0 8px rgba(45, 212, 191, .2);
   text-shadow: 0 0 6px #10a37f, 0 0 12px #2dd4bf;
-  animation: chatgpt-border-neural 2.6s linear infinite, chatgpt-core-glow 2s ease-in-out infinite alternate;
   overflow: hidden;
 }
 
@@ -4073,7 +4037,6 @@ body.theme-dark .identity-title-badge.tone-violet {
     0 0 28px rgba(2, 132, 199, .38),
     0 0 8px rgba(250, 204, 21, .45);
   text-shadow: 0 1px 3px rgba(0, 0, 0, .8), 0 0 8px rgba(250, 204, 21, .85), 0 0 14px rgba(239, 68, 68, .75);
-  animation: youth-border-shine 2.8s linear infinite, youth-flag-breathe 2.4s ease-in-out infinite alternate;
   overflow: hidden;
 }
 
@@ -4099,11 +4062,11 @@ body.theme-dark .identity-title-badge.tone-violet {
   z-index: 1;
   top: 0;
   bottom: 0;
-  left: -100%;
+  left: 0;
   width: 60%;
   content: '';
   background: linear-gradient(90deg, transparent, rgba(254, 240, 138, .3) 25%, rgba(255, 255, 255, .8) 50%, rgba(254, 240, 138, .3) 75%, transparent);
-  transform: skewX(-25deg);
+  transform: translateX(-170%) skewX(-25deg);
   animation: youth-sunlight-sweep 2.4s cubic-bezier(.4, 0, .2, 1) infinite;
   pointer-events: none;
 }
@@ -4159,7 +4122,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   letter-spacing: .04em;
   box-shadow: 0 0 16px rgba(245, 158, 11, .55), inset 0 0 10px rgba(251, 191, 36, .35);
   text-shadow: 0 0 10px rgba(245, 158, 11, .85);
-  animation: champion-border-flow 3s linear infinite;
 }
 
 .identity-title-badge.title-khong-doi-thu .identity-title-icon-top1 {
@@ -4194,7 +4156,6 @@ body.theme-dark .identity-title-badge.tone-violet {
     0 0 28px rgba(168, 85, 247, .38),
     inset 0 1px 2px rgba(255, 255, 255, .35);
   text-shadow: 0 0 8px rgba(244, 63, 94, .85), 0 0 16px rgba(168, 85, 247, .65);
-  animation: namvuong-border-flow 2.8s linear infinite, namvuong-aura-breathe 2.4s ease-in-out infinite alternate;
   overflow: hidden;
 }
 
@@ -4218,12 +4179,12 @@ body.theme-dark .identity-title-badge.tone-violet {
   position: absolute;
   z-index: 1;
   top: -60%;
-  left: -70%;
+  left: 0;
   width: 50%;
   height: 220%;
   content: '';
   background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, .15) 30%, rgba(255, 255, 255, .85) 50%, rgba(255, 220, 240, .9) 65%, transparent 100%);
-  transform: rotate(25deg);
+  transform: translateX(-140%) rotate(25deg);
   animation: namvuong-diamond-beam 2.8s cubic-bezier(.4, 0, .2, 1) infinite;
   pointer-events: none;
 }
@@ -4267,7 +4228,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   letter-spacing: .03em;
   box-shadow: 0 0 14px rgba(245, 158, 11, .55), inset 0 0 8px rgba(253, 224, 71, .3);
   text-shadow: 0 0 8px rgba(245, 158, 11, .75);
-  animation: champion-border-flow 3.2s linear infinite;
 }
 
 .identity-title-badge.title-hoc-than .identity-title-icon-hocthan {
@@ -4317,7 +4277,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   font-weight: 900;
   box-shadow: 0 0 13px rgba(234, 179, 8, .5), inset 0 0 8px rgba(250, 204, 21, .3);
   text-shadow: 0 0 6px rgba(234, 179, 8, .7);
-  animation: champion-border-flow 3.5s linear infinite;
 }
 
 .identity-title-badge.title-bat-bai-mon-phai .identity-title-icon-batbai {
@@ -4344,7 +4303,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   letter-spacing: .03em;
   box-shadow: 0 0 15px rgba(192, 132, 252, .55), 0 0 25px rgba(232, 121, 249, .35), inset 0 0 8px rgba(245, 208, 254, .25);
   text-shadow: 0 0 8px rgba(192, 132, 252, .85);
-  animation: namvuong-border-flow 3s linear infinite;
 }
 
 .identity-title-badge.title-con-nha-nguoi-ta .identity-title-icon-connha {
@@ -4371,7 +4329,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   font-weight: 800;
   box-shadow: 0 0 14px rgba(56, 189, 248, .5), inset 0 0 7px rgba(96, 165, 250, .3);
   text-shadow: 0 0 6px rgba(56, 189, 248, .7);
-  animation: champion-border-flow 3.4s linear infinite;
 }
 
 .identity-title-badge.title-tho-san-tin-chi .identity-title-icon-thosan {
@@ -4429,12 +4386,10 @@ body.theme-dark .identity-title-badge.tone-violet {
 @keyframes hocthan-thunder-pulse {
   0% {
     transform: scale(1) rotate(0deg);
-    filter: drop-shadow(0 0 4px #fcd34d);
   }
 
   100% {
     transform: scale(1.25) rotate(-10deg);
-    filter: drop-shadow(0 0 9px #fbbf24) drop-shadow(0 0 14px #f59e0b);
   }
 }
 
@@ -4447,13 +4402,6 @@ body.theme-dark .identity-title-badge.tone-violet {
   100% {
     transform: scale(1.25) rotate(15deg);
     opacity: 1;
-    filter: drop-shadow(0 0 8px #e879f9);
-  }
-}
-
-@keyframes champion-border-flow {
-  to {
-    background-position: 0 0, 250% 0;
   }
 }
 
@@ -4466,13 +4414,6 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   50% {
     transform: scale(1.2) rotate(-8deg);
-    filter: drop-shadow(0 0 9px #fbbf24);
-  }
-}
-
-@keyframes namvuong-border-flow {
-  to {
-    background-position: 0 0, 260% 0;
   }
 }
 
@@ -4483,7 +4424,6 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   100% {
     transform: translateY(-3px) rotate(6deg) scale(1.18);
-    filter: drop-shadow(0 0 8px #fbbf24) drop-shadow(0 0 14px #f43f5e);
   }
 }
 
@@ -4491,7 +4431,7 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   0%,
   20% {
-    left: -70%;
+    transform: translateX(-140%) rotate(25deg);
     opacity: 0;
   }
 
@@ -4501,34 +4441,8 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   65%,
   100% {
-    left: 140%;
+    transform: translateX(280%) rotate(25deg);
     opacity: 0;
-  }
-}
-
-@keyframes namvuong-aura-breathe {
-  0% {
-    box-shadow: 0 0 10px rgba(244, 63, 94, .45), 0 0 20px rgba(168, 85, 247, .3);
-  }
-
-  100% {
-    box-shadow: 0 0 18px rgba(244, 63, 94, .75), 0 0 35px rgba(236, 72, 153, .55), inset 0 0 8px rgba(244, 63, 94, .3);
-  }
-}
-
-@keyframes chatgpt-border-neural {
-  to {
-    background-position: 0 0, 250% 0;
-  }
-}
-
-@keyframes chatgpt-core-glow {
-  0% {
-    box-shadow: 0 0 10px rgba(16, 185, 129, .4), 0 0 20px rgba(45, 212, 191, .2);
-  }
-
-  100% {
-    box-shadow: 0 0 18px rgba(16, 185, 129, .75), 0 0 32px rgba(45, 212, 191, .45), inset 0 0 10px rgba(45, 212, 191, .35);
   }
 }
 
@@ -4543,13 +4457,12 @@ body.theme-dark .identity-title-badge.tone-violet {
   50% {
     transform: scale(1.22) rotate(18deg);
     opacity: 1;
-    filter: drop-shadow(0 0 8px #2dd4bf) drop-shadow(0 0 14px #10a37f);
   }
 }
 
 @keyframes chatgpt-laser-sweep {
   0% {
-    top: 0;
+    transform: translateY(0);
     opacity: 0;
   }
 
@@ -4562,36 +4475,18 @@ body.theme-dark .identity-title-badge.tone-violet {
   }
 
   100% {
-    top: calc(100% - 2px);
+    transform: translateY(20px);
     opacity: 0;
-  }
-}
-
-@keyframes youth-border-shine {
-  to {
-    background-position: 0 0, 280% 0;
-  }
-}
-
-@keyframes youth-flag-breathe {
-  0% {
-    box-shadow: 0 0 12px rgba(239, 68, 68, .45), 0 0 20px rgba(2, 132, 199, .3);
-  }
-
-  100% {
-    box-shadow: 0 0 22px rgba(239, 68, 68, .75), 0 0 36px rgba(2, 132, 199, .5), 0 0 12px rgba(250, 204, 21, .6);
   }
 }
 
 @keyframes youth-star-blaze {
   0% {
     transform: scale(.85) rotate(-12deg);
-    filter: drop-shadow(0 0 4px #eab308);
   }
 
   100% {
     transform: scale(1.28) rotate(18deg);
-    filter: drop-shadow(0 0 8px #fef08a) drop-shadow(0 0 14px #ef4444) drop-shadow(0 0 20px #dc2626);
   }
 }
 
@@ -4599,7 +4494,7 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   0%,
   15% {
-    left: -100%;
+    transform: translateX(-170%) skewX(-25deg);
     opacity: 0;
   }
 
@@ -4609,28 +4504,8 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   65%,
   100% {
-    left: 150%;
+    transform: translateX(255%) skewX(-25deg);
     opacity: 0;
-  }
-}
-
-@keyframes achievement-border-flow {
-  to {
-    background-position: 0 0, 220% 0;
-  }
-}
-
-@keyframes achievement-legendary-glow {
-
-  0%,
-  100% {
-    background-position: 0 0, 0 0;
-    filter: brightness(1);
-  }
-
-  50% {
-    background-position: 100% 0, 100% 0;
-    filter: brightness(1.14);
   }
 }
 
@@ -4652,7 +4527,7 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   0%,
   18% {
-    left: -35%;
+    transform: translateX(-130%) skewX(-18deg);
     opacity: 0;
   }
 
@@ -4662,32 +4537,8 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   56%,
   100% {
-    left: 120%;
+    transform: translateX(440%) skewX(-18deg);
     opacity: 0;
-  }
-}
-
-@keyframes achievement-ttcds-signal {
-
-  0%,
-  100% {
-    background-position: 0 0, 0 0;
-    filter: brightness(1);
-  }
-
-  42% {
-    background-position: 72% 0, 78% 0;
-    filter: brightness(1.08);
-  }
-
-  46% {
-    background-position: 76% 0, 82% 0;
-    filter: brightness(1.24);
-  }
-
-  52% {
-    background-position: 82% 0, 88% 0;
-    filter: brightness(1.04);
   }
 }
 
@@ -4711,7 +4562,7 @@ body.theme-dark .identity-title-badge.tone-violet {
 
   0%,
   12% {
-    top: 0;
+    transform: translateY(0);
     opacity: 0;
   }
 
@@ -4720,13 +4571,13 @@ body.theme-dark .identity-title-badge.tone-violet {
   }
 
   72% {
-    top: calc(100% - 1px);
+    transform: translateY(21px);
     opacity: .42;
   }
 
   78%,
   100% {
-    top: calc(100% - 1px);
+    transform: translateY(21px);
     opacity: 0;
   }
 }
@@ -15153,7 +15004,7 @@ body.theme-dark .english-warning {
   width: 170%;
   height: 170%;
   opacity: .96;
-  filter: saturate(1.12) contrast(1.12) drop-shadow(0 0 7px rgba(139, 92, 246, .82)) drop-shadow(0 0 5px rgba(34, 211, 238, .42)) drop-shadow(0 12px 17px rgba(0, 0, 0, .95));
+  filter: saturate(1.12) contrast(1.12) drop-shadow(0 0 9px rgba(139, 92, 246, .78));
   animation: sukuna-shrine-idle 6.2s ease-in-out infinite;
 }
 
@@ -15469,8 +15320,8 @@ body.theme-dark .english-warning {
 }
 
 @keyframes sukuna-shrine-idle {
-  0%, 100% { transform: translate(-50%, -50%) scale(1); filter: saturate(1.08) contrast(1.16) drop-shadow(0 0 7px rgba(239, 68, 68, .68)) drop-shadow(0 12px 17px rgba(0, 0, 0, .95)); }
-  50% { transform: translate(-50%, -50%) scale(1.018); filter: saturate(1.28) contrast(1.22) drop-shadow(0 0 12px rgba(239, 68, 68, .9)) drop-shadow(0 13px 19px rgba(0, 0, 0, .98)); }
+  0%, 100% { transform: translate(-50%, -50%) scale(1); }
+  50% { transform: translate(-50%, -50%) scale(1.018); }
 }
 
 @keyframes sukuna-character-presence {
@@ -15581,13 +15432,11 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translate(-50%, -50%) scaleX(.72) scaleY(1.12);
-    border-radius: 34% 66% 42% 58% / 57% 38% 62% 43%;
     opacity: .62;
   }
 
   45% {
     transform: translate(-50%, -50%) scaleX(1.12) scaleY(.76);
-    border-radius: 62% 38% 57% 43% / 35% 65% 42% 58%;
     opacity: 1;
   }
 
@@ -15602,12 +15451,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translate(-50%, -50%) scaleX(1) scaleY(1);
-    filter: drop-shadow(0 0 6px rgba(103, 232, 249, .72)) drop-shadow(0 12px 16px rgba(15, 23, 42, .72));
   }
 
   50% {
     transform: translate(-50%, -50%) scaleX(1.012) scaleY(.996);
-    filter: drop-shadow(0 0 11px rgba(103, 232, 249, .94)) drop-shadow(0 13px 18px rgba(49, 46, 129, .78));
   }
 }
 
@@ -15749,12 +15596,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translate(-50%, -50%) scaleX(1) scaleY(1);
-    filter: drop-shadow(0 0 4px rgba(103, 232, 249, .68));
   }
 
   50% {
     transform: translate(-50%, -50%) scaleX(1.018) scaleY(.992);
-    filter: drop-shadow(0 0 8px rgba(103, 232, 249, .96));
   }
 }
 
@@ -15763,12 +15608,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translateY(0) scaleX(1) scaleY(1);
-    filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .76)) drop-shadow(0 0 3px rgba(103, 232, 249, .46));
   }
 
   50% {
     transform: translateY(-3px) scaleX(1.015) scaleY(.995);
-    filter: drop-shadow(0 10px 13px rgba(0, 0, 0, .72)) drop-shadow(0 0 7px rgba(103, 232, 249, .72));
   }
 }
 
@@ -16188,12 +16031,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translate(-50%, -50%) scaleY(1);
-    filter: drop-shadow(0 0 4px rgba(239, 68, 68, .54));
   }
 
   50% {
     transform: translate(-50%, -50%) scaleY(1.018);
-    filter: drop-shadow(0 0 9px rgba(239, 68, 68, .82));
   }
 }
 
@@ -16202,12 +16043,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translate(-50%, -50%) scaleY(1);
-    filter: drop-shadow(0 0 5px rgba(239, 68, 68, .54)) drop-shadow(0 13px 17px rgba(0, 0, 0, .92));
   }
 
   50% {
     transform: translate(-50%, -50%) scaleX(.996) scaleY(1.01);
-    filter: drop-shadow(0 0 10px rgba(239, 68, 68, .78)) drop-shadow(0 15px 19px rgba(0, 0, 0, .94));
   }
 }
 
@@ -16350,12 +16189,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: translateY(0) scaleY(1);
-    filter: drop-shadow(0 8px 11px rgba(0, 0, 0, .88)) drop-shadow(0 0 3px rgba(239, 68, 68, .42));
   }
 
   52% {
     transform: translateY(-2px) scaleY(1.012);
-    filter: drop-shadow(0 9px 13px rgba(0, 0, 0, .9)) drop-shadow(0 0 7px rgba(239, 68, 68, .62));
   }
 }
 
@@ -16574,12 +16411,10 @@ body.theme-dark .english-warning {
   0%,
   100% {
     transform: scaleX(.92) scaleY(1.04);
-    clip-path: polygon(50% 0, 61% 24%, 87% 8%, 78% 37%, 100% 50%, 77% 62%, 92% 88%, 62% 76%, 50% 100%, 38% 76%, 8% 88%, 23% 62%, 0 50%, 22% 37%, 13% 8%, 39% 24%);
   }
 
   50% {
     transform: scaleX(1.05) scaleY(.92);
-    clip-path: polygon(50% 5%, 66% 27%, 92% 17%, 79% 42%, 95% 54%, 73% 66%, 85% 93%, 59% 78%, 45% 96%, 34% 73%, 5% 82%, 25% 58%, 4% 45%, 27% 34%, 18% 5%, 43% 25%);
   }
 }
 
@@ -16734,6 +16569,18 @@ body.theme-dark .english-warning {
     animation: none !important;
   }
 
+}
+
+/* Disable continuous idle animations on repeated Confession feed cards; keep Hero showcase alive. */
+.forum-avatar.has-inline-frame,
+.forum-avatar.has-inline-frame *,
+.forum-avatar.has-inline-frame *::before,
+.forum-avatar.has-inline-frame *::after,
+.identity-title-forum .identity-title-badge,
+.identity-title-forum .identity-title-badge *,
+.identity-title-forum .identity-title-badge::before,
+.identity-title-forum .identity-title-badge::after {
+  animation: none;
 }
 
 /* ==========================================================================
@@ -17093,21 +16940,19 @@ body.theme-dark .forum-post-rank-tag.tier-top-2 {
   height: 8px;
   border-radius: 50%;
   background: #10b981;
-  box-shadow: 0 0 0 rgba(16, 185, 129, 0.6);
   animation: pulseGreen 2s infinite;
 }
 
 @keyframes pulseGreen {
-  0% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6);
-  }
-
-  70% {
-    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0);
-  }
-
+  0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.5;
+    transform: scale(0.85);
   }
 }
 

@@ -66,6 +66,7 @@ function ensureFrontCanvas() {
   created.style.height = '100vh';
   created.style.pointerEvents = 'none';
   created.style.zIndex = '2147483000';
+  created.style.display = 'none';
   document.body.appendChild(created);
   frontLayer.c = created;
   try {
@@ -119,6 +120,9 @@ function clearAllLayers() {
     if (layer.g && layer.c) {
       layer.g.setTransform(1, 0, 0, 1, 0, 0);
       layer.g.clearRect(0, 0, layer.c.width, layer.c.height);
+    }
+    if (layer.c) {
+      layer.c.style.display = 'none';
     }
   }
 }
@@ -205,8 +209,22 @@ function tickFrame(nowMs) {
 
     let backRect = null;
     if (layer.isFront) {
+      if (layer.c && layer.c.style.display === 'none') {
+        layer.c.style.display = '';
+      }
       syncFrontSize();
     } else if (layer.c) {
+      if (layer.live.length > 0 && layer.c.style.display === 'none') {
+        layer.c.style.display = '';
+      }
+      if (layer.live.length > 0 && !layer.contextRequested) {
+        layer.contextRequested = true;
+        try {
+          layer.g = typeof layer.c.getContext === 'function' ? layer.c.getContext('2d') : null;
+        } catch {
+          layer.g = null;
+        }
+      }
       backRect = getCachedRect(layer.c);
       if (backRect) {
         const bw = Math.max(1, Math.round(backRect.width * dpr));
@@ -284,6 +302,9 @@ function tickFrame(nowMs) {
     }
 
     layer.dirty = layer.live.length > 0 || hasPersistent;
+    if (!layer.isFront && !layer.dirty && layer.c) {
+      layer.c.style.display = 'none';
+    }
   }
 
   const anyLive =
@@ -307,7 +328,11 @@ function tickFrame(nowMs) {
 function ensureRunning() {
   if (running) return;
   if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
-  ensureFrontCanvas();
+  const front = ensureFrontCanvas();
+  if (front && front.style.display === 'none') {
+    front.style.display = '';
+    syncFrontSize();
+  }
   running = true;
   lastFrameMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
   rafId = window.requestAnimationFrame(tickFrame);
@@ -321,15 +346,11 @@ export function registerBackLayer(canvas) {
   if (!canvas) {
     return { layer: null, dispose: () => {} };
   }
-  let g = null;
-  try {
-    g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-  } catch {
-    g = null;
-  }
+  canvas.style.display = 'none';
   const layer = {
     c: canvas,
-    g,
+    g: null,
+    contextRequested: false,
     live: [],
     dirty: false,
     isFront: false
@@ -340,6 +361,7 @@ export function registerBackLayer(canvas) {
     dispose() {
       layer.live.length = 0;
       layer.dirty = false;
+      canvas.style.display = 'none';
       const idx = layers.indexOf(layer);
       if (idx > 0) layers.splice(idx, 1);
     }
@@ -411,6 +433,9 @@ export function addEffect(lifeSec, drawFn, layerOrOptions) {
     draw: drawFn
   };
   targetLayer.live.push(entry);
+  if (!targetLayer.isFront && targetLayer.c) {
+    targetLayer.c.style.display = '';
+  }
   ensureRunning();
   return entry;
 }

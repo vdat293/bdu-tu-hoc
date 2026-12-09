@@ -249,6 +249,10 @@ export default function NotFoundPage() {
     measure();
 
     const loop = (now) => {
+      if (document.hidden || reduced) {
+        raf = 0;
+        return;
+      }
       const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
       lastFrame = now;
       phase += (FLOW_SPEED / 100) * 1.2 * dt;
@@ -259,7 +263,20 @@ export default function NotFoundPage() {
       raf = window.requestAnimationFrame(loop);
     };
 
-    if (!reduced) raf = window.requestAnimationFrame(loop);
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (raf) {
+          window.cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!reduced && !raf) {
+        lastFrame = performance.now();
+        lastPaint = 0;
+        raf = window.requestAnimationFrame(loop);
+      }
+    };
+
+    if (!reduced && !document.hidden) raf = window.requestAnimationFrame(loop);
 
     let observer = null;
     if (typeof window.ResizeObserver === 'function') {
@@ -267,10 +284,12 @@ export default function NotFoundPage() {
       observer.observe(canvas.parentElement || canvas);
     }
     window.addEventListener('resize', measure);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener('resize', measure);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       observer?.disconnect();
     };
   }, []);
@@ -334,17 +353,35 @@ export default function NotFoundPage() {
 
     let raf = 0;
     let previous = performance.now();
+    const loop = (now) => {
+      if (document.hidden || reduced) {
+        raf = 0;
+        return;
+      }
+      const dt = clamp((now - previous) / 1000, 0.0005, 0.05);
+      previous = now;
+      frame(dt, now);
+      raf = window.requestAnimationFrame(loop);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (raf) {
+          window.cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else if (!reduced && !raf) {
+        previous = performance.now();
+        raf = window.requestAnimationFrame(loop);
+      }
+    };
+
     if (!reduced) {
       page.classList.add('is-live');
       page.addEventListener('pointermove', onPointerMove, { passive: true });
       page.addEventListener('pointerdown', onPointerMove, { passive: true });
-      const loop = (now) => {
-        const dt = clamp((now - previous) / 1000, 0.0005, 0.05);
-        previous = now;
-        frame(dt, now);
-        raf = window.requestAnimationFrame(loop);
-      };
-      raf = window.requestAnimationFrame(loop);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      if (!document.hidden) raf = window.requestAnimationFrame(loop);
     }
 
     window.addEventListener('resize', onResize);
@@ -357,6 +394,7 @@ export default function NotFoundPage() {
     return () => {
       window.cancelAnimationFrame(raf);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       observer?.disconnect();
       page.classList.remove('is-live');
       page.removeEventListener('pointermove', onPointerMove);

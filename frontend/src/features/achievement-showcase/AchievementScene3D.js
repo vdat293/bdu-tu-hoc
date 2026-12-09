@@ -34,6 +34,7 @@ const CAMERA_Z = 7.6;
 const CARD_WORLD_H = 2 * CAMERA_Z * Math.tan((CAMERA_FOV * Math.PI) / 360);
 const CARD_WORLD_W = CARD_WORLD_H * STAGE_ASPECT;
 const MAX_DPR = 2;
+const IDLE_WAVE_FRAME_MS = 1000 / 30;
 
 // Khớp từng pixel giữa chữ ký 3D đang lướt và ô "CHỮ KÝ SINH VIÊN" trên mặt thẻ 9:16
 const SIG_BOX_W = 2.15;
@@ -191,8 +192,11 @@ async function createFallback2DStage({ host, profile, signature, displayOptions,
     });
   };
   bakeFallbackCard();
+  const calmMotion = shouldReduceMotion();
   let elapsed = startSettled ? OVERVIEW_SETTLED_SEC : 0;
   let paused = false;
+  let disposed = false;
+  let isVisible = typeof document !== 'undefined' ? !document.hidden : true;
   let lastNow = 0;
   let rafId = 0;
   let exportSize = null;
@@ -235,20 +239,58 @@ async function createFallback2DStage({ host, profile, signature, displayOptions,
     }
   };
 
-  const loop = (now) => {
-    rafId = window.requestAnimationFrame(loop);
-    if (!paused) {
-      const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.05) : 0.016;
-      elapsed += dt;
+  const stopLoop = () => {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
     }
-    lastNow = now;
-    renderNow();
+    lastNow = 0;
   };
 
-  const ro = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(resize) : null;
+  const canAnimate = () => !disposed && isVisible && !paused && (!calmMotion || elapsed < OVERVIEW_SETTLED_SEC);
+
+  const startLoop = () => {
+    if (!canAnimate() || rafId) return;
+    lastNow = 0;
+    rafId = window.requestAnimationFrame(loop);
+  };
+
+  const syncLoop = () => {
+    if (canAnimate()) startLoop();
+    else stopLoop();
+  };
+
+  function loop(now) {
+    if (!canAnimate()) {
+      rafId = 0;
+      return;
+    }
+    const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.05) : 0.016;
+    elapsed += dt;
+    lastNow = now;
+    renderNow();
+    if (canAnimate()) {
+      rafId = window.requestAnimationFrame(loop);
+    } else {
+      rafId = 0;
+    }
+  }
+
+  const onVisibilityChange = () => {
+    isVisible = !document.hidden;
+    syncLoop();
+  };
+
+  const onResize = () => {
+    resize();
+    if (!rafId) renderNow();
+  };
+
+  const ro = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(onResize) : null;
   ro?.observe(host);
+  document.addEventListener('visibilitychange', onVisibilityChange);
   renderNow();
-  rafId = window.requestAnimationFrame(loop);
+  syncLoop();
 
   return {
     mode: 'canvas2d',
@@ -260,15 +302,18 @@ async function createFallback2DStage({ host, profile, signature, displayOptions,
       lastNow = 0;
       lastReportedAct = '';
       renderNow();
+      syncLoop();
     },
     seek: (sec) => {
       elapsed = Math.max(0, Number(sec) || 0);
       lastNow = 0;
       renderNow();
+      syncLoop();
     },
     setPaused: (value) => {
       paused = Boolean(value);
       lastNow = 0;
+      syncLoop();
     },
     setExportResolution: (width, height) => {
       exportSize = { width, height };
@@ -285,7 +330,9 @@ async function createFallback2DStage({ host, profile, signature, displayOptions,
       renderNow();
     },
     dispose: () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
+      disposed = true;
+      stopLoop();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       ro?.disconnect();
       if (canvas.parentNode === host) host.removeChild(canvas);
     }
@@ -320,7 +367,7 @@ export async function createAchievementStage({
       antialias: true,
       alpha: false,
       preserveDrawingBuffer: true,
-      powerPreference: 'high-performance'
+      powerPreference: 'default'
     });
   } catch {
     onModeResolved?.('canvas2d');
@@ -1008,9 +1055,12 @@ export async function createAchievementStage({
   let elapsed = initialSettled ? OVERVIEW_SETTLED_SEC : 0;
   let paused = false;
   let lastNow = 0;
+  let lastRenderAt = 0;
+  let lastPointerMoveAt = 0;
   let rafId = 0;
   let exportSize = null;
   let disposed = false;
+  let isVisible = typeof document !== 'undefined' ? !document.hidden : true;
   let lastReportedAct = '';
   const targetTilt = { x: 0, y: 0 };
   const smoothTilt = { x: 0, y: 0 };
@@ -1041,6 +1091,7 @@ export async function createAchievementStage({
     if (calmMotion || exportSize) return;
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    lastPointerMoveAt = performance.now();
     targetTilt.x = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
     targetTilt.y = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
   };
@@ -1227,26 +1278,71 @@ export async function createAchievementStage({
     }
   };
 
-  const loop = (now) => {
-    if (disposed) return;
+  const stopLoop = () => {
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    lastNow = 0;
+  };
+
+  const canAnimate = () => !disposed && isVisible && !paused && (!calmMotion || elapsed < OVERVIEW_SETTLED_SEC);
+
+  const startLoop = () => {
+    if (!canAnimate() || rafId) return;
+    lastNow = 0;
+    lastRenderAt = 0;
     rafId = window.requestAnimationFrame(loop);
+  };
+
+  const syncLoop = () => {
+    if (canAnimate()) startLoop();
+    else stopLoop();
+  };
+
+  function loop(now) {
+    if (!canAnimate()) {
+      rafId = 0;
+      return;
+    }
     const dt = lastNow ? Math.min((now - lastNow) / 1000, 0.05) : 0.016;
     lastNow = now;
-    if (!paused) {
-      elapsed += dt;
+    elapsed += dt;
+
+    const overviewSettledIdle = elapsed >= OVERVIEW_SETTLED_SEC
+      && !exportSize
+      && !calmMotion
+      && now - lastPointerMoveAt > 1500
+      && Math.hypot(smoothTilt.x, smoothTilt.y) < 0.002;
+
+    if (!overviewSettledIdle || !lastRenderAt || now - lastRenderAt >= IDLE_WAVE_FRAME_MS - 1.5) {
+      const renderDt = lastRenderAt ? Math.min((now - lastRenderAt) / 1000, 0.05) : dt;
+      lastRenderAt = now;
+      try {
+        renderFrame(renderDt);
+      } catch {
+        // Bỏ qua lỗi frame đơn lẻ nếu GPU mất context
+      }
     }
-    try {
-      renderFrame(dt);
-    } catch {
-      // Bỏ qua lỗi frame đơn lẻ nếu GPU mất context
+
+    if (canAnimate()) {
+      rafId = window.requestAnimationFrame(loop);
+    } else {
+      rafId = 0;
     }
-  };
+  }
 
   const onVisibilityChange = () => {
-    if (document.hidden) lastNow = 0;
+    isVisible = !document.hidden;
+    syncLoop();
   };
 
-  const ro = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(resize) : null;
+  const onResize = () => {
+    resize();
+    if (!rafId) renderFrame(0.016);
+  };
+
+  const ro = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(onResize) : null;
   ro?.observe(host);
   canvas.addEventListener('pointermove', onPointerMove, { passive: true });
   canvas.addEventListener('pointerleave', onPointerLeave);
@@ -1254,7 +1350,7 @@ export async function createAchievementStage({
 
   resize();
   renderFrame(0.016);
-  rafId = window.requestAnimationFrame(loop);
+  syncLoop();
 
   return {
     mode: 'webgl',
@@ -1264,19 +1360,24 @@ export async function createAchievementStage({
       elapsed = 0;
       paused = false;
       lastNow = 0;
+      lastRenderAt = 0;
       lastReportedAct = '';
       targetTilt.x = 0;
       targetTilt.y = 0;
       renderFrame(0.016);
+      syncLoop();
     },
     seek: (sec) => {
       elapsed = Math.max(0, Number(sec) || 0);
       lastNow = 0;
+      lastRenderAt = 0;
       renderFrame(0.016);
+      syncLoop();
     },
     setPaused: (value) => {
       paused = Boolean(value);
       lastNow = 0;
+      syncLoop();
     },
     setExportResolution: (width, height) => {
       exportSize = { width, height };
@@ -1299,7 +1400,7 @@ export async function createAchievementStage({
     },
     dispose: () => {
       disposed = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stopLoop();
       ro?.disconnect();
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerleave', onPointerLeave);

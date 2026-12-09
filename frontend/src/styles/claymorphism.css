@@ -50,7 +50,7 @@ html[data-ui-style="claymorphism"] body.theme-light {
 
   /* Remap legacy design tokens */
   --bg-app: #edf2ff;
-  --bg-sidebar: rgba(255, 255, 255, 0.78);
+  --bg-sidebar: rgba(255, 255, 255, 0.92);
   --bg-card: var(--clay-surface);
   --bg-card-hover: var(--clay-surface-soft);
   --bg-surface-alt: var(--clay-surface-soft);
@@ -120,7 +120,7 @@ html[data-ui-style="claymorphism"] body.theme-dark {
     inset 0 -2px 6px rgba(255, 255, 255, 0.08);
 
   --bg-app: #131b30;
-  --bg-sidebar: rgba(24, 33, 58, 0.9);
+  --bg-sidebar: rgba(24, 33, 58, 0.95);
   --bg-card: var(--clay-surface);
   --bg-card-hover: var(--clay-surface-soft);
   --bg-surface-alt: var(--clay-surface-soft);
@@ -151,14 +151,24 @@ html[data-ui-style="claymorphism"] body.theme-dark {
   --bdu-light: #60a5fa;
 }
 
+html[data-ui-style="claymorphism"] {
+  background-color: #edf2ff;
+}
+
+html[data-ui-style="claymorphism"][data-theme="dark"] {
+  background-color: #131b30;
+}
+
 html[data-ui-style="claymorphism"] body {
-  background: var(--clay-canvas);
-  background-attachment: fixed;
+  background: transparent;
+  background-attachment: scroll;
   color: var(--clay-ink);
 }
 
 html[data-ui-style="claymorphism"] body::before {
-  display: none;
+  display: block;
+  background: var(--clay-canvas);
+  background-size: auto;
 }
 
 html[data-ui-style="claymorphism"] ::-webkit-scrollbar-thumb {
@@ -173,8 +183,8 @@ html[data-ui-style="claymorphism"] ::-webkit-scrollbar-thumb {
 html[data-ui-style="claymorphism"] .sidebar {
   border-right: 1px solid var(--clay-divider);
   background: var(--bg-sidebar);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 8px 0 28px -12px rgba(70, 90, 155, 0.16);
 }
 
@@ -251,8 +261,8 @@ html[data-ui-style="claymorphism"] .avatar-circle {
 html[data-ui-style="claymorphism"] .topbar {
   border-bottom: 1px solid var(--clay-divider);
   background: var(--bg-sidebar);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 8px 24px -12px rgba(70, 90, 155, 0.15);
 }
 
@@ -479,8 +489,8 @@ html[data-ui-style="claymorphism"] .palette-backdrop,
 html[data-ui-style="claymorphism"] .confirm-backdrop,
 html[data-ui-style="claymorphism"] .reminder-modal-backdrop {
   background: rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 html[data-ui-style="claymorphism"] .modal-dialog,

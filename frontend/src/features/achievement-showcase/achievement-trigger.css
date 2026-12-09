@@ -50,9 +50,8 @@
 html[data-ui-style="claymorphism"] .hero-profile .achv-trigger-btn {
   border: 1px solid rgba(255, 255, 255, 0.42);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.24);
   color: #ffffff;
-  backdrop-filter: blur(10px);
   box-shadow:
     0 6px 16px rgba(15, 23, 42, 0.18),
     inset 0 1px 0 rgba(255, 255, 255, 0.36);

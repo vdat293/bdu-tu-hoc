@@ -278,7 +278,8 @@ export function wrapBoneWithPivot(THREE, bone) {
 // mọi máy ra cùng một kết quả.
 //
 // Mesh gốc (có xương) được giữ lại nhưng ẩn: nó là thứ cung cấp bindMatrix và
-// boneInverses cho phép tính, còn mesh thật chỉ là Mesh thường dùng chung geometry.
+// boneInverses cho phép tính, còn mesh thật chỉ là Mesh thường với buffer position/normal
+// tách riêng (DynamicDrawUsage) để không upload lại toàn bộ buffer interleave mỗi frame.
 export function installCpuSkinning(THREE, root) {
   const sources = [];
   root.traverse((node) => {
@@ -286,34 +287,86 @@ export function installCpuSkinning(THREE, root) {
   });
   if (sources.length === 0) return null;
 
-  const vector = new THREE.Vector3();
-  const boneMatrix = new THREE.Matrix4();
-  const normalMatrix = new THREE.Matrix3();
+  const boneWorldMatrix = new THREE.Matrix4();
   const entries = sources.map((source) => {
     const geometry = source.geometry;
     const position = geometry.attributes.position;
     const normal = geometry.attributes.normal;
     const skinIndex = geometry.attributes.skinIndex;
     const skinWeight = geometry.attributes.skinWeight;
+    const count = position.count;
+
     // Attribute trong GLB bị interleave (nhiều thuộc tính chung một buffer) nên
     // phải đọc qua API của attribute, không được đọc thẳng mảng thô.
-    const basePositions = new Float32Array(position.count * 3);
-    for (let i = 0; i < position.count; i += 1) {
-      basePositions[i * 3] = position.getX(i);
-      basePositions[i * 3 + 1] = position.getY(i);
-      basePositions[i * 3 + 2] = position.getZ(i);
-    }
-    let baseNormals = null;
-    if (normal) {
-      baseNormals = new Float32Array(normal.count * 3);
-      for (let i = 0; i < normal.count; i += 1) {
-        baseNormals[i * 3] = normal.getX(i);
-        baseNormals[i * 3 + 1] = normal.getY(i);
-        baseNormals[i * 3 + 2] = normal.getZ(i);
+    const basePositions = new Float32Array(count * 3);
+    const outPositions = new Float32Array(count * 3);
+    const skinIndices = new Uint16Array(count * 4);
+    const skinWeights = new Float32Array(count * 4);
+    const baseNormals = normal ? new Float32Array(count * 3) : null;
+    const outNormals = normal ? new Float32Array(count * 3) : null;
+    const dominantBones = normal ? new Uint16Array(count) : null;
+
+    for (let i = 0; i < count; i += 1) {
+      const i3 = i * 3;
+      const px = position.getX(i);
+      const py = position.getY(i);
+      const pz = position.getZ(i);
+      basePositions[i3] = px;
+      basePositions[i3 + 1] = py;
+      basePositions[i3 + 2] = pz;
+      outPositions[i3] = px;
+      outPositions[i3 + 1] = py;
+      outPositions[i3 + 2] = pz;
+
+      const i4 = i * 4;
+      let bestBone = 0;
+      let bestWeight = -1;
+      for (let j = 0; j < 4; j += 1) {
+        const b = skinIndex.getComponent(i, j);
+        const w = skinWeight.getComponent(i, j);
+        skinIndices[i4 + j] = b;
+        skinWeights[i4 + j] = w;
+        if (w > bestWeight) {
+          bestWeight = w;
+          bestBone = b;
+        }
+      }
+
+      if (normal && baseNormals && outNormals && dominantBones) {
+        const nx = normal.getX(i);
+        const ny = normal.getY(i);
+        const nz = normal.getZ(i);
+        baseNormals[i3] = nx;
+        baseNormals[i3 + 1] = ny;
+        baseNormals[i3 + 2] = nz;
+        outNormals[i3] = nx;
+        outNormals[i3 + 1] = ny;
+        outNormals[i3 + 2] = nz;
+        dominantBones[i] = bestBone;
       }
     }
 
-    const baked = new THREE.Mesh(geometry, source.material);
+    // Clone geometry để tách riêng attribute position/normal động; giữ nguyên
+    // source.geometry cho createEyelids() đọc UV/position gốc.
+    const bakedGeometry = geometry.clone();
+    bakedGeometry.deleteAttribute('skinIndex');
+    bakedGeometry.deleteAttribute('skinWeight');
+    const outPosAttr = new THREE.BufferAttribute(outPositions, 3);
+    outPosAttr.setUsage(THREE.DynamicDrawUsage);
+    bakedGeometry.setAttribute('position', outPosAttr);
+
+    let outNormAttr = null;
+    if (outNormals) {
+      outNormAttr = new THREE.BufferAttribute(outNormals, 3);
+      outNormAttr.setUsage(THREE.DynamicDrawUsage);
+      bakedGeometry.setAttribute('normal', outNormAttr);
+    }
+
+    const boneCount = source.skeleton?.bones?.length || 0;
+    const skinMatrices = Array.from({ length: boneCount }, () => new THREE.Matrix4());
+    const normalMatrices = baseNormals ? Array.from({ length: boneCount }, () => new THREE.Matrix3()) : null;
+
+    const baked = new THREE.Mesh(bakedGeometry, source.material);
     baked.position.copy(source.position);
     baked.quaternion.copy(source.quaternion);
     baked.scale.copy(source.scale);
@@ -322,44 +375,104 @@ export function installCpuSkinning(THREE, root) {
     source.parent.add(baked);
     source.visible = false;
 
-    return { source, baked, position, normal, skinIndex, skinWeight, basePositions, baseNormals, count: position.count };
+    return {
+      source,
+      baked,
+      outPosAttr,
+      outNormAttr,
+      outPositions,
+      outNormals,
+      basePositions,
+      baseNormals,
+      skinIndices,
+      skinWeights,
+      dominantBones,
+      skinMatrices,
+      normalMatrices,
+      count
+    };
   });
-
-  let dominantBone = 0;
-  let dominantWeight = 0;
 
   const update = () => {
     root.updateMatrixWorld(true);
     for (const entry of entries) {
-      const { source, position, normal, skinIndex, skinWeight, basePositions, baseNormals, count } = entry;
-      for (let index = 0; index < count; index += 1) {
-        vector.set(basePositions[index * 3], basePositions[index * 3 + 1], basePositions[index * 3 + 2]);
-        source.applyBoneTransform(index, vector);
-        position.setXYZ(index, vector.x, vector.y, vector.z);
+      const {
+        source,
+        outPosAttr,
+        outNormAttr,
+        outPositions,
+        outNormals,
+        basePositions,
+        baseNormals,
+        skinIndices,
+        skinWeights,
+        dominantBones,
+        skinMatrices,
+        normalMatrices,
+        count
+      } = entry;
 
-        if (normal && baseNormals) {
-          // Pháp tuyến: dùng xương có trọng số lớn nhất, đủ tốt cho mô hình chibi.
-          dominantBone = 0;
-          dominantWeight = -1;
-          for (let i = 0; i < 4; i += 1) {
-            const weight = skinWeight.getComponent(index, i);
-            if (weight > dominantWeight) {
-              dominantWeight = weight;
-              dominantBone = skinIndex.getComponent(index, i);
-            }
+      const bones = source.skeleton.bones;
+      const boneInverses = source.skeleton.boneInverses;
+      const bindMatrix = source.bindMatrix;
+      const bindMatrixInverse = source.bindMatrixInverse;
+      const boneCount = bones.length;
+
+      for (let b = 0; b < boneCount; b += 1) {
+        boneWorldMatrix.multiplyMatrices(bones[b].matrixWorld, boneInverses[b]);
+        if (normalMatrices) {
+          normalMatrices[b].getNormalMatrix(boneWorldMatrix);
+        }
+        skinMatrices[b].multiplyMatrices(bindMatrixInverse, boneWorldMatrix).multiply(bindMatrix);
+      }
+
+      for (let index = 0; index < count; index += 1) {
+        const i3 = index * 3;
+        const i4 = index * 4;
+        const px = basePositions[i3];
+        const py = basePositions[i3 + 1];
+        const pz = basePositions[i3 + 2];
+
+        let ox = 0;
+        let oy = 0;
+        let oz = 0;
+
+        for (let j = 0; j < 4; j += 1) {
+          const w = skinWeights[i4 + j];
+          if (w === 0) continue;
+          const m = skinMatrices[skinIndices[i4 + j]].elements;
+          ox += (m[0] * px + m[4] * py + m[8] * pz + m[12]) * w;
+          oy += (m[1] * px + m[5] * py + m[9] * pz + m[13]) * w;
+          oz += (m[2] * px + m[6] * py + m[10] * pz + m[14]) * w;
+        }
+
+        outPositions[i3] = ox;
+        outPositions[i3 + 1] = oy;
+        outPositions[i3 + 2] = oz;
+
+        if (baseNormals && outNormals && normalMatrices && dominantBones) {
+          const nx = baseNormals[i3];
+          const ny = baseNormals[i3 + 1];
+          const nz = baseNormals[i3 + 2];
+          const nm = normalMatrices[dominantBones[index]].elements;
+          let tx = nm[0] * nx + nm[3] * ny + nm[6] * nz;
+          let ty = nm[1] * nx + nm[4] * ny + nm[7] * nz;
+          let tz = nm[2] * nx + nm[5] * ny + nm[8] * nz;
+          const len = Math.hypot(tx, ty, tz);
+          if (len > 0) {
+            const invLen = 1 / len;
+            tx *= invLen;
+            ty *= invLen;
+            tz *= invLen;
           }
-          boneMatrix.multiplyMatrices(
-            source.skeleton.bones[dominantBone].matrixWorld,
-            source.skeleton.boneInverses[dominantBone]
-          );
-          normalMatrix.getNormalMatrix(boneMatrix);
-          vector.set(baseNormals[index * 3], baseNormals[index * 3 + 1], baseNormals[index * 3 + 2]);
-          vector.applyMatrix3(normalMatrix).normalize();
-          normal.setXYZ(index, vector.x, vector.y, vector.z);
+          outNormals[i3] = tx;
+          outNormals[i3 + 1] = ty;
+          outNormals[i3 + 2] = tz;
         }
       }
-      position.needsUpdate = true;
-      if (normal) normal.needsUpdate = true;
+
+      outPosAttr.needsUpdate = true;
+      if (outNormAttr) outNormAttr.needsUpdate = true;
     }
   };
 

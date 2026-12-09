@@ -59,13 +59,16 @@ canvas.bdu-vfx-back-canvas {
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
-  will-change: transform;
   transition: box-shadow 0.12s ease, background-color 0.06s ease, color 0.06s ease;
 }
 
 .bdu-impact-btn {
   position: relative;
   z-index: 1;
+}
+
+.bdu-impact-btn:active,
+.bdu-impact-btn--invert {
   will-change: transform;
 }
 
@@ -201,7 +204,6 @@ canvas.bdu-vfx-back-canvas {
   font-weight: 900;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  will-change: transform;
 }
 
 .bdu-impact-progress.is-complete .bdu-impact-progress__badge {

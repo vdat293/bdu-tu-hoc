@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   findBone,
+  installCpuSkinning,
   normalizeBoneName,
   wrapBoneWithPivot
 } from '../../frontend/src/features/auth/studentScene/studentAsset.js';
@@ -103,5 +104,72 @@ describe('khớp phụ cho xương', () => {
     expect(wrapBoneWithPivot(THREE, null)).toBeNull();
     expect(wrapBoneWithPivot(THREE, undefined)).toBeNull();
     expect(wrapBoneWithPivot(THREE, new THREE.Bone())).toBeNull();
+  });
+});
+
+describe('installCpuSkinning', () => {
+  it('khớp vị trí đỉnh với THREE.SkinnedMesh.applyBoneTransform trên rig nhiều xương', () => {
+    const root = new THREE.Group();
+    const rootBone = new THREE.Bone();
+    rootBone.name = 'root';
+    const childBone = new THREE.Bone();
+    childBone.name = 'arm';
+    childBone.position.set(0, 1, 0);
+    rootBone.add(childBone);
+    root.add(rootBone);
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0, 0,
+      0.5, 1, 0.25,
+      -0.4, 1.5, -0.3
+    ], 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute([
+      0, 1, 0,
+      1, 0, 0,
+      0, 0, 1
+    ], 3));
+    geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute([
+      0, 1, 0, 0,
+      0, 1, 0, 0,
+      1, 0, 0, 0
+    ], 4));
+    geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([
+      1, 0, 0, 0,
+      0.35, 0.65, 0, 0,
+      0.8, 0.2, 0, 0
+    ], 4));
+
+    const skinned = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+    skinned.add(rootBone);
+    const skeleton = new THREE.Skeleton([rootBone, childBone]);
+    skinned.bind(skeleton, new THREE.Matrix4().makeTranslation(0.1, -0.2, 0.05));
+    root.add(skinned);
+
+    const skinning = installCpuSkinning(THREE, root);
+    expect(skinning).not.toBeNull();
+    expect(skinning.meshes).toHaveLength(1);
+    expect(skinned.visible).toBe(false);
+
+    const baked = skinning.meshes[0];
+    expect(baked.geometry).not.toBe(skinned.geometry);
+    expect(baked.geometry.getAttribute('skinIndex')).toBeUndefined();
+    expect(baked.geometry.getAttribute('skinWeight')).toBeUndefined();
+
+    rootBone.rotation.set(0.2, 0.4, -0.1);
+    childBone.rotation.set(-0.6, 0.3, 0.5);
+    childBone.position.set(0.15, 1.1, -0.05);
+    skinning.update();
+
+    const bakedPos = baked.geometry.getAttribute('position');
+    const sourcePos = skinned.geometry.getAttribute('position');
+    const expected = new THREE.Vector3();
+    for (let i = 0; i < sourcePos.count; i += 1) {
+      expected.fromBufferAttribute(sourcePos, i);
+      skinned.applyBoneTransform(i, expected);
+      expect(bakedPos.getX(i)).toBeCloseTo(expected.x, 5);
+      expect(bakedPos.getY(i)).toBeCloseTo(expected.y, 5);
+      expect(bakedPos.getZ(i)).toBeCloseTo(expected.z, 5);
+    }
   });
 });
