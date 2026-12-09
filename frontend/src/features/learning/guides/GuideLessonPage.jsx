@@ -17,6 +17,54 @@ const WINDOWS_WORKDIR_PATTERN = /^[A-Za-z]:\\/;
 const MACOS_WORKDIR_PATTERN = /^\/(?!\/)/;
 const MAX_WORKDIR_LENGTH = 260;
 
+function readStoredVars(storageKey) {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function normalizeHostOnly(value, { stripPort3306 = false } = {}) {
+  let clean = String(value ?? '').trim().replace(/^https?:\/\//i, '');
+  if (stripPort3306) clean = clean.replace(/:3306\/?$/i, '');
+  return clean.replace(/\/+$/, '');
+}
+
+function buildLessonVars(lesson, lab, workdir, customVars) {
+  const defaults = lesson?.varDefaults && typeof lesson.varDefaults === 'object' ? lesson.varDefaults : {};
+  const merged = { ...defaults };
+  if (customVars && typeof customVars === 'object') {
+    for (const [key, rawValue] of Object.entries(customVars)) {
+      let value = String(rawValue ?? '').trim();
+      if (!value) continue;
+      if (key === 'ALB_BE_DNS' || key === 'ALB_FE_DNS') {
+        value = normalizeHostOnly(value);
+      } else if (key === 'RDS_HOST') {
+        value = normalizeHostOnly(value, { stripPort3306: true });
+      } else if (key === 'SRC_DIR') {
+        value = value.length > 3 ? value.replace(/[\\/]+$/, '') : value;
+      }
+      if (value) merged[key] = value;
+    }
+  }
+  const cleanS3 = String(customVars?.S3_BUCKET ?? '').trim();
+  if (Object.prototype.hasOwnProperty.call(defaults, 'S3_BUCKET_ENV') || cleanS3) {
+    merged.S3_BUCKET_ENV = cleanS3;
+    merged.S3_BUCKET_LINE = cleanS3 ? `S3_BUCKET=${cleanS3}` : 'S3_BUCKET=';
+  }
+  return {
+    ...merged,
+    WORKDIR: workdir,
+    FE_IP: lab?.FE_IP,
+    BE_IP: lab?.BE_IP,
+    DB_ENDPOINT: lab?.DB_ENDPOINT
+  };
+}
+
 const LAB_RESULT_IMAGE = {
   type: 'image',
   src: '/guides/inf1003/hinh-copy-ket-qua-cloudshell.png',
@@ -103,7 +151,14 @@ export default function GuideLessonPage() {
     setRegion(next);
     try { window.localStorage.setItem(regionKey, next); } catch { /* The script keeps the in-memory choice. */ }
   };
-  const platformSearch = setupMode === 'local' ? `?os=${platform}&setup=local` : searchParams.has('os') ? `?os=${platform}&setup=cloudshell` : '';
+  const skipPlatform = Boolean(originalLesson?.skipPlatformDialog);
+  const platformSearch = skipPlatform
+    ? ''
+    : setupMode === 'local'
+      ? `?os=${platform}&setup=local`
+      : searchParams.has('os')
+        ? `?os=${platform}&setup=cloudshell`
+        : '';
   const lesson = useMemo(() => originalLesson ? adaptLesson(originalLesson, setupMode, platform) : null, [originalLesson, setupMode, platform]);
   const steps = lesson?.steps || [];
   const stepIndex = steps.findIndex((step) => step.id === stepId);
@@ -155,7 +210,7 @@ export default function GuideLessonPage() {
   const labQuery = useQuery({
     queryKey: labKey,
     queryFn: ({ signal }) => getLabResult(token, courseCode, lessonId, { signal }),
-    enabled: Boolean(token && courseCode && lessonId && lesson && guideQuery.data?.enabled)
+    enabled: Boolean(token && courseCode && lessonId && lesson && lesson.usesLabResult !== false && guideQuery.data?.enabled)
   });
 
   // The lab result shares the progressVersion in its key so a content update
@@ -217,6 +272,45 @@ export default function GuideLessonPage() {
     }
     if (!workdirTouched) setWorkdirDraft(serverWorkdir);
   }, [workdirScopeKey, serverWorkdir, workdirTouched]);
+
+  const varsKey = `bdu:guide-vars:${user?.mssv ?? ''}:${courseCode ?? ''}:${lessonId ?? ''}:${progressVersion ?? ''}`;
+  const [customVars, setCustomVars] = useState(() => readStoredVars(varsKey));
+  const varsScopeRef = useRef(varsKey);
+
+  useEffect(() => {
+    if (varsScopeRef.current !== varsKey) {
+      varsScopeRef.current = varsKey;
+      setCustomVars(readStoredVars(varsKey));
+    }
+  }, [varsKey]);
+
+  const handleCustomVarChange = (key, value) => {
+    setCustomVars((prev) => {
+      const next = { ...prev, [key]: value };
+      if (!String(value ?? '').trim()) delete next[key];
+      try {
+        if (Object.keys(next).length > 0) window.localStorage.setItem(varsKey, JSON.stringify(next));
+        else window.localStorage.removeItem(varsKey);
+      } catch { /* In-memory values still work when storage is blocked. */ }
+      return next;
+    });
+  };
+
+  const handleClearCustomVars = (keys) => {
+    setCustomVars((prev) => {
+      const next = { ...prev };
+      if (Array.isArray(keys)) {
+        for (const key of keys) delete next[key];
+      } else {
+        for (const key of Object.keys(next)) delete next[key];
+      }
+      try {
+        if (Object.keys(next).length > 0) window.localStorage.setItem(varsKey, JSON.stringify(next));
+        else window.localStorage.removeItem(varsKey);
+      } catch { /* Storage blocked: in-memory state cleared. */ }
+      return next;
+    });
+  };
 
   // Mirror GuideIndexPage: a failed guide query never sticks on loading.
   // 403 already redirects via the effect above (return null while navigating);
@@ -291,6 +385,9 @@ export default function GuideLessonPage() {
       progressKey={progressKey}
       region={region}
       onRegionChange={chooseRegion}
+      customVars={customVars}
+      onCustomVarChange={handleCustomVarChange}
+      onClearCustomVars={handleClearCustomVars}
       resultStep={resultStep}
       folderStep={folderStep}
       resultStepUrl={resultStepUrl}
@@ -324,16 +421,12 @@ function GuideLessonPageBody({
   token, notify,
   workdirDraft, setWorkdirDraft, setWorkdirTouched, workdirError, setWorkdirError, workdirInputRef,
   tokenDraft, setTokenDraft, labError, setLabError, labInputRef,
-  client, navigate, region, onRegionChange
+  client, navigate, region, onRegionChange,
+  customVars, onCustomVarChange, onClearCustomVars
 }) {
   const [showCloudShellHelp, setShowCloudShellHelp] = useState(false);
   const localSetup = setupMode === 'local';
-  const labVars = {
-    WORKDIR: workdir,
-    FE_IP: lab?.FE_IP,
-    BE_IP: lab?.BE_IP,
-    DB_ENDPOINT: lab?.DB_ENDPOINT
-  };
+  const labVars = buildLessonVars(lesson, lab, workdir, customVars);
   const labKeys = lab && (lab.FE_KEY_PATH || lab.BE_KEY_PATH)
     ? [
       lab.FE_KEY_PATH ? { label: 'Key FE', path: lab.FE_KEY_PATH } : null,
@@ -548,6 +641,10 @@ function GuideLessonPageBody({
           region={region}
           onRegionChange={onRegionChange}
           savedRegion={lab?.REGION}
+          usesLabResult={lesson.usesLabResult !== false}
+          customVars={customVars}
+          onCustomVarChange={onCustomVarChange}
+          onClearCustomVars={onClearCustomVars}
         />
       ))}
     </div>
@@ -591,12 +688,20 @@ function GuideLessonPageBody({
   const cardHead = (
     <>
       <p className="guide-step-stage">CHẶNG {stepIndex + 1}/{steps.length}</p>
-      <p className="guide-platform-label">{platform === 'macos' ? 'macOS · Terminal' : localSetup && ['buoc-2', 'buoc-7'].includes(stepId) ? 'Windows · PowerShell' : 'Windows · CMD'}</p>
+      <p className="guide-platform-label">
+        {lesson.platformLabel
+          ? lesson.platformLabel
+          : platform === 'macos'
+            ? 'macOS · Terminal'
+            : localSetup && ['buoc-2', 'buoc-7'].includes(stepId)
+              ? 'Windows · PowerShell'
+              : 'Windows · CMD'}
+      </p>
       {showCloudShellHelp && <CloudShellHelpDialog pending={setupMutation.isPending} onClose={() => { if (!setupMutation.isPending) setShowCloudShellHelp(false); }} onConfirm={() => setupMutation.mutate({ mode: 'local' })} />}
       <h1 className="guide-step-title">{step.title}</h1>
       {step.goal && <p className="guide-step-goal">{step.goal}</p>}
       <p><span className="guide-where-badge">{whereLabel(step)}</span></p>
-      {localSetup && <button type="button" className="guide-cloudshell-help" disabled={setupMutation.isPending} onClick={() => setupMutation.mutate({ mode: 'cloudshell' })}>Quay lại cách dùng CloudShell</button>}
+      {localSetup && !lesson.skipPlatformDialog && <button type="button" className="guide-cloudshell-help" disabled={setupMutation.isPending} onClick={() => setupMutation.mutate({ mode: 'cloudshell' })}>Quay lại cách dùng CloudShell</button>}
     </>
   );
 

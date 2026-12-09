@@ -1,12 +1,17 @@
 import { Link } from 'react-router-dom';
+import BlockArchitecture from './BlockArchitecture.jsx';
 import BlockCode from './BlockCode.jsx';
+import BlockCodeTabs from './BlockCodeTabs.jsx';
 import BlockConnection from './BlockConnection.jsx';
 import BlockDownload from './BlockDownload.jsx';
 import BlockImage from './BlockImage.jsx';
 import BlockKeyDownloads from './BlockKeyDownloads.jsx';
+import BlockList from './BlockList.jsx';
 import BlockNote from './BlockNote.jsx';
+import BlockQuickVars from './BlockQuickVars.jsx';
 import BlockRegion from './BlockRegion.jsx';
 import BlockScript from './BlockScript.jsx';
+import BlockTable from './BlockTable.jsx';
 import BlockLocalBootstrap from './BlockLocalBootstrap.jsx';
 
 // Original gate copy (assets/app.js missingLabResult / missingWorkingDirectory).
@@ -26,7 +31,10 @@ export function GuideGateWarn({ text, href, action }) {
   );
 }
 
-function Troubleshoot({ block, workdir, vars, connection, keys, lab, labHref, workdirHref, region, onRegionChange, savedRegion }) {
+function Troubleshoot({
+  block, workdir, vars, connection, keys, lab, labHref, workdirHref,
+  region, onRegionChange, savedRegion, usesLabResult, customVars, onCustomVarChange, onClearCustomVars
+}) {
   // Original troubleshoot titles carry a leading "+ " marker that is not shown.
   const title = typeof block?.title === 'string' ? block.title.replace(/^\+\s*/, '') : 'Gặp sự cố?';
   return (
@@ -47,6 +55,10 @@ function Troubleshoot({ block, workdir, vars, connection, keys, lab, labHref, wo
             region={region}
             onRegionChange={onRegionChange}
             savedRegion={savedRegion}
+            usesLabResult={usesLabResult}
+            customVars={customVars}
+            onCustomVarChange={onCustomVarChange}
+            onClearCustomVars={onClearCustomVars}
           />
         ))}
       </div>
@@ -63,7 +75,11 @@ function needsLabResult(block) {
 // Per-block gate mirroring renderBlock (assets/app.js): personalized blocks
 // need the saved lab result (and the workdir for localDirectory ones);
 // key-downloads/connection always need it.
-export default function BlockRenderer({ block, workdir, vars, connection, keys, lab, labHref, workdirHref, platform, onCloudShellHelp, region, onRegionChange, savedRegion }) {
+export default function BlockRenderer({
+  block, workdir, vars, connection, keys, lab, labHref, workdirHref,
+  platform, onCloudShellHelp, region, onRegionChange, savedRegion,
+  usesLabResult = true, customVars, onCustomVarChange, onClearCustomVars
+}) {
   if (!block?.type) return null;
   switch (block.type) {
     case 'note':
@@ -71,6 +87,16 @@ export default function BlockRenderer({ block, workdir, vars, connection, keys, 
         <BlockNote block={block} feIp={lab?.FE_IP ?? vars?.FE_IP} />
         {block.cloudshellFallback && onCloudShellHelp && <button type="button" className="guide-cloudshell-help" onClick={onCloudShellHelp}>Bạn không mở được CloudShell?</button>}
       </>;
+    case 'list':
+      return <BlockList block={block} />;
+    case 'table':
+      return <BlockTable block={block} />;
+    case 'architecture':
+      return <BlockArchitecture block={block} />;
+    case 'code-tabs':
+      return <BlockCodeTabs block={block} workdir={workdir} vars={vars} />;
+    case 'quick-vars':
+      return <BlockQuickVars block={block} values={customVars} onChange={onCustomVarChange} onClear={onClearCustomVars} />;
     case 'region':
       return <BlockRegion block={block} region={region} onChange={onRegionChange} savedRegion={savedRegion} />;
     case 'local-bootstrap':
@@ -84,7 +110,7 @@ export default function BlockRenderer({ block, workdir, vars, connection, keys, 
         />
       );
     case 'code': {
-      if (needsLabResult(block) && !lab) {
+      if (usesLabResult && needsLabResult(block) && !lab) {
         return <GuideGateWarn text={MISSING_LAB_TEXT} href={labHref} action="→ Dán kết quả ở bước 2" />;
       }
       if (block.localDirectory && !workdir) {
@@ -122,6 +148,10 @@ export default function BlockRenderer({ block, workdir, vars, connection, keys, 
           region={region}
           onRegionChange={onRegionChange}
           savedRegion={savedRegion}
+          usesLabResult={usesLabResult}
+          customVars={customVars}
+          onCustomVarChange={onCustomVarChange}
+          onClearCustomVars={onClearCustomVars}
         />
       );
     default:

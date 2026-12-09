@@ -24,7 +24,11 @@ export default function GuideLayout({ courseCode, sidebar, children }) {
         <span aria-hidden="true"> / </span>
         <Link className="guide-breadcrumb-link" to={`/learning/${encodeURIComponent(courseCode || '')}`}>{courseCode}</Link>
         <span aria-hidden="true"> / </span>
-        <span>Hướng dẫn thực hành</span>
+        {sidebar ? (
+          <Link className="guide-breadcrumb-link" to={`/learning/${encodeURIComponent(courseCode || '')}/guides`}>Hướng dẫn thực hành</Link>
+        ) : (
+          <span>Hướng dẫn thực hành</span>
+        )}
       </nav>
       {sidebar && (
         <button

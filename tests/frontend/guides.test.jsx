@@ -96,6 +96,8 @@ import BlockScript, { toBashOneLiner } from '../../frontend/src/features/learnin
 import { GUIDE_SCRIPTS } from '../../frontend/src/features/learning/guides/inf1003/scripts.generated.js';
 import { applyScriptRegion, normalizeRegion, regionLabel } from '../../frontend/src/features/learning/guides/inf1003/regions.js';
 import { BAI_1_MACOS_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-1-macos.js';
+import { BAI_3_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-3.js';
+import { adaptLesson } from '../../frontend/src/features/learning/guides/inf1003/local-setup.js';
 import CourseLearningPage from '../../frontend/src/features/learning/CourseLearningPage.jsx';
 
 function makeSteps() {
@@ -1292,5 +1294,215 @@ describe('GuideIndexPage reset', () => {
     await waitFor(() => expect(btn).toBeEnabled());
     await waitFor(() => expect(mocks.notify).toHaveBeenCalledWith('Lỗi mạng giả lập', 'error'));
     expect(screen.getByRole('link', { name: /học tiếp/i })).toBeInTheDocument();
+  });
+});
+
+describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
+  function renderBai3Index(initialEntry = '/learning/INF1003/guides') {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function DestinationProbe() {
+      const { pathname, search } = useLocation();
+      return <div>Đi tới: {pathname}{search}</div>;
+    }
+    return render(
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route path="/learning/:courseCode/guides" element={<GuideIndexPage />} />
+            <Route path="/learning/:courseCode/guides/:lessonId/:stepId" element={<DestinationProbe />} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+  }
+
+  function renderBai3Lesson(initialEntry = '/learning/INF1003/guides/bai-3/buoc-1') {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <QueryClientProvider client={client}>
+          <Routes>
+            <Route path="/learning/:courseCode/guides/:lessonId/:stepId" element={<GuideLessonPage />} />
+            <Route path="/learning/:courseCode/guides" element={<div>Trang danh sách bài</div>} />
+            <Route path="/learning/:courseCode" element={<div>Trang môn học</div>} />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>
+    );
+  }
+
+  function mockBai3GuideAPIs(progress = { steps: {}, workdir: null }) {
+    mocks.getCourseGuide.mockResolvedValue({
+      enabled: true,
+      lessons: [
+        { id: 'bai-1', title: 'Bài 1 — Dựng web 3 tầng trên AWS', progressVersion: 'cmd-be-first-v4', stepIds: ['buoc-1'], doneCount: 0 },
+        { id: 'bai-2', title: 'Bài 2 — Triển khai ứng dụng bằng key', progressVersion: 'thi-gk-v1', stepIds: [], doneCount: 0 },
+        {
+          id: 'bai-3',
+          title: BAI_3_LESSON.title,
+          progressVersion: BAI_3_LESSON.progressVersion,
+          stepIds: BAI_3_LESSON.steps.map((s) => s.id),
+          doneCount: 0
+        }
+      ]
+    });
+    mocks.getGuideProgress.mockResolvedValue(progress);
+    mocks.getLabResult.mockResolvedValue(null);
+    mocks.saveGuideProgress.mockImplementation(async (_token, _course, _lesson, body) => ({
+      stepId: body.stepId,
+      done: body.done,
+      workdir: ''
+    }));
+  }
+
+  it('orders Bài 1, Bài 2, Bài 3 on GuideIndexPage and opens Bài 3 without OS dialog', async () => {
+    mockBai3GuideAPIs();
+    renderBai3Index();
+    const titles = (await screen.findAllByRole('heading', { level: 2 })).map((el) => el.textContent);
+    expect(titles).toEqual([
+      'Bài 1 — Dựng web 3 tầng trên AWS',
+      'Bài 2 — Triển khai ứng dụng bằng key',
+      BAI_3_LESSON.title
+    ]);
+
+    const startLinks = screen.getAllByRole('link', { name: 'Bắt đầu' });
+    fireEvent.click(startLinks[1]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Đi tới: /learning/INF1003/guides/bai-3/buoc-1')).toBeInTheDocument();
+  });
+
+  it('resetting Bài 3 clears saved quick vars and uses non-CloudShell confirm & redirect', async () => {
+    const varsKey = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
+    window.localStorage.setItem(varsKey, JSON.stringify({ RDS_HOST: 'db.test' }));
+    mocks.getCourseGuide.mockResolvedValue({
+      enabled: true,
+      lessons: [
+        { id: 'bai-3', title: BAI_3_LESSON.title, progressVersion: BAI_3_LESSON.progressVersion, stepIds: ['buoc-1'], doneCount: 2 }
+      ]
+    });
+    const ask = vi.fn().mockResolvedValue(true);
+    confirmMocks.impl = ask;
+    mocks.resetGuideProgress.mockResolvedValue({ reset: true, deletedSteps: 2, deletedResult: 0 });
+
+    renderBai3Index();
+    fireEvent.click(await screen.findByRole('button', { name: 'Làm lại từ đầu' }));
+    await waitFor(() => expect(mocks.resetGuideProgress).toHaveBeenCalledWith('test-token', 'INF1003', 'bai-3'));
+    expect(ask.mock.calls[0][0].message).not.toMatch(/CloudShell/i);
+    expect(window.localStorage.getItem(varsKey)).toBeNull();
+    expect(await screen.findByText('Đi tới: /learning/INF1003/guides/bai-3/buoc-1')).toBeInTheDocument();
+    expect(mocks.notify).toHaveBeenCalledWith(expect.not.stringMatching(/CloudShell/i), 'success');
+  });
+
+  it('renders BlockTable, BlockList and BlockArchitecture with 1-click inline code copy', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
+    renderWithClient(
+      <>
+        <BlockRenderer
+          block={{
+            type: 'table',
+            title: 'Bảng SG',
+            headers: ['Security Group', 'Port'],
+            rows: [['`bdu-sg-be`', 'TCP `8000`']]
+          }}
+          workdir=""
+        />
+        <BlockRenderer
+          block={{
+            type: 'list',
+            ordered: true,
+            title: 'Danh sách',
+            items: [{ text: 'Chọn VPC `bdu-vpc`', subitems: ['Subnet `bdu-be-a`'] }]
+          }}
+          workdir=""
+        />
+        <BlockRenderer block={{ type: 'architecture' }} workdir="" />
+      </>
+    );
+
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sao chép 8000' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /Sơ đồ kiến trúc 3 tầng/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sao chép 8000' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('8000'));
+  });
+
+  it('switches BlockCodeTabs between Windows CMD and Git Bash and copies active tab command', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
+    const tabsBlock = BAI_3_LESSON.steps[8].blocks.find((b) => b.type === 'code-tabs');
+    renderWithClient(<BlockRenderer block={tabsBlock} workdir="" vars={BAI_3_LESSON.varDefaults} usesLabResult={false} />);
+
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('icacls');
+    fireEvent.click(screen.getByRole('button', { name: 'Sao chép lệnh CMD' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('icacls')));
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Git Bash / macOS / Linux' }));
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent('/inheritance:r');
+    fireEvent.click(screen.getByRole('button', { name: 'Sao chép lệnh Bash' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(expect.stringContaining('chmod 400')));
+  });
+
+  it('opens Bài 3 step 1 without calling getLabResult and advances to step 2', async () => {
+    mockBai3GuideAPIs();
+    renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-1');
+    expect(await screen.findByText('CHẶNG 1/15')).toBeInTheDocument();
+    expect(screen.getByText('AWS Console · Singapore (ap-southeast-1)')).toBeInTheDocument();
+    expect(mocks.getLabResult).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: /Tôi đã hoàn thành · Sang bước 2/ }));
+    await waitFor(() => expect(mocks.saveGuideProgress).toHaveBeenCalledWith(
+      'test-token', 'INF1003', 'bai-3', expect.objectContaining({ stepId: 'buoc-1', done: true })
+    ));
+    expect(await screen.findByText('CHẶNG 2/15')).toBeInTheDocument();
+  });
+
+  it('quick-vars updates IAM JSON policy, backend .env (default empty S3_BUCKET=), and sanitizes ALB_BE_DNS', async () => {
+    const varsKey = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
+    window.localStorage.removeItem(varsKey);
+    mockBai3GuideAPIs();
+    const firstRender = renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-9');
+    await screen.findByText('CHẶNG 9/15');
+
+    // Khi để trống S3_BUCKET, backend/.env phải hiển thị đúng S3_BUCKET=
+    expect(screen.getByText(/S3_BUCKET=\s+AWS_REGION=ap-southeast-1/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('RDS Endpoint (DB_HOST)'), {
+      target: { value: 'http://bdu-db.xyz.ap-southeast-1.rds.amazonaws.com:3306/' }
+    });
+    fireEvent.change(screen.getByLabelText('Tên S3 Bucket (bỏ trống nếu không dùng)'), {
+      target: { value: 'bdu-todo-images-888' }
+    });
+
+    expect(screen.getByText(/DB_HOST=bdu-db\.xyz\.ap-southeast-1\.rds\.amazonaws\.com/)).toBeInTheDocument();
+    expect(screen.getByText(/S3_BUCKET=bdu-todo-images-888/)).toBeInTheDocument();
+    firstRender.unmount();
+
+    // Kiểm tra JSON policy ở bước 6 tự nhận S3_BUCKET đã lưu
+    const secondRender = renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-6');
+    await screen.findByText('CHẶNG 6/15');
+    expect(screen.getByText(/"arn:aws:s3:::bdu-todo-images-888"/)).toBeInTheDocument();
+    secondRender.unmount();
+
+    // Kiểm tra frontend/.env ở bước 11 tự strip http:// khỏi ALB_BE_DNS
+    renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-11');
+    await screen.findByText('CHẶNG 11/15');
+    fireEvent.change(screen.getByLabelText('DNS của ALB nội bộ (bdu-alb-be)'), {
+      target: { value: 'http://internal-bdu-alb-be-999.ap-southeast-1.elb.amazonaws.com/' }
+    });
+    expect(screen.getByText(/BACKEND_URL=http:\/\/internal-bdu-alb-be-999\.ap-southeast-1\.elb\.amazonaws\.com/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa các giá trị đã điền' }));
+    expect(screen.getByText(/BACKEND_URL=http:\/\/<DNS_CUA_BDU_ALB_BE>/)).toBeInTheDocument();
+    window.localStorage.removeItem(varsKey);
+  });
+
+  it('adaptLesson leaves BAI_3_LESSON untouched in local mode and covers all 15 steps', () => {
+    expect(adaptLesson(BAI_3_LESSON, 'local', 'windows')).toBe(BAI_3_LESSON);
+    expect(BAI_3_LESSON.steps).toHaveLength(15);
+    expect(BAI_3_LESSON.steps.map((s) => s.id)).toEqual(
+      Array.from({ length: 15 }, (_, index) => `buoc-${index + 1}`)
+    );
   });
 });

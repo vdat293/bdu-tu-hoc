@@ -1,5 +1,6 @@
 import CopyButton from './BlockCopy.jsx';
 import { resolveBlockText } from './BlockNote.jsx';
+import RichText from './RichText.jsx';
 
 // Prefix only local blocks; remote Linux and CloudShell never use this path.
 function withLocalDirectoryPrefix(text, block, workdir) {
@@ -18,6 +19,7 @@ export default function BlockCode({ block, workdir, vars }) {
   const text = withLocalDirectoryPrefix(resolveBlockText(block?.text, {
     vars: { ...vars, SITE_ORIGIN: window.location.origin }, workdir
   }), block, workdir);
+  const copyLabel = block?.copyLabel || 'Sao chép lệnh';
   return (
     <div className="guide-block-code">
       {(block?.label || block?.lang) && (
@@ -25,7 +27,7 @@ export default function BlockCode({ block, workdir, vars }) {
           {block?.label && <span className="guide-block-code-label">{block.label}</span>}
           {block?.lang && <span className="guide-block-code-lang">{block.lang}</span>}
           <span className="guide-block-code-spacer" />
-          <CopyButton text={text} label="Sao chép lệnh" />
+          <CopyButton text={text} label={copyLabel} />
         </div>
       )}
       <pre className="guide-block-code-pre" tabIndex={0}>
@@ -33,8 +35,13 @@ export default function BlockCode({ block, workdir, vars }) {
       </pre>
       {!block?.label && !block?.lang && (
         <div className="guide-block-code-foot">
-          <CopyButton text={text} label="Sao chép lệnh" />
+          <CopyButton text={text} label={copyLabel} />
         </div>
+      )}
+      {block?.caption && (
+        <p className="guide-block-code-caption">
+          <RichText text={block.caption} copyCode={block?.copyCode !== false} />
+        </p>
       )}
     </div>
   );

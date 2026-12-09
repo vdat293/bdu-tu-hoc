@@ -1,3 +1,5 @@
+import RichText from './RichText.jsx';
+
 export function resolveBlockText(text, { vars, workdir } = {}) {
   return String(text ?? '').replace(/\{\{([A-Za-z0-9_]+)\}\}/g, (match, key) => {
     if (vars && Object.prototype.hasOwnProperty.call(vars, key) && vars[key] != null && vars[key] !== '') {
@@ -17,12 +19,17 @@ export default function BlockNote({ block, feIp }) {
   const text = typeof raw === 'string' && feIp
     ? raw.replace(/http:\/\/FE_IP:3000\//g, `http://${feIp}:3000/`)
     : raw;
+  const copyCode = block?.copyCode !== false;
   return (
     <div id={block?.id} tabIndex={block?.id ? -1 : undefined} className={`guide-block-note ${tone}`.trim()}>
-      {block?.title && <p className="guide-block-note-title">{block.title}</p>}
+      {block?.title && (
+        <p className="guide-block-note-title">
+          {block?.rich ? <RichText text={block.title} copyCode={copyCode} /> : block.title}
+        </p>
+      )}
       {text && (
         <p className="guide-block-note-text">
-          {text}
+          {block?.rich ? <RichText text={text} copyCode={copyCode} /> : text}
           {block?.jumpLink && (
             <>{' '}
               <a

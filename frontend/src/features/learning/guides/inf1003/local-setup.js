@@ -70,7 +70,7 @@ export function bootstrapCommand(options) {
 }
 
 export function adaptLesson(original, mode, platform) {
-  if (mode !== "local") return original;
+  if (mode !== "local" || original?.id !== "bai-1") return original;
   const lesson = JSON.parse(JSON.stringify(original));
   lesson.infrastructureMode = "local";
   lesson.platform = platform === "macos" ? "macos" : "windows";

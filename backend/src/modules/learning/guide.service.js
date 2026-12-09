@@ -2,8 +2,15 @@ import { isDatabaseConfigured, query, transaction } from '../../db/database.js';
 import { findAccessibleCourse, normalizeCourseCode } from '../../services/learning.service.js';
 import { parseLabResult } from './lab-result.js';
 
+const BAI_3_STEPS = [
+  'buoc-1', 'buoc-2', 'buoc-3', 'buoc-4', 'buoc-5',
+  'buoc-6', 'buoc-7', 'buoc-8', 'buoc-9', 'buoc-10',
+  'buoc-11', 'buoc-12', 'buoc-13', 'buoc-14', 'buoc-15'
+];
+
 const KNOWN_STEPS = {
-  'bai-1': ['buoc-1', 'buoc-2', 'buoc-3', 'buoc-4', 'buoc-5', 'buoc-6', 'buoc-7']
+  'bai-1': ['buoc-1', 'buoc-2', 'buoc-3', 'buoc-4', 'buoc-5', 'buoc-6', 'buoc-7'],
+  'bai-3': BAI_3_STEPS
 };
 
 // Yêu cầu "sạch" trước khi được đánh dấu hoàn thành (done=true):
@@ -19,7 +26,8 @@ export const STEP_REQUIREMENTS = {
     'buoc-5': { requiresResult: true },
     'buoc-6': { requiresResult: true },
     'buoc-7': {}
-  }
+  },
+  'bai-3': Object.fromEntries(BAI_3_STEPS.map((stepId) => [stepId, {}]))
 };
 const STEP_ID_PATTERN = /^buoc-[a-z0-9-]+$/;
 const LESSON_ID_PATTERN = /^[a-z0-9-]+$/;

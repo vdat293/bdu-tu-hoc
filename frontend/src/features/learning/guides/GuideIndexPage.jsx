@@ -25,36 +25,52 @@ export default function GuideIndexPage() {
   const guide = guideQuery.data;
   const enabled = Boolean(guide?.enabled);
   const lessons = getLocalGuides(courseCode);
+  const serverLessons = Array.isArray(guide?.lessons) ? guide.lessons : [];
+  const enabledIds = new Set(serverLessons.map((item) => item.id));
+  const visibleLocalLessons = lessons.filter((lesson) => enabledIds.has(lesson.id));
+  const doneByLesson = new Map(serverLessons.map((item) => [item.id, Number(item.doneCount || 0)]));
+  const deployLesson = serverLessons.find((item) => item.id === 'bai-2' && courseCode?.toUpperCase() === 'INF1003');
+  const indexItems = [
+    ...visibleLocalLessons.map((lesson) => ({ kind: 'local', order: lesson.order ?? 99, lesson })),
+    ...(deployLesson ? [{ kind: 'deploy', order: 2, lesson: deployLesson }] : [])
+  ].sort((a, b) => a.order - b.order || String(a.lesson.id).localeCompare(String(b.lesson.id)));
 
   useEffect(() => {
     if (guideQuery.isLoading || guideQuery.isError) return;
-    if (!guide || !enabled || lessons.length === 0) {
+    if (!guide || !enabled || (visibleLocalLessons.length === 0 && !deployLesson)) {
       notify('Môn học chưa có hướng dẫn thực hành.', 'warning');
       navigate(`/learning/${encodeURIComponent(courseCode || '')}`, { replace: true });
     }
-  }, [guideQuery.isLoading, guideQuery.isError, guide, enabled, lessons.length, notify, navigate, courseCode]);
-
-  const serverLessons = Array.isArray(guide?.lessons) ? guide.lessons : [];
-  const doneByLesson = new Map(serverLessons.map((item) => [item.id, Number(item.doneCount || 0)]));
-  const deployLesson = serverLessons.find((item) => item.id === 'bai-2' && courseCode?.toUpperCase() === 'INF1003');
+  }, [guideQuery.isLoading, guideQuery.isError, guide, enabled, visibleLocalLessons.length, deployLesson, notify, navigate, courseCode]);
 
   const reset = useMutation({
     mutationFn: ({ lessonId }) => resetGuideProgress(token, courseCode, lessonId),
-    onSuccess: (_data, { lessonId, firstStep }) => {
+    onSuccess: (_data, { lessonId, firstStep, skipPlatformDialog }) => {
       try {
         const storage = window.localStorage;
         const prefix = `bdu:guide-setup:${user?.mssv ?? ''}:${courseCode}:${lessonId}:`;
+        const varsPrefix = `bdu:guide-vars:${user?.mssv ?? ''}:${courseCode}:${lessonId}:`;
         for (let index = storage.length - 1; index >= 0; index--) {
           const key = storage.key(index);
-          if (key?.startsWith(prefix)) storage.removeItem(key);
+          if (key?.startsWith(prefix) || key?.startsWith(varsPrefix)) storage.removeItem(key);
         }
       } catch { /* The reset URL explicitly selects CloudShell if storage is blocked. */ }
       client.invalidateQueries({ queryKey: ['course-guide', courseCode] });
       client.invalidateQueries({ queryKey: ['guide-progress', courseCode, lessonId] });
       client.removeQueries({ queryKey: ['guide-lab-result', courseCode, lessonId] });
-      notify('Đã xóa tiến độ, bắt đầu lại từ đầu với CloudShell.', 'success');
+      notify(
+        skipPlatformDialog
+          ? 'Đã xóa tiến độ và các thông số đã điền, bắt đầu lại từ đầu.'
+          : 'Đã xóa tiến độ, bắt đầu lại từ đầu với CloudShell.',
+        'success'
+      );
       if (firstStep) {
-        setPlatformTarget({ path: `/learning/${encodeURIComponent(courseCode)}/guides/${encodeURIComponent(lessonId)}/${encodeURIComponent(firstStep)}`, setup: 'cloudshell' });
+        const targetPath = `/learning/${encodeURIComponent(courseCode)}/guides/${encodeURIComponent(lessonId)}/${encodeURIComponent(firstStep)}`;
+        if (skipPlatformDialog) {
+          navigate(targetPath);
+        } else {
+          setPlatformTarget({ path: targetPath, setup: 'cloudshell' });
+        }
       }
     },
     onError: (error) => {
@@ -65,12 +81,18 @@ export default function GuideIndexPage() {
   const handleReset = async (lesson) => {
     const ok = await askConfirm({
       title: 'Làm lại từ đầu?',
-      message: 'Các chặng đã hoàn thành, thư mục đã lưu và kết quả lab đã lưu của bài này sẽ bị xóa và không thể khôi phục. Bài học sẽ trở về hướng dẫn dùng CloudShell.',
+      message: lesson?.skipPlatformDialog
+        ? 'Các chặng đã hoàn thành và các thông số đã điền nhanh của bài này sẽ bị xóa và không thể khôi phục.'
+        : 'Các chặng đã hoàn thành, thư mục đã lưu và kết quả lab đã lưu của bài này sẽ bị xóa và không thể khôi phục. Bài học sẽ trở về hướng dẫn dùng CloudShell.',
       confirmText: 'Làm lại từ đầu',
       danger: true
     });
     if (!ok) return;
-    reset.mutate({ lessonId: lesson.id, firstStep: lesson.steps?.[0]?.id });
+    reset.mutate({
+      lessonId: lesson.id,
+      firstStep: lesson.steps?.[0]?.id,
+      skipPlatformDialog: Boolean(lesson?.skipPlatformDialog)
+    });
   };
 
   if (guideQuery.isLoading || !guide) {
@@ -94,7 +116,7 @@ export default function GuideIndexPage() {
     );
   }
 
-  if (!enabled || lessons.length === 0) return null;
+  if (!enabled || indexItems.length === 0) return null;
 
   return (
     <GuideLayout courseCode={courseCode}>
@@ -102,7 +124,21 @@ export default function GuideIndexPage() {
         <h1 className="guide-index-title">Hướng dẫn thực hành</h1>
         <p className="guide-index-sub">Làm theo từng chặng, xác nhận khi xong để lưu tiến độ theo tài khoản của bạn.</p>
         <ul className="guide-index-list">
-          {lessons.map((lesson) => {
+          {indexItems.map((item) => {
+            if (item.kind === 'deploy') {
+              return (
+                <li key={item.lesson.id} className="guide-index-item">
+                  <div className="guide-index-item-text">
+                    <h2 className="guide-index-item-title">{item.lesson.title}</h2>
+                    <p className="guide-index-item-summary">Chọn script và lấy key dùng một lần.</p>
+                  </div>
+                  <div className="guide-index-item-actions">
+                    <Link className="btn btn-primary btn-sm" to="/learning/INF1003/guides/bai-2">Mở Bài 2</Link>
+                  </div>
+                </li>
+              );
+            }
+            const lesson = item.lesson;
             const firstStep = lesson.steps?.[0]?.id;
             const done = doneByLesson.get(lesson.id) || 0;
             const total = lesson.steps?.length || 0;
@@ -125,6 +161,7 @@ export default function GuideIndexPage() {
                       className="btn btn-primary btn-sm"
                       to={`/learning/${encodeURIComponent(courseCode)}/guides/${encodeURIComponent(lesson.id)}/${encodeURIComponent(targetStep)}`}
                       onClick={(event) => {
+                        if (lesson?.skipPlatformDialog) return;
                         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                         event.preventDefault();
                         setPlatformTarget({ path: event.currentTarget.getAttribute('href') });
@@ -147,17 +184,6 @@ export default function GuideIndexPage() {
               </li>
             );
           })}
-          {deployLesson && (
-            <li className="guide-index-item">
-              <div className="guide-index-item-text">
-                <h2 className="guide-index-item-title">{deployLesson.title}</h2>
-                <p className="guide-index-item-summary">Chọn script và lấy key dùng một lần.</p>
-              </div>
-              <div className="guide-index-item-actions">
-                <Link className="btn btn-primary btn-sm" to="/learning/INF1003/guides/bai-2">Mở Bài 2</Link>
-              </div>
-            </li>
-          )}
         </ul>
       </section>
       {confirmUI}

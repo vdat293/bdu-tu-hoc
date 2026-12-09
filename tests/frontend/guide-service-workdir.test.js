@@ -57,3 +57,18 @@ describe('local guide result storage', () => {
     expect(await GuideService.getLabResult('student', 'INF1003', 'bai-1')).toEqual({ ...values, token });
   });
 });
+
+describe('bai-3 guide progress', () => {
+  it('allows buoc-1..buoc-15 without lab result or workdir and rejects buoc-16', async () => {
+    db.query.mockReset();
+    db.query.mockResolvedValueOnce({ rows: [{ lesson_id: 'bai-3', progress_version: 'three-tier-alb-v1' }] });
+    db.query.mockResolvedValue({ rows: [] });
+    expect(await GuideService.saveProgress('student', 'INF1003', 'bai-3', {
+      stepId: 'buoc-15', done: true
+    })).toEqual({ stepId: 'buoc-15', done: true, workdir: '' });
+
+    await expect(GuideService.saveProgress('student', 'INF1003', 'bai-3', {
+      stepId: 'buoc-16', done: true
+    })).rejects.toMatchObject({ code: 'GUIDE_STEP_INVALID' });
+  });
+});
