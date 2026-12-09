@@ -27,16 +27,16 @@ function fakeResponse() {
   return { res, state };
 }
 
-// 1. Validate dataset thực tế INF0983.json (395 câu: 300 câu gốc + 95 câu bổ sung across 6 chương).
+// 1. Validate dataset thực tế INF0983.json (695 câu: 300 câu gốc + 95 câu + 300 câu bổ sung across 6 chương).
 const datasetPath = path.join(ROOT, 'data', 'practice-banks', 'INF0983.json');
 assert.equal(fs.existsSync(datasetPath), true, 'Phải có file data/practice-banks/INF0983.json');
 const rawDataset = JSON.parse(fs.readFileSync(datasetPath, 'utf8'));
 const parsed = parsePracticeBankPayload(rawDataset, 'inf0983');
 
 assert.equal(parsed.courseCode, 'INF0983');
-assert.equal(parsed.questions.length, 395, 'INF0983 phải có đúng 395 câu');
+assert.equal(parsed.questions.length, 695, 'INF0983 phải có đúng 695 câu');
 assert.equal(parsed.chapters.length, 6, 'INF0983 phải có đúng 6 chương');
-const expectedChapterCounts = [65, 66, 68, 69, 63, 64];
+const expectedChapterCounts = [115, 116, 118, 119, 113, 114];
 for (const ch of parsed.chapters) {
   assert.equal(
     ch.count,
