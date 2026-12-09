@@ -36,3 +36,6 @@ skills-lock.json
 .superpowers/
 
 .tmp_*
+.aioenglish/
+shared/sample/
+
