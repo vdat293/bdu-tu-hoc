@@ -162,6 +162,18 @@ export const AcademicsController = {
     }
   },
 
+  async getExams(req, res) {
+    res.set('Cache-Control', 'private, no-store');
+    const token = bearerToken(req);
+    if (!token) return res.status(401).json({ result: false });
+    try {
+      const data = await BduService.getExams(token);
+      return res.json({ result: true, data });
+    } catch {
+      return res.status(502).json({ result: false, message: 'Không thể tải lịch thi từ BDU. Vui lòng thử lại.' });
+    }
+  },
+
   // 4. Student: Schedule
   async getSchedule(req, res) {
     try {

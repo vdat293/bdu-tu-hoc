@@ -17,7 +17,7 @@
 // false: khoá portal sẽ chặn cả đăng nhập nên người dùng không còn cách tự thoát
 // khỏi màn bảo trì, buộc phải can thiệp DB/rollback.
 export const FEATURE_GROUPS = [
-  { id: 'portal', label: 'Cổng sinh viên', lockable: false, apiPrefixes: ['/profile', '/grades', '/schedule', '/rankings'], pagePrefixes: ['/gpa', '/info', '/schedule', '/leaderboard'] },
+  { id: 'portal', label: 'Cổng sinh viên', lockable: false, apiPrefixes: ['/profile', '/grades', '/schedule', '/exams', '/rankings'], pagePrefixes: ['/gpa', '/info', '/schedule', '/exams', '/leaderboard'] },
   { id: 'wordfmt', label: 'Word Formatting', lockable: true, apiPrefixes: ['/wordfmt'], pagePrefixes: ['/wordfmt'] },
   { id: 'survey', label: 'Survey Automation', lockable: true, apiPrefixes: ['/survey', '/tool-runs'], pagePrefixes: ['/survey'] },
   { id: 'training', label: 'Điểm rèn luyện', lockable: true, apiPrefixes: ['/training-score'], pagePrefixes: ['/training-score'] },

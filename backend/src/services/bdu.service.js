@@ -763,6 +763,54 @@ export const BduService = {
     return data;
   },
 
+  async getExams(token) {
+    const terms = await this.getScheduleSemesters(token);
+    const semester = Number(terms?.data?.hoc_ky_theo_ngay_hien_tai);
+    if (!terms?.result || !Number.isInteger(semester) || semester <= 0) {
+      throw new Error('Missing current semester');
+    }
+
+    const items = [];
+    const clean = value => String(value ?? '').replace(/<[^>]*>|&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+    for (let page = 1; page <= 20; page++) {
+      const response = await fetch('https://sv.bdu.edu.vn/api/epm/w-locdslichthisvtheohocky', {
+        method: 'POST',
+        headers: {
+          Authorization: token.startsWith('Bearer ') ? token : `Bearer ${token}`,
+          idpc: '0',
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          filter: { hoc_ky: semester, is_giua_ky: false },
+          additional: { paging: { limit: 100, page }, ordering: [{ name: null, order_type: null }] }
+        }),
+        signal: profileTimeoutSignal()
+      });
+      if (!response.ok) throw new Error('Exam request failed');
+      const { result, data } = await response.json();
+      if (!result || !Array.isArray(data?.ds_lich_thi)) throw new Error('Invalid exam data');
+      for (const row of data.ds_lich_thi) {
+        const subject = clean(row.ten_mon);
+        if (!subject) throw new Error('Missing exam subject');
+        const location = clean(row.dia_diem_thi);
+        const campus = clean(row.ma_co_so);
+        items.push({
+          key: clean(row.id_kqdk) || clean(row.ma_mon) || subject,
+          subject,
+          date: clean(row.ngay_thi),
+          time: clean(row.gio_bat_dau),
+          location: [campus, location].filter(Boolean).join(' · '),
+          room: clean(row.ma_phong)
+        });
+      }
+      if (page >= (Number(data.total_pages) || 1)) {
+        if (data.total_items != null && items.length !== Number(data.total_items)) break;
+        return { semester, items };
+      }
+    }
+    throw new Error('Incomplete exam list');
+  },
+
   /**
    * Fetch available schedule semesters list from BDU API
    * POST /public/api/sch/w-locdshockytkbuser

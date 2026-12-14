@@ -9,6 +9,7 @@ import { PageSpinner } from '../components/feedback/Loading.jsx';
 const LoginPage = lazy(() => import('../features/auth/LoginPage.jsx'));
 const GpaPage = lazy(() => import('../features/gpa/GpaPage.jsx'));
 const InfoPage = lazy(() => import('../features/info/InfoPage.jsx'));
+const ExamsPage = lazy(() => import('../features/exams/ExamsPage.jsx'));
 const SchedulePage = lazy(() => import('../features/schedule/SchedulePage.jsx'));
 const LeaderboardPage = lazy(() => import('../features/leaderboard/LeaderboardPage.jsx'));
 const WordFmtPage = lazy(() => import('../features/wordfmt/WordFmtPage.jsx'));
@@ -56,6 +57,7 @@ export default function AppRoutes() {
       <Route path="info" element={<Lazy><InfoPage /></Lazy>} />
       <Route path="setting" element={<Lazy><SettingsPage /></Lazy>} />
       <Route path="settings" element={<Navigate to="/setting" replace />} />
+      <Route path="exams" element={<Lazy><ExamsPage /></Lazy>} />
       <Route path="schedule" element={<Lazy><SchedulePage /></Lazy>} />
       <Route path="leaderboard" element={<Lazy><LeaderboardPage /></Lazy>} />
       <Route path="wordfmt" element={<Lazy><WordFmtPage /></Lazy>} />

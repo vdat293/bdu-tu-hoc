@@ -6,6 +6,7 @@ import { useAppearance } from '../app/appearance.jsx';
 import { useAuth } from '../app/providers.jsx';
 import { getMyIdentityPresentation } from '../api/identity.js';
 import { useTtcdsCapabilities } from '../features/ttcds/useTtcdsCapabilities.jsx';
+import { ExamMonitor } from '../features/exams/ExamMonitor.jsx';
 import MaintenanceGate from '../app/MaintenanceGate.jsx';
 import NotificationBell from '../components/notifications/NotificationBell.jsx';
 import UserMenuPopover from '../components/layout/UserMenuPopover.jsx';
@@ -16,9 +17,9 @@ import { isChunkLoadError, reloadForStaleChunk } from '../app/chunk-recovery.js'
 import { trackAction } from '../services/telemetry.js';
 
 const navGroupsFor = (items) => [
-  { title: 'CỔNG SINH VIÊN', items: items.filter((i) => i.section !== 'ttcds').slice(0, 4) },
-  { title: 'BỘ CÔNG CỤ TỰ ĐỘNG', items: items.filter((i) => i.section !== 'ttcds').slice(4, 9) },
-  { title: 'GÓC TỰ HỌC SỐ', items: items.filter((i) => i.section !== 'ttcds').slice(9) },
+  { title: 'CỔNG SINH VIÊN', items: items.filter((i) => i.section !== 'ttcds').slice(0, 5) },
+  { title: 'BỘ CÔNG CỤ TỰ ĐỘNG', items: items.filter((i) => i.section !== 'ttcds').slice(5, 10) },
+  { title: 'GÓC TỰ HỌC SỐ', items: items.filter((i) => i.section !== 'ttcds').slice(10) },
   { title: 'TRUNG TÂM CHUYỂN ĐỔI SỐ', items: items.filter((i) => i.section === 'ttcds' && !i.hideInSidebar) }
 ];
 
@@ -414,9 +415,9 @@ export default function AppLayout() {
                 của trang đang bị khoá thì chỉ vùng nội dung bị thay: sidebar và
                 topbar vẫn sống để người dùng chuyển sang nhóm khác, và màn hình lỗi
                 của trang vẫn được bắt bởi AppErrorBoundary. */}
-            <MaintenanceGate>
-              <Outlet />
-            </MaintenanceGate>
+            <ExamMonitor key={auth.user?.mssv || auth.user?.idsv}>
+              <MaintenanceGate><Outlet /></MaintenanceGate>
+            </ExamMonitor>
           </AppErrorBoundary>
         </main>
       </div>

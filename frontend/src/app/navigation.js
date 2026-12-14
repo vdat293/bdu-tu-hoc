@@ -2,6 +2,7 @@ export const navigation = [
   { path: '/gpa', label: 'Bảng điểm & GPA', icon: '▦', keywords: 'điểm gpa kết quả học tập' },
   { path: '/info', label: 'Lý lịch sinh viên', icon: '◎', keywords: 'hồ sơ thông tin cá nhân' },
   { path: '/schedule', label: 'Thời khóa biểu', icon: '□', keywords: 'lịch học thời khóa biểu' },
+  { path: '/exams', label: 'Lịch thi', icon: '◷', keywords: 'lịch thi ngày thi phòng thi cuối kỳ' },
   { path: '/leaderboard', label: 'Bảng xếp hạng', icon: '♛', keywords: 'xếp hạng gpa top khóa' },
   { path: '/wordfmt', label: 'Chuẩn hóa Word BDU', icon: '▤', keywords: 'word docx văn bản' },
   { path: '/survey', label: 'Auto đánh giá khảo sát', icon: '✓', keywords: 'khảo sát đánh giá giảng viên' },

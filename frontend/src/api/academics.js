@@ -26,6 +26,13 @@ export async function getProfile(token, { idsv = '', mssv = '', signal } = {}) {
   });
 }
 
+export async function getExams(token, { signal } = {}) {
+  const result = await request('/api/exams', {
+    method: 'POST', token, signal, defaultMessage: 'Không thể tải lịch thi.'
+  });
+  return unwrap(result);
+}
+
 export async function getSchedule(token, semester, { signal } = {}) {
   const params = new URLSearchParams();
   if (semester) params.set('hoc_ky', semester);

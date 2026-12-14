@@ -1,0 +1,35 @@
+.exam-dialog {
+  margin: auto;
+  width: min(92vw, 32rem);
+  max-height: 82dvh;
+  overflow: auto;
+  padding: 1.4rem;
+  background: var(--bg-card, white);
+  color: var(--text-main);
+  border: 1px solid var(--text-muted);
+  border-radius: 1rem;
+}
+.exam-dialog::backdrop { background: rgb(10 16 32 / 60%); backdrop-filter: blur(4px); }
+.exam-dialog form { display: flex; justify-content: flex-end; gap: .75rem; margin-top: 1rem; }
+.exam-button {
+  border: 1px solid currentColor;
+  background: transparent;
+  color: var(--text-main);
+  border-radius: .75rem;
+  font: inherit;
+  font-weight: 600;
+  padding: .6rem 1rem;
+  cursor: pointer;
+}
+.exam-button:disabled { opacity: .65; cursor: wait; }
+.exam-button:hover, .exam-dialog form button:last-child { background: #244ac4; color: white; }
+.exam-change, .exam-row { margin-top: 1rem; overflow-wrap: anywhere; }
+.exam-change p { margin: .35rem 0; }
+.exam-row { padding: 1.2rem; }
+.exam-row h3 { font-size: 1.05rem; color: var(--text-main); }
+.exam-row dl { display: grid; grid-template-columns: 1fr 1fr 2fr 1fr; gap: 1rem; margin: .85rem 0 0; }
+.exam-row dt { color: var(--text-muted); font-size: .82rem; }
+.exam-row dd { color: var(--text-main); font-weight: 600; margin: .25rem 0 0; }
+@media (max-width: 760px) {
+  .exam-row dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

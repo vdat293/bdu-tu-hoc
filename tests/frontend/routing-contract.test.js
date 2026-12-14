@@ -3,9 +3,9 @@ import { navigation, findRouteMeta } from '../../frontend/src/app/navigation.js'
 
 describe('student route contract', () => {
   it('has one canonical route for every student navigation item', () => {
-    expect(navigation).toHaveLength(16);
-    expect(new Set(navigation.map((item) => item.path)).size).toBe(16);
-    expect(navigation.map((item) => item.path)).toEqual(expect.arrayContaining(['/gpa', '/info', '/schedule', '/leaderboard', '/learning', '/vocab', '/grammar', '/clans', '/confession', '/training-score', '/mystudent', '/ttcds/lookup']));
+    expect(navigation).toHaveLength(17);
+    expect(new Set(navigation.map((item) => item.path)).size).toBe(17);
+    expect(navigation.map((item) => item.path)).toEqual(expect.arrayContaining(['/gpa', '/info', '/schedule', '/exams', '/leaderboard', '/learning', '/vocab', '/grammar', '/clans', '/confession', '/training-score', '/mystudent', '/ttcds/lookup']));
     expect(navigation.map((item) => item.path)).not.toContain('/entertainment');
     expect(navigation.map((item) => item.path)).not.toContain('/games');
   });
