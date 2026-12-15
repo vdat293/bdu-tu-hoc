@@ -4,12 +4,12 @@ import { isDatabaseConfigured, query, transaction } from '../../db/database.js';
 import { BduService, profileRecordFromPayload } from '../../services/bdu.service.js';
 import { findAccessibleCourse } from '../../services/learning.service.js';
 import { parsePracticeBankPayload } from './practice-bank.parser.js';
-import { selectBalancedExamQuestions, shuffleArray } from './practice-bank.service.js';
+import { selectBalancedExamQuestions } from './practice-bank.service.js';
 
 const COURSE_CODE = 'INF0983';
 const BANK_FILES = ['INF0983.json', 'INF0983-supplementary.json'];
 const MIN_BANK_SIZE = 300;
-const QUESTIONS_PER_BANK = 25;
+const EXAM_SIZE = 50;
 const DURATION_SECONDS = 25 * 60;
 const LOCK_SECONDS = 10;
 const PASSING_SCORE = 5;
@@ -64,7 +64,7 @@ async function correctAttemptIdentity(client, attempt, { name, mssv, className }
   return updated;
 }
 
-async function buildExam() {
+export async function buildInf0983Exam() {
   questionBanks ??= Promise.all(BANK_FILES.map(async (file) => {
     const fileUrl = new URL(`../../../../data/practice-banks/${file}`, import.meta.url);
     const { questions } = parsePracticeBankPayload(JSON.parse(await readFile(fileUrl, 'utf8')), COURSE_CODE);
@@ -75,8 +75,8 @@ async function buildExam() {
     throw error;
   });
   const banks = await questionBanks;
-  const picked = banks.flatMap((questions) => selectBalancedExamQuestions(questions, QUESTIONS_PER_BANK));
-  return shuffleArray(picked).map(({ question_text, options, correct_answer }) => ({
+  const picked = selectBalancedExamQuestions(banks.flat(), EXAM_SIZE, Math.random, COURSE_CODE);
+  return picked.map(({ question_text, options, correct_answer }) => ({
     text: question_text, options, correctAnswer: correct_answer
   }));
 }
@@ -150,9 +150,29 @@ async function withAttempt(account, operation, attemptId = null) {
 }
 
 export const Inf0983ExamService = {
+  async leaderboard(account) {
+    await findAccessibleCourse(account, COURSE_CODE);
+    const { rows } = await query(`
+      WITH totals AS (
+        SELECT account_mssv, sum(ranking_points)::int AS points, count(*)::int AS attempts
+        FROM inf0983_exam_attempts
+        WHERE status = 'submitted'
+        GROUP BY account_mssv
+      ), ranked AS (
+        SELECT *, rank() OVER (ORDER BY points DESC)::int AS rank
+        FROM totals
+      )
+      SELECT r.rank, r.points, r.attempts, r.account_mssv = $1 AS mine,
+             COALESCE(NULLIF(trim(s.full_name), ''), 'Sinh viên') AS name
+      FROM ranked r JOIN students s ON s.mssv = r.account_mssv
+      WHERE r.rank <= 10 OR r.account_mssv = $1
+      ORDER BY r.rank, r.account_mssv`, [account]);
+    return rows;
+  },
+
   get(account) {
     return withAttempt(account, async (client, attempt, now) => ({
-      total: BANK_FILES.length * QUESTIONS_PER_BANK,
+      total: EXAM_SIZE,
       durationSeconds: DURATION_SECONDS,
       lockSeconds: LOCK_SECONDS,
       identity: await readAccountIdentity(account, client),
@@ -176,7 +196,7 @@ export const Inf0983ExamService = {
       }
       if (attempt?.status === 'invalidated' && lockUntil(attempt) > now) return attemptView(attempt, now);
       const { name, mssv, className } = identity;
-      const questions = await buildExam();
+      const questions = await buildInf0983Exam();
       const { rows: [created] } = await client.query(`
         INSERT INTO inf0983_exam_attempts (id, account_mssv, student_name, student_number, class_name, questions, started_at, expires_at)
         SELECT $1, $2, $3, $4, $5, $6, deadline.started_at, deadline.started_at + $7 * interval '1 second'
@@ -214,7 +234,7 @@ export const Inf0983ExamService = {
       }, attemptId);
     }
     const validSubmission = action === 'submit' && Array.isArray(answers)
-      && answers.length <= BANK_FILES.length * QUESTIONS_PER_BANK
+      && answers.length <= EXAM_SIZE
       && answers.every((answer) => answer === null || VALID_CHOICES.has(answer));
     if (action !== 'resume' && !validSubmission && !(action === 'violation' && VIOLATIONS.has(violation))
       && !(action === 'answer' && Number.isInteger(position) && position >= 0 && VALID_CHOICES.has(choice))) {

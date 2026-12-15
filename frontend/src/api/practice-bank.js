@@ -1,5 +1,12 @@
 import { request, unwrap } from './http.js';
 
+export async function getInf0983Leaderboard(token, signal) {
+  const data = await request('/api/learning/courses/INF0983/exam-simulation/leaderboard', {
+    token, signal, defaultMessage: 'Không thể tải bảng xếp hạng.'
+  });
+  return unwrap(data, []);
+}
+
 function courseBase(courseCode) {
   return `/api/learning/courses/${encodeURIComponent(courseCode || '')}/practice-bank`;
 }

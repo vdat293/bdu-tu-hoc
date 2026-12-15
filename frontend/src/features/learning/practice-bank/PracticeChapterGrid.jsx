@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ExamLeaderboard from './ExamLeaderboard.jsx';
 import { Link } from 'react-router-dom';
 import { chapterTone, formatDuration } from './practice-bank.utils.js';
 
@@ -154,7 +155,7 @@ export default function PracticeChapterGrid({
               {simulationPath ? 'Mô phỏng thi thật' : 'Thi thử tổng hợp'}
             </h2>
             <p className="clay-pb-mode-desc">
-              {simulationPath ? '50 câu · 25 phút. Đề ngẫu nhiên từ cả hai ngân hàng câu hỏi.' : mockExamDescription}
+              {simulationPath ? '50 câu · 25 phút · 6 chương. Mỗi câu đúng cộng 1 điểm xếp hạng.' : mockExamDescription}
             </p>
           </div>
           {simulationPath ? (
@@ -187,6 +188,8 @@ export default function PracticeChapterGrid({
           )}
         </article>
       </section>
+
+      {simulationPath && <ExamLeaderboard />}
 
       {/* Lưới 6 chương học */}
       <section aria-label="Ôn tập theo từng chương">

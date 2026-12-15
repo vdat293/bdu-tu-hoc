@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { buildInf0983Exam } from '../backend/src/modules/learning/inf0983-exam.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,14 @@ const datasetPath = path.join(ROOT, 'data', 'practice-banks', 'INF0983.json');
 assert.equal(fs.existsSync(datasetPath), true, 'Phải có file data/practice-banks/INF0983.json');
 const rawDataset = JSON.parse(fs.readFileSync(datasetPath, 'utf8'));
 const parsed = parsePracticeBankPayload(rawDataset, 'inf0983');
+const supplementary = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/practice-banks/INF0983-supplementary.json'), 'utf8'));
+const byText = new Map([...parsed.questions, ...parsePracticeBankPayload(supplementary, 'INF0983').questions]
+  .map(q => [q.question_text, q]));
+const simulation = (await buildInf0983Exam()).map(q => byText.get(q.text));
+assert.equal(new Set(simulation).size, 50);
+assert.equal(simulation.filter(q => q.external_id >= 301).length, 40);
+assert.deepEqual(parsed.chapters.map(ch => simulation.filter(q => q.chapter_index === ch.index).length).sort(),
+  [8, 8, 8, 8, 9, 9]);
 
 assert.equal(parsed.courseCode, 'INF0983');
 assert.equal(parsed.questions.length, 695, 'INF0983 phải có đúng 695 câu');

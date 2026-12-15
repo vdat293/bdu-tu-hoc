@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
+  getInf0983Leaderboard: vi.fn(),
   getPracticeBankSummary: vi.fn(),
   getPracticeBankQuestions: vi.fn(),
   answerPracticeQuestion: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../../frontend/src/api/practice-bank.js', () => ({
+  getInf0983Leaderboard: mocks.getInf0983Leaderboard,
   getPracticeBankSummary: mocks.getPracticeBankSummary,
   getPracticeBankQuestions: mocks.getPracticeBankQuestions,
   answerPracticeQuestion: mocks.answerPracticeQuestion,
@@ -83,6 +85,7 @@ function LocationProbe() {
 }
 
 beforeEach(() => {
+  mocks.getInf0983Leaderboard.mockResolvedValue([]);
   window.localStorage.clear();
 });
 
@@ -191,6 +194,11 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
   });
 
   it('replaces the INF0983 mock-exam card with a link to the standalone exam', async () => {
+    mocks.getInf0983Leaderboard.mockResolvedValueOnce([
+      { rank: 1, points: 95, attempts: 2, name: 'An', mine: false },
+      { rank: 1, points: 95, attempts: 3, name: 'Bình', mine: false },
+      { rank: 12, points: 35, attempts: 2, name: 'Minh', mine: true }
+    ]);
     mocks.getPracticeBankSummary.mockResolvedValue(makeSummary());
     renderWithRouter(
       <Routes>
@@ -202,6 +210,11 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
     const modes = await screen.findByRole('region', { name: 'Chế độ ôn tập nhanh' });
     expect(within(modes).getByRole('heading', { name: 'Mô phỏng thi thật' })).toBeInTheDocument();
     expect(within(modes).getByRole('link', { name: /Vào phòng thi/ })).toHaveAttribute('href', '/learning/INF0983/mo-phong');
+    const board = screen.getByRole('region', { name: 'Bảng xếp hạng thi mô phỏng' });
+    expect(await within(board).findByText(/xếp hạng 12 · 35 điểm sau 2 lượt thi/)).toBeInTheDocument();
+    fireEvent.click(within(board).getByText('Xem 10 hạng đầu'));
+    expect(within(board).getAllByText('95')).toHaveLength(2);
+    expect(within(board).queryByText('Minh (Bạn)')).not.toBeInTheDocument();
     expect(within(modes).queryByRole('group', { name: 'Số câu thi thử' })).not.toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Tổng quan ngân hàng ôn tập' })).queryByRole('link')).not.toBeInTheDocument();
   });

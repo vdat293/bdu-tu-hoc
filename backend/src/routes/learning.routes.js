@@ -36,6 +36,7 @@ export function registerLearningRoutes(router, deps = {}) {
   router.delete('/learning/courses/:courseCode/practice-bank/progress', PracticeBankController.resetPracticeBankProgress);
 
   router.get('/learning/courses/INF0983/exam-simulation', Inf0983ExamController.get);
+  router.get('/learning/courses/INF0983/exam-simulation/leaderboard', Inf0983ExamController.leaderboard);
   router.post('/learning/courses/INF0983/exam-simulation', Inf0983ExamController.start);
   router.post('/learning/courses/INF0983/exam-simulation/validate', Inf0983ExamController.validate);
   router.post('/learning/courses/INF0983/exam-simulation/block', Inf0983ExamController.block);

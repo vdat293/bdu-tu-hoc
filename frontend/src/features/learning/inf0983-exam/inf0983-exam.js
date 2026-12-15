@@ -463,6 +463,12 @@ function mountExam(exam, account) {
         finalScoreElement.textContent = `Tổng điểm: ${correctCount} / ${total}`;
         const coDiem = Number.isFinite(result.diem) && Number.isFinite(result.diem_dat);
         if (coDiem) finalScoreElement.textContent += ` (${result.diem}/10)`;
+        const ranking = document.getElementById('rankingResult');
+        ranking.textContent = `+${correctCount} điểm xếp hạng`;
+        exam.leaderboard().then(rows => {
+            const me = rows.find(row => row.mine);
+            if (me) ranking.textContent += ` · Tổng ${me.points} điểm · Hạng ${me.rank}`;
+        }).catch(() => { /* Bài đã nộp thành công dù bảng xếp hạng chưa tải được. */ });
         if (coDiem) {
             resultMessageElement.textContent = result.dat
                 ? `✅ ĐẠT YÊU CẦU (từ ${result.diem_dat}/10).`

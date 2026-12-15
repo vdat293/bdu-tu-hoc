@@ -27,6 +27,7 @@ function examHandler(operation, fallbackMessage, limit) {
 }
 
 export const Inf0983ExamController = {
+  leaderboard: examHandler('leaderboard', 'Không thể tải bảng xếp hạng.', 60),
   get: examHandler('get', 'Không thể tải phòng thi. Vui lòng thử lại.', 60),
   validate: examHandler('validate', 'Chưa thể xác minh thông tin BDU. Vui lòng thử lại.', 30),
   start: examHandler('start', 'Không thể tạo đề thi. Vui lòng thử lại.', 15),

@@ -44,6 +44,9 @@ export function createExamApi(token) {
   }
 
   return {
+    async leaderboard() {
+      return unpack(await send('/leaderboard'));
+    },
     async config() {
       return unpack(await send(''));
     },
