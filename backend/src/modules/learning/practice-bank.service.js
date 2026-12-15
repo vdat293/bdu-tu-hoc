@@ -84,7 +84,7 @@ export function shuffleArray(items, rng = Math.random) {
 /**
  * Chọn đề thi thử phân bổ đều theo các chương có trong danh sách câu hỏi.
  */
-export function selectBalancedExamQuestions(rows, requestedCount, rng = Math.random) {
+export function selectBalancedExamQuestions(rows, requestedCount, rng = Math.random, courseCode = '') {
   const totalAvailable = rows.length;
   const targetCount = Math.min(totalAvailable, Math.max(1, requestedCount));
   if (targetCount === 0) return [];
@@ -96,6 +96,9 @@ export function selectBalancedExamQuestions(rows, requestedCount, rng = Math.ran
     bucketsByChapter.get(ch).push(row);
   }
 
+  if (courseCode === 'INF0983') {
+    return selectInf0983Questions(shuffleArray([...bucketsByChapter.values()], rng), targetCount, rng);
+  }
   const chapterKeys = Array.from(bucketsByChapter.keys()).sort((a, b) => a - b);
   const shuffledBuckets = chapterKeys.map((ch) => shuffleArray(bucketsByChapter.get(ch), rng));
 
@@ -115,6 +118,47 @@ export function selectBalancedExamQuestions(rows, requestedCount, rng = Math.ran
   }
 
   return shuffleArray(picked, rng);
+}
+
+function selectInf0983Questions(buckets, count, rng) {
+  const chapters = buckets.map(rows => {
+    const high = [];
+    const low = [];
+    for (const row of shuffleArray(rows, rng)) {
+      const group = Number(row.external_id) >= 301 ? high : low;
+      group.push(row);
+    }
+    return { high, low, quota: 0, highCount: 0 };
+  });
+
+  // Chia đều số câu trước, bỏ qua chương đã hết câu.
+  let remaining = count;
+  while (remaining > 0) {
+    for (const chapter of chapters) {
+      if (chapter.quota >= chapter.high.length + chapter.low.length) continue;
+      chapter.quota++;
+      if (--remaining <= 0) break;
+    }
+  }
+
+  // Giữ các vị trí bắt buộc khi thiếu câu 1–300, rồi chia đều phần còn lại.
+  let needed = Math.round(count * 0.8);
+  for (const chapter of chapters) {
+    chapter.highCount = Math.max(0, chapter.quota - chapter.low.length);
+    needed -= chapter.highCount;
+  }
+  for (let round = 0; needed > 0 && round < count; round++) {
+    for (const chapter of chapters) {
+      if (chapter.highCount !== round || round >= Math.min(chapter.quota, chapter.high.length)) continue;
+      chapter.highCount++;
+      if (--needed === 0) break;
+    }
+  }
+
+  return shuffleArray(chapters.flatMap(({ high, low, quota, highCount }) => [
+    ...high.slice(0, highCount),
+    ...low.slice(0, quota - highCount)
+  ]), rng);
 }
 
 function computeChapterBreakdown(gradedResults) {
@@ -574,7 +618,7 @@ export const PracticeBankService = {
       throw httpError('Không có câu hỏi phù hợp để tạo đề thi thử.', 400, 'PRACTICE_EXAM_EMPTY');
     }
 
-    const selected = selectBalancedExamQuestions(result.rows, clampedCount);
+    const selected = selectBalancedExamQuestions(result.rows, clampedCount, Math.random, bank.course_code);
 
     return {
       bank_id: String(bank.id),

@@ -83,6 +83,27 @@ for (let ch = 1; ch <= 6; ch += 1) {
   }
 }
 
+const drawInf0983 = (count, rng, rows = parsed.questions) =>
+  PracticeBankInternals.selectBalancedExamQuestions(rows, count, rng, 'INF0983');
+for (const count of [10, 18, 50, 100]) {
+  for (const rng of [() => 0, () => 0.999]) {
+    const exam = drawInf0983(count, rng);
+    assert.equal(exam.length, count);
+    assert.equal(new Set(exam.map(q => q.external_id)).size, count);
+    assert.equal(exam.filter(q => q.external_id >= 301).length, Math.round(count * 0.8));
+    const sizes = parsed.chapters.map(ch => exam.filter(q => q.chapter_index === ch.index).length);
+    assert.equal(Math.max(...sizes) - Math.min(...sizes) <= 1, true);
+  }
+}
+const chapterOne = parsed.questions.filter(q => q.chapter_index === 1);
+const limited = drawInf0983(100, () => 0, chapterOne);
+assert.equal(limited.length, 100);
+assert.equal(limited.filter(q => q.external_id >= 301).length, 65);
+const boundary = [297, 298, 299, 300, 301, 302, 303, 304].map(external_id => ({ external_id, chapter_index: 1 }));
+assert.equal(drawInf0983(5, () => 0, boundary).filter(q => q.external_id >= 301).length, 4);
+assert.notEqual(drawInf0983(50, () => 0).filter(q => q.chapter_index === 1).length,
+  drawInf0983(50, () => 0.999).filter(q => q.chapter_index === 1).length);
+
 const picked = PracticeBankInternals.selectBalancedExamQuestions(sampleRows, 18, () => 0.5);
 assert.equal(picked.length, 18);
 assert.equal(PracticeBankInternals.DEFAULT_MOCK_EXAM_COUNT, 50, 'Mặc định thi thử phải là 50 câu');
