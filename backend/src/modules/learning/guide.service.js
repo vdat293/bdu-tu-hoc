@@ -9,9 +9,12 @@ const BAI_3_STEPS = [
   'buoc-16'
 ];
 
+const BAI_4_STEPS = Array.from({ length: 12 }, (_, i) => `buoc-${i + 1}`);
+
 const KNOWN_STEPS = {
   'bai-1': ['buoc-1', 'buoc-2', 'buoc-3', 'buoc-4', 'buoc-5', 'buoc-6', 'buoc-7'],
-  'bai-3': BAI_3_STEPS
+  'bai-3': BAI_3_STEPS,
+  'bai-4': BAI_4_STEPS
 };
 
 // Yêu cầu "sạch" trước khi được đánh dấu hoàn thành (done=true):
@@ -28,7 +31,8 @@ export const STEP_REQUIREMENTS = {
     'buoc-6': { requiresResult: true },
     'buoc-7': {}
   },
-  'bai-3': Object.fromEntries(BAI_3_STEPS.map((stepId) => [stepId, {}]))
+  'bai-3': Object.fromEntries(BAI_3_STEPS.map((stepId) => [stepId, {}])),
+  'bai-4': Object.fromEntries(BAI_4_STEPS.map((stepId) => [stepId, {}]))
 };
 const STEP_ID_PATTERN = /^buoc-[a-z0-9-]+$/;
 const LESSON_ID_PATTERN = /^[a-z0-9-]+$/;

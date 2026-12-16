@@ -97,6 +97,7 @@ import { GUIDE_SCRIPTS } from '../../frontend/src/features/learning/guides/inf10
 import { applyScriptRegion, normalizeRegion, regionLabel } from '../../frontend/src/features/learning/guides/inf1003/regions.js';
 import { BAI_1_MACOS_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-1-macos.js';
 import { BAI_3_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-3.js';
+import { BAI_4_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-4.js';
 import { adaptLesson } from '../../frontend/src/features/learning/guides/inf1003/local-setup.js';
 import CourseLearningPage from '../../frontend/src/features/learning/CourseLearningPage.jsx';
 
@@ -1298,7 +1299,7 @@ describe('GuideIndexPage reset', () => {
 });
 
 describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
-  function renderBai3Index(initialEntry = '/learning/INF1003/guides') {
+  function renderConsoleIndex(initialEntry = '/learning/INF1003/guides') {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     function DestinationProbe() {
       const { pathname, search } = useLocation();
@@ -1316,7 +1317,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     );
   }
 
-  function renderBai3Lesson(initialEntry = '/learning/INF1003/guides/bai-3/buoc-1') {
+  function renderConsoleLesson(initialEntry = '/learning/INF1003/guides/bai-3/buoc-1') {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
       <MemoryRouter initialEntries={[initialEntry]}>
@@ -1355,9 +1356,31 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     }));
   }
 
+  it('opens the 12-step Fargate guide with its source download and no lab result', async () => {
+    mocks.getCourseGuide.mockResolvedValue({
+      enabled: true,
+      lessons: [{
+        id: BAI_4_LESSON.id, title: BAI_4_LESSON.title,
+        progressVersion: BAI_4_LESSON.progressVersion,
+        stepIds: BAI_4_LESSON.steps.map(step => step.id), doneCount: 0
+      }]
+    });
+    mocks.getGuideProgress.mockResolvedValue({ steps: {}, workdir: null });
+    const index = renderConsoleIndex();
+    expect(await screen.findByText(BAI_4_LESSON.title)).toBeInTheDocument();
+    expect(screen.getByText(/Đã xong 0\/12/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Bắt đầu' }));
+    expect(await screen.findByText('Đi tới: /learning/INF1003/guides/bai-4/buoc-1')).toBeInTheDocument();
+    index.unmount();
+    renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-1');
+    expect(await screen.findByRole('link', { name: 'Tải mã nguồn ecs-alb-asg.zip' }))
+      .toHaveAttribute('href', '/guides/inf1003/ecs-alb-asg.zip');
+    expect(mocks.getLabResult).not.toHaveBeenCalled();
+  });
+
   it('orders Bài 1, Bài 2, Bài 3 on GuideIndexPage and opens Bài 3 without OS dialog', async () => {
     mockBai3GuideAPIs();
-    renderBai3Index();
+    renderConsoleIndex();
     const titles = (await screen.findAllByRole('heading', { level: 2 })).map((el) => el.textContent);
     expect(titles).toEqual([
       'Bài 1 — Dựng web 3 tầng trên AWS',
@@ -1384,7 +1407,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     confirmMocks.impl = ask;
     mocks.resetGuideProgress.mockResolvedValue({ reset: true, deletedSteps: 2, deletedResult: 0 });
 
-    renderBai3Index();
+    renderConsoleIndex();
     fireEvent.click(await screen.findByRole('button', { name: 'Làm lại từ đầu' }));
     await waitFor(() => expect(mocks.resetGuideProgress).toHaveBeenCalledWith('test-token', 'INF1003', 'bai-3'));
     expect(ask.mock.calls[0][0].message).not.toMatch(/CloudShell/i);
@@ -1443,7 +1466,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
 
   it('opens Bài 3 step 1 without calling getLabResult and advances to step 2', async () => {
     mockBai3GuideAPIs();
-    renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-1');
+    renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-1');
     expect(await screen.findByText('CHẶNG 1/16')).toBeInTheDocument();
     expect(screen.getByText('AWS Console · Singapore (ap-southeast-1)')).toBeInTheDocument();
     expect(mocks.getLabResult).not.toHaveBeenCalled();
@@ -1459,7 +1482,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
     mockBai3GuideAPIs();
-    const page = renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-2');
+    const page = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-2');
     await screen.findByText('CHẶNG 2/16');
     for (const value of ['bdu-vpc', '10.0.0.0/16', '10.0.1.0/24', 'bdu-public-b', 'bdu-three-tier-alb']) {
       const button = screen.getAllByRole('button', { name: `Sao chép ${value}` })[0];
@@ -1469,7 +1492,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
       expect(writeText).toHaveBeenLastCalledWith(value);
     }
     page.unmount();
-    renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-6');
+    renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-6');
     await screen.findByText('CHẶNG 6/16');
     for (const name of ['bdu-key', 'bdu-fe-ec2', 'bdu-be-ec2', 'bdu-sg-fe']) {
       const button = screen.getAllByRole('button', { name: `Sao chép ${name}` })[0];
@@ -1484,7 +1507,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     window.localStorage.removeItem(varsKey);
     mockBai3GuideAPIs();
     const open = async (number) => {
-      const page = renderBai3Lesson(`/learning/INF1003/guides/bai-3/buoc-${number}`);
+      const page = renderConsoleLesson(`/learning/INF1003/guides/bai-3/buoc-${number}`);
       await screen.findByText(`CHẶNG ${number}/16`);
       return page;
     };

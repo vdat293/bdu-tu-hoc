@@ -72,3 +72,18 @@ describe('bai-3 guide progress', () => {
     })).rejects.toMatchObject({ code: 'GUIDE_STEP_INVALID' });
   });
 });
+
+describe('bai-4 guide progress', () => {
+  it('allows buoc-1..buoc-12 without lab result or workdir and rejects buoc-13', async () => {
+    db.query.mockReset();
+    db.query.mockResolvedValueOnce({ rows: [{ lesson_id: 'bai-4', progress_version: 'ecs-fargate-v1' }] });
+    db.query.mockResolvedValue({ rows: [] });
+    expect(await GuideService.saveProgress('student', 'INF1003', 'bai-4', {
+      stepId: 'buoc-12', done: true
+    })).toEqual({ stepId: 'buoc-12', done: true, workdir: '' });
+
+    await expect(GuideService.saveProgress('student', 'INF1003', 'bai-4', {
+      stepId: 'buoc-13', done: true
+    })).rejects.toMatchObject({ code: 'GUIDE_STEP_INVALID' });
+  });
+});
