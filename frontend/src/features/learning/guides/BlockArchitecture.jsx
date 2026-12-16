@@ -21,7 +21,7 @@ export default function BlockArchitecture({ block }) {
 
         <div className="guide-arch-vpc">
           <div className="guide-arch-tier">
-            <span className="guide-arch-tier-tag"><RichText text="Tầng Public · `bdu-public-a/b`" /></span>
+            <span className="guide-arch-tier-tag"><RichText text="Tầng Public · `bdu-public-a`, `bdu-public-b`" /></span>
             <div className="guide-arch-pair">
               <div className="guide-arch-node is-alb">
                 <strong><RichText text="ALB công khai `bdu-alb-fe` `:80`" /></strong>
@@ -29,8 +29,8 @@ export default function BlockArchitecture({ block }) {
                 <span><RichText text="SG: `bdu-sg-public-alb`" /></span>
               </div>
               <div className="guide-arch-node is-nat">
-                <strong><RichText text="2 NAT Gateway `bdu-nat-a`, `bdu-nat-b`" /></strong>
-                <span><RichText text="Outbound Internet cho Private EC2 (`apt`, Docker, AWS)" /></span>
+                <strong><RichText text="1 NAT Gateway `bdu-nat-a`" /></strong>
+                <span><RichText text="`bdu-public-a` · FE và BE ở cả hai AZ dùng chung" /></span>
                 <span><RichText text="Route qua `bdu-igw`" /></span>
               </div>
             </div>
@@ -57,7 +57,7 @@ export default function BlockArchitecture({ block }) {
           <div className="guide-arch-arrow"><RichText text="↓ Proxy `/api/*` tới `bdu-alb-be` `:80`" /></div>
 
           <div className="guide-arch-tier">
-            <span className="guide-arch-tier-tag"><RichText text="Tầng Backend (Private) · `bdu-be-a/b` · `bdu-asg-be` · `bdu-ami-be`" /></span>
+            <span className="guide-arch-tier-tag"><RichText text="Tầng Backend (Private) · `bdu-be-a`, `bdu-be-b` · `bdu-asg-be` · `bdu-ami-be`" /></span>
             <div className="guide-arch-node is-alb is-center">
               <strong><RichText text="ALB nội bộ `bdu-alb-be` `:80`" /></strong>
               <span><RichText text="Internal · SG `bdu-sg-internal-alb` → Forward `bdu-tg-be` (`/api/health`)" /></span>

@@ -1145,7 +1145,7 @@ body.theme-dark .guide-step-stage {
   font-size: 0.86em;
   line-height: 1.4;
   vertical-align: baseline;
-  cursor: pointer;
+  cursor: copy;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -1171,16 +1171,8 @@ body.theme-dark .guide-step-stage {
   background: rgba(22, 163, 74, 0.16);
 }
 
-.guide-inline-copy-badge {
-  font-size: 0.78em;
-  opacity: 0.78;
-  flex-shrink: 0;
-}
-
-.guide-inline-copy.is-done .guide-inline-copy-badge {
-  color: #15803d;
-  opacity: 1;
-  font-weight: 800;
+.guide-inline-copy.is-error {
+  border-color: #dc2626;
 }
 
 body.theme-dark .guide-inline-copy {
@@ -1195,10 +1187,6 @@ body.theme-dark .guide-inline-copy:hover {
 body.theme-dark .guide-inline-copy.is-done {
   border-color: #4ade80;
   background: rgba(74, 222, 128, 0.2);
-}
-
-body.theme-dark .guide-inline-copy.is-done .guide-inline-copy-badge {
-  color: #86efac;
 }
 
 .guide-inline-link {

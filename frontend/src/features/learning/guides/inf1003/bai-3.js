@@ -1,7 +1,8 @@
 export const BAI_3_LESSON = {
   id: 'bai-3',
   order: 3,
-  progressVersion: 'three-tier-alb-v1',
+  progressVersion: 'three-tier-alb-v2',
+  copyCode: true,
   usesLabResult: false,
   skipPlatformDialog: true,
   platformLabel: 'AWS Console · Singapore (ap-southeast-1)',
@@ -10,7 +11,7 @@ export const BAI_3_LESSON = {
     'Dựng website ba tầng trên AWS Console với mã nguồn ecs-alb-asg (Ubuntu 24.04 + Docker + AMI + 2 ALB + 2 ASG + RDS MySQL + CloudWatch Alarm), quản trị bằng SSM Session Manager.',
   duration: '90–150 phút',
   costNote:
-    'Phát sinh phí EC2/EBS, AMI/Snapshot, 2 ALB, 2 NAT Gateway, public IPv4, RDS, CloudWatch Detailed Monitoring (và S3/Secrets Manager nếu bật); hoàn tất bước 15 để dọn sạch tài nguyên.',
+    'Phát sinh phí EC2/EBS, AMI/Snapshot, 2 ALB, 1 NAT Gateway, public IPv4, RDS, CloudWatch Detailed Monitoring (và S3/Secrets Manager nếu bật); hoàn tất bước 16 để dọn sạch tài nguyên.',
   prerequisites: [
     'Tài khoản AWS có quyền tạo VPC, EC2, AMI, ELB, Auto Scaling, RDS, IAM role (và S3/Secrets Manager nếu dùng)',
     'Region Asia Pacific (Singapore) ap-southeast-1',
@@ -21,8 +22,6 @@ export const BAI_3_LESSON = {
     RDS_HOST: '<ENDPOINT_RDS_CUA_BAN>',
     DB_USER: '<MASTER_USERNAME>',
     S3_BUCKET: '<TEN_BUCKET>',
-    S3_BUCKET_ENV: '',
-    S3_BUCKET_LINE: 'S3_BUCKET=',
     ALB_BE_DNS: '<DNS_CUA_BDU_ALB_BE>',
     ALB_FE_DNS: '<DNS_CUA_BDU_ALB_FE>',
     FE_PUBLIC_IP: '<PUBLIC_IP_FE>',
@@ -45,9 +44,9 @@ export const BAI_3_LESSON = {
           title: 'Giới thiệu luồng triển khai (Region ap-southeast-1)',
           text:
             'Hướng dẫn này dùng trực tiếp mã nguồn ứng dụng **Todo + minh chứng ảnh** trong thư mục `ecs-alb-asg/` (Frontend Nginx tĩnh + Backend Python/FastAPI chạy bằng Docker trên **Ubuntu Server 24.04 LTS**), kết nối **RDS MySQL** (tùy chọn lưu ảnh trên **S3**) và triển khai chuẩn kiến trúc 3 tầng của AWS không cần Git:\n' +
-            '• Đặt máy mẫu **BE nằm ngay trong private subnet (`bdu-be-a`)**, đi Internet chiều ra qua **NAT Gateway** để cài Docker và tải các gói cần thiết.\n' +
-            '• Đặt tạm máy mẫu **FE ở `bdu-public-a`** để `scp` mã nguồn từ máy cá nhân lên, sau đó từ FE nhảy sang BE qua `scp`/`ssh` cài BE → đóng gói AMI `bdu-ami-be` → xóa sạch key `.pem` và mã BE trên FE → cài FE và đóng gói AMI `bdu-ami-fe`.\n' +
-            '• Triển khai toàn bộ máy chạy thật (cả FE lẫn BE) trong **private subnets** bằng **Launch Template + Auto Scaling Group** phía sau 2 ALB.\n' +
+            '• Sau khi tạo RDS, khởi chạy cả `bdu-fe-ec2` và `bdu-be-ec2` ở bước 6. Cài và kiểm tra ứng dụng trên cả hai máy ở bước 7.\n' +
+            '• Bước 8, tạo `bdu-ami-be` và `bdu-ami-fe` liên tiếp. Trong lúc AWS tạo ảnh, làm bước 9 (IAM, S3 tùy chọn) và bước 10 (Target Group, ALB).\n' +
+            '• Bước 11, kiểm tra cả hai AMI đã **Available**, dọn máy mẫu và tạo hai Launch Template. Bước 12, dùng Auto Scaling Group để chạy FE và BE trong các subnet riêng tư.\n' +
             'Quy ước đặt tên xuyên suốt bài: tiền tố `bdu-`, tầng Frontend dùng `fe`, tầng Backend dùng `be`, tầng Database dùng `db`.'
         },
         {
@@ -63,7 +62,7 @@ export const BAI_3_LESSON = {
             'Tầng FE: 2 EC2 Ubuntu chạy container `todo_frontend` (Nginx, cổng `80`) trong private subnets `bdu-fe-a`/`bdu-fe-b`, thuộc `bdu-asg-fe` nhân bản từ AMI `bdu-ami-fe`.',
             'Tầng BE: 2 EC2 Ubuntu chạy container `todo_backend` (FastAPI/Uvicorn, cổng `8000`) trong private subnets `bdu-be-a`/`bdu-be-b`, thuộc `bdu-asg-be` nhân bản từ AMI `bdu-ami-be`.',
             'RDS MySQL riêng tư (`bdu-db`) trong `bdu-db-a`/`bdu-db-b`; bản đầy đủ dùng Multi-AZ DB instance với một standby.',
-            '2 public zonal NAT Gateway (`bdu-nat-a`, `bdu-nat-b`) để các máy private cài Docker, tải image và kết nối dịch vụ AWS.',
+            '1 NAT Gateway loại **Public, Zonal** (`bdu-nat-a`) trong `bdu-public-a` cho các máy FE và BE ở cả hai AZ đi ra Internet.',
             'Quản trị EC2 chạy thật qua **Systems Manager Session Manager** (không mở SSH, không cấp Public IP cho EC2 chạy thật).',
             'Tùy chọn: Amazon S3 bucket để backend nạp ảnh mẫu và cho phép đính kèm ảnh minh chứng.'
           ]
@@ -76,8 +75,8 @@ export const BAI_3_LESSON = {
             'Đăng nhập AWS Console bằng danh tính có quyền tạo VPC, EC2, AMI, ELB, Auto Scaling, RDS, IAM role (và S3/Secrets Manager nếu dùng); chọn Region **Singapore (`ap-southeast-1`)** ở góc trên.',
             'Nếu dùng AWS Academy/Learner Lab, các quyền IAM và dịch vụ có thể bị giới hạn. Dùng role/profile được môi trường học cấp khi đủ quyền; nếu gặp `AccessDenied`, liên hệ quản trị viên/phụ trách lab.',
             'Mở **Service Quotas → AWS services → Amazon EC2**, kiểm tra **Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances**. Bốn máy `t3.micro` cần 8 vCPU; khi hai ASG mở rộng lên 4 máy mỗi tầng cần 16 vCPU. Máy mẫu và các máy khác đang chạy cũng dùng quota; kiểm tra phần còn trống trước khi tạo.',
-            'Bài lab phát sinh phí cho EC2/EBS, AMI/Snapshot, ALB, NAT Gateway, public IPv4, RDS, CloudWatch Detailed Monitoring (và S3/Secrets Manager nếu bật). Nhớ dọn tài nguyên ở bước 15 sau khi học xong. IAM role và instance profile là tài nguyên toàn tài khoản; kiểm tra tên trước khi tạo hoặc xóa nếu đang dùng ở lab khác.',
-            'Bản đầu chạy HTTP để kiểm tra bằng DNS của `bdu-alb-fe`, Security Group công khai chỉ cho phép IP của bạn. Bước 14 hướng dẫn HTTPS với tên miền.'
+            'Bài lab phát sinh phí cho EC2/EBS, AMI/Snapshot, ALB, NAT Gateway, public IPv4, RDS, CloudWatch Detailed Monitoring (và S3/Secrets Manager nếu bật). Nhớ dọn tài nguyên ở bước 16 sau khi học xong. IAM role và instance profile là tài nguyên toàn tài khoản; kiểm tra tên trước khi tạo hoặc xóa nếu đang dùng ở lab khác.',
+            'Bản đầu chạy HTTP để kiểm tra bằng DNS của `bdu-alb-fe`, Security Group công khai chỉ cho phép IP của bạn. Bước 15 hướng dẫn HTTPS với tên miền.'
           ]
         },
         {
@@ -85,11 +84,11 @@ export const BAI_3_LESSON = {
           rich: true,
           tone: 'warn',
           title: 'Lựa chọn giảm chi phí khi tự học ngắn hạn',
-          text: 'Cấu hình chuẩn giữ 2 NAT Gateway và RDS Multi-AZ. Nếu chỉ học ngắn hạn, có thể chọn RDS Single-AZ và 1 NAT Gateway ở AZ A (cả hai route table private trỏ về NAT đó); khả năng chịu lỗi outbound giảm và có thể phát sinh phí liên AZ — nhớ ghi rõ trong báo cáo nếu chọn biến thể này.'
+          text: 'Bài lab dùng chung `bdu-nat-a` để giảm phí theo giờ. Lưu lượng từ AZ B qua NAT ở AZ A có thể phát sinh phí liên AZ. Nếu AZ A gặp sự cố, FE và BE ở AZ B cũng mất đường ra Internet. Vẫn giữ `bdu-public-b` cho ALB công khai. Có thể chọn RDS Single-AZ nếu chỉ học ngắn hạn.'
         }
       ],
       explain: [
-        'Mọi tên tài nguyên và lệnh trong bài đều có nút sao chép nhanh ngay cạnh mã để bạn dán vào AWS Console hoặc terminal chính xác, tránh gõ sai chính tả.'
+        'Bấm trực tiếp vào tên, địa chỉ IP hoặc CIDR được tô nền để sao chép. Với khối lệnh, dùng nút Sao chép để lấy toàn bộ nội dung.'
       ],
       expect: [
         'Đã đăng nhập AWS Console tại Region ap-southeast-1 (Singapore), kiểm tra đủ quota vCPU (tối thiểu 16 vCPU nếu thử scale-out lên 4 máy mỗi tầng) và chuẩn bị sẵn thư mục ecs-alb-asg trên máy cá nhân.'
@@ -101,13 +100,13 @@ export const BAI_3_LESSON = {
       title: 'Tạo VPC và 8 Subnet',
       where: 'browser',
       whereLabel: 'AWS Console · VPC',
-      goal: 'Tạo VPC bdu-vpc (10.0.0.0/16), bật DNS resolution/hostnames và chia 8 subnet cho 4 tầng trên 2 AZ.',
+      goal: 'Tạo VPC `bdu-vpc` (`10.0.0.0/16`), bật DNS resolution/hostnames và chia 8 subnet cho 4 tầng trên 2 AZ.',
       blocks: [
         {
           type: 'note',
           rich: true,
-          title: '1.1 Tạo VPC bdu-vpc',
-          text: 'Vào **VPC → Your VPCs → Create VPC** và điền thông số theo bảng dưới (bấm vào từng giá trị có biểu tượng sao chép để copy nhanh):'
+          title: '2.1 Tạo VPC `bdu-vpc`',
+          text: 'Vào **VPC → Your VPCs → Create VPC** và điền thông số theo bảng dưới (bấm vào từng giá trị để sao chép):'
         },
         {
           type: 'table',
@@ -128,11 +127,11 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'table',
-          title: '1.2 Tạo đủ 8 Subnet trong bdu-vpc (VPC → Subnets → Create subnet)',
+          title: '2.2 Tạo đủ 8 Subnet trong bdu-vpc (VPC → Subnets → Create subnet)',
           headers: ['Tên subnet', 'AZ', 'IPv4 CIDR', 'Vai trò'],
           rows: [
-            ['`bdu-public-a`', '`ap-southeast-1a`', '`10.0.0.0/24`', 'Public ALB (`bdu-alb-fe`) + NAT Gateway AZ A'],
-            ['`bdu-public-b`', '`ap-southeast-1b`', '`10.0.1.0/24`', 'Public ALB (`bdu-alb-fe`) + NAT Gateway AZ B'],
+            ['`bdu-public-a`', '`ap-southeast-1a`', '`10.0.0.0/24`', 'Public ALB (`bdu-alb-fe`) + NAT Gateway (`bdu-nat-a`)'],
+            ['`bdu-public-b`', '`ap-southeast-1b`', '`10.0.1.0/24`', 'Public ALB (`bdu-alb-fe`)'],
             ['`bdu-fe-a`', '`ap-southeast-1a`', '`10.0.10.0/24`', 'Private EC2 FE AZ A'],
             ['`bdu-fe-b`', '`ap-southeast-1b`', '`10.0.11.0/24`', 'Private EC2 FE AZ B'],
             ['`bdu-be-a`', '`ap-southeast-1a`', '`10.0.20.0/24`', 'Private EC2 BE + Internal ALB (`bdu-alb-be`) AZ A'],
@@ -162,17 +161,17 @@ export const BAI_3_LESSON = {
       title: 'Internet Gateway, NAT Gateway & Route Table',
       where: 'browser',
       whereLabel: 'AWS Console · VPC',
-      goal: 'Tạo bdu-igw, 2 NAT Gateway zonal (bdu-nat-a/b) và phân luồng route cho public, private FE/BE và DB.',
+      goal: 'Tạo `bdu-igw`, 1 NAT Gateway zonal (`bdu-nat-a`) và phân luồng route cho public, private FE/BE và DB.',
       blocks: [
         {
           type: 'note',
           rich: true,
-          title: '2.1 Tạo và gắn Internet Gateway',
+          title: '3.1 Tạo và gắn Internet Gateway',
           text: '**VPC → Internet gateways → Create internet gateway** → tên `bdu-igw` → **Create** → **Actions → Attach to VPC** → chọn `bdu-vpc`.'
         },
         {
           type: 'table',
-          title: '2.2 Route table công khai (VPC → Route tables → Create route table)',
+          title: '3.2 Route table công khai (VPC → Route tables → Create route table)',
           headers: ['Route table', 'VPC', 'Routes → Edit routes → Add route', 'Subnet associations'],
           rows: [
             ['`bdu-rt-public`', '`bdu-vpc`', '`0.0.0.0/0` → Internet Gateway `bdu-igw`', '`bdu-public-a`, `bdu-public-b`']
@@ -180,21 +179,20 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'table',
-          title: '2.3 Tạo 2 NAT Gateway (VPC → NAT gateways → Create NAT gateway · mode Zonal nếu có)',
+          title: '3.3 Tạo 1 NAT Gateway (VPC → NAT gateways → Create NAT gateway → Zonal)',
           headers: ['Tên', 'Subnet', 'Connectivity type', 'Elastic IP'],
           rows: [
-            ['`bdu-nat-a`', '`bdu-public-a`', 'Public', 'Allocate Elastic IP'],
-            ['`bdu-nat-b`', '`bdu-public-b`', 'Public', 'Allocate Elastic IP']
+            ['`bdu-nat-a`', '`bdu-public-a`', 'Public', 'Allocate Elastic IP']
           ],
-          caption: 'Chờ cả hai NAT chuyển sang trạng thái **Available**. Ghi lại hai Elastic IP allocation ID để giải phóng ở bước dọn dẹp.'
+          caption: 'Chờ `bdu-nat-a` chuyển sang **Available**. Ghi lại Elastic IP allocation ID để giải phóng ở bước 16.'
         },
         {
           type: 'table',
-          title: '2.4 Tạo 3 Route table riêng tư trong bdu-vpc (giữ route local mặc định)',
+          title: '3.4 Tạo 3 Route table riêng tư trong bdu-vpc (giữ route local mặc định)',
           headers: ['Route table', 'Route bổ sung', 'Subnet associations'],
           rows: [
             ['`bdu-rt-private-a`', '`0.0.0.0/0` → `bdu-nat-a`', '`bdu-fe-a`, `bdu-be-a`'],
-            ['`bdu-rt-private-b`', '`0.0.0.0/0` → `bdu-nat-b`', '`bdu-fe-b`, `bdu-be-b`'],
+            ['`bdu-rt-private-b`', '`0.0.0.0/0` → `bdu-nat-a`', '`bdu-fe-b`, `bdu-be-b`'],
             ['`bdu-rt-db`', 'Không thêm default route; chỉ `local`', '`bdu-db-a`, `bdu-db-b`']
           ]
         },
@@ -207,10 +205,10 @@ export const BAI_3_LESSON = {
         }
       ],
       explain: [
-        'Tách riêng bdu-rt-private-a và bdu-rt-private-b theo từng AZ giúp traffic outbound của mỗi AZ đi qua NAT Gateway cùng AZ, tăng độ ổn định và tránh phí lưu lượng liên AZ.'
+        'Cả hai bảng định tuyến FE/BE đều chuyển lưu lượng Internet tới bdu-nat-a. Giữ hai bảng riêng để sau này có thể đổi tuyến của AZ B mà không ảnh hưởng AZ A.'
       ],
       expect: [
-        'Điểm kiểm tra: Mỗi subnet có explicit association đúng bảng. bdu-public-a/b có default route đi bdu-igw; bdu-fe-* và bdu-be-* có default route đi NAT tương ứng; bdu-db-* chỉ có route local.'
+        'Điểm kiểm tra: Mỗi subnet có explicit association đúng bảng. bdu-public-a/b có default route đi bdu-igw; bdu-fe-* và bdu-be-* đều có default route đi bdu-nat-a; bdu-db-* chỉ có route local.'
       ],
       errors: []
     },
@@ -224,7 +222,7 @@ export const BAI_3_LESSON = {
         {
           type: 'note',
           rich: true,
-          title: '3.1 Tạo 5 Security Group chính thức trong bdu-vpc',
+          title: '4.1 Tạo 5 Security Group chính thức trong bdu-vpc',
           text: 'Vào **VPC hoặc EC2 → Security Groups → Create security group**. Tạo trước cả năm SG chính thức trong `bdu-vpc`, sau đó chỉnh Inbound rule để tham chiếu SG của tầng đứng trước làm Source:'
         },
         {
@@ -248,19 +246,19 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'table',
-          title: '3.2 Tạo thêm 1 Security Group SSH tạm (sẽ xóa ở bước 11)',
+          title: '4.2 Tạo thêm 1 Security Group SSH tạm (sẽ xóa ở bước 11)',
           headers: ['Security Group (tạm)', 'Inbound Type / Port', 'Source'],
           rows: [
             ['`bdu-sg-ssh-temp`', 'SSH, TCP `22`', 'My IP — IP công khai của bạn/32']
           ],
-          caption: 'Dùng `scp`/`ssh` đẩy mã nguồn vào `bdu-fe-template` và sẽ xóa sau khi đóng gói xong `bdu-ami-fe`.'
+          caption: 'Dùng `scp`/`ssh` đẩy mã nguồn vào `bdu-fe-ec2` và sẽ xóa ở bước 11 sau khi đóng gói xong 2 AMI.'
         },
         {
           type: 'note',
           rich: true,
           tone: 'info',
           title: 'Quy tắc nhảy SSH tạm FE → BE và Outbound mặc định',
-          text: 'Riêng ở bước dựng máy mẫu BE (khi nhảy SSH/SCP từ FE mẫu sang BE private), ta sẽ mở tạm thêm 1 rule `SSH, TCP 22` từ `bdu-sg-fe` trên `bdu-sg-be`, rồi gỡ ngay sau khi dựng xong BE. Giữ Outbound mặc định (`Allow all IPv4`) trên tất cả SG để EC2 cài Docker, tải image, chạy Session Manager và kết nối S3/RDS.'
+          text: 'Riêng ở bước dựng và cài BE mẫu (khi nhảy SSH/SCP từ FE mẫu sang BE private), ta sẽ mở tạm thêm 1 rule `SSH, TCP 22` từ `bdu-sg-fe` trên `bdu-sg-be`, rồi gỡ ở bước 11 sau khi tạo 2 AMI. Giữ Outbound mặc định (`Allow all IPv4`) trên tất cả SG để EC2 cài Docker, tải image, chạy Session Manager và kết nối S3/RDS.'
         }
       ],
       explain: [
@@ -276,11 +274,11 @@ export const BAI_3_LESSON = {
       title: 'Tạo RDS MySQL riêng tư (bdu-db)',
       where: 'browser',
       whereLabel: 'AWS Console · RDS',
-      goal: 'Khởi tạo DB subnet group bdu-db-subgr, RDS MySQL 8.4 riêng tư bdu-db và ghi lại thông số kết nối.',
+      goal: 'Khởi tạo DB subnet group `bdu-db-subgr`, RDS MySQL 8.4 riêng tư `bdu-db` và ghi lại thông số kết nối.',
       blocks: [
         {
           type: 'list',
-          title: '4.1 Tạo DB subnet group (RDS → Subnet groups → Create DB subnet group)',
+          title: '5.1 Tạo DB subnet group (RDS → Subnet groups → Create DB subnet group)',
           items: [
             'Name: `bdu-db-subgr`',
             'Description: `Private database subnets for BDU three-tier`',
@@ -290,7 +288,7 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'table',
-          title: '4.2 Tạo RDS MySQL (RDS → Databases → Create database → Full configuration / Standard create → MySQL)',
+          title: '5.2 Tạo RDS MySQL (RDS → Databases → Create database → Full configuration / Standard create → MySQL)',
           headers: ['Nhóm / Trường', 'Giá trị cho bài lab'],
           rows: [
             ['Engine', 'MySQL'],
@@ -327,7 +325,7 @@ export const BAI_3_LESSON = {
         {
           type: 'list',
           ordered: true,
-          title: '4.3 Ghi lại thông tin kết nối DB khi bdu-db đã Available',
+          title: '5.3 Ghi lại thông tin kết nối DB khi bdu-db đã Available',
           items: [
             '**Connectivity & security → Connect using → Endpoints**: chép hostname làm `DB_HOST` (không kèm `http://` hay `:3306`). Nếu giao diện đã hiện sẵn Endpoint thì chép trực tiếp.',
             {
@@ -343,7 +341,7 @@ export const BAI_3_LESSON = {
         {
           type: 'quick-vars',
           title: 'Điền nhanh thông số RDS của bạn (tùy chọn)',
-          hint: 'Điền Endpoint và Username vào đây để file backend/.env ở bước 9 tự điền sẵn (mật khẩu RDS không nhập trên web để đảm bảo an toàn).',
+          hint: 'Điền Endpoint và Username vào đây để file backend/.env ở bước 7 tự điền sẵn (mật khẩu RDS không nhập trên web để đảm bảo an toàn).',
           fields: [
             {
               key: 'RDS_HOST',
@@ -369,23 +367,485 @@ export const BAI_3_LESSON = {
     },
     {
       id: 'buoc-6',
-      title: 'Tạo IAM Role cho EC2 & S3 tùy chọn',
+      title: 'Tạo Key Pair và 2 EC2 mẫu (bdu-fe-ec2, bdu-be-ec2)',
       where: 'browser',
-      whereLabel: 'AWS Console · IAM & S3',
-      goal: 'Tạo bdu-fe-role và bdu-be-role gắn AmazonSSMManagedInstanceCore để quản trị qua Session Manager (và cấp quyền S3 nếu bật tính năng ảnh).',
+      whereLabel: 'AWS Console · EC2',
+      goal: 'Tạo `bdu-key.pem`, dựng máy mẫu FE tạm ở `bdu-public-a` và máy mẫu BE trong private subnet `bdu-be-a`.',
+      blocks: [
+        {
+          type: 'list',
+          ordered: true,
+          title: 'Từ hai EC2 mẫu đến hai Auto Scaling Group',
+          items: [
+            'Bước 6 (bước này): tạo `bdu-key.pem`, dựng `bdu-fe-ec2` ở `bdu-public-a` và `bdu-be-ec2` **ngay trong private subnet `bdu-be-a`** (đi Internet qua `bdu-nat-a`).',
+            'Bước 7: `scp` mã nguồn lên FE → nhảy `scp`/`ssh` sang BE cài Docker + Backend + test `/api/todos` → `exit` về FE → **xóa sạch `~/bdu-key.pem` và `~/backend` trên FE** → cài Docker và kiểm tra trang chủ FE.',
+            'Bước 8: tạo cả hai AMI `bdu-ami-be` và `bdu-ami-fe`. Giữ lại cả hai máy mẫu cho tới khi kiểm tra ảnh ở bước 11.',
+            'Bước 9–10: tạo IAM role, S3 nếu dùng, Target Group và ALB trong lúc chờ hai AMI.',
+            'Bước 11–12: dọn máy mẫu và SSH tạm, tạo 2 Launch Template (`bdu-lt-be`, `bdu-lt-fe`) rồi tạo 2 Auto Scaling Group (`bdu-asg-be`, `bdu-asg-fe`).'
+          ]
+        },
+        {
+          type: 'list',
+          title: '6.1 Tạo Key Pair cho SSH/SCP (EC2 → Key pairs → Create key pair)',
+          items: [
+            'Name: `bdu-key`',
+            'Key pair type: `RSA`',
+            'Private key file format: `.pem`',
+            'Bấm **Create key pair**, lưu file `bdu-key.pem` về máy (ví dụ `C:\\Users\\<TenBan>\\Downloads\\bdu-key.pem`).'
+          ]
+        },
+        {
+          type: 'table',
+          title: '6.2 Tạo máy Ubuntu FE mẫu (bdu-fe-ec2) ở bdu-public-a',
+          headers: ['Trường', 'Giá trị'],
+          rows: [
+            ['Name', '`bdu-fe-ec2`'],
+            ['AMI', '**Ubuntu Server 24.04 LTS (HVM), SSD Volume Type (64-bit x86)**'],
+            ['Instance type', '`t3.micro`'],
+            ['Key pair', '`bdu-key`'],
+            ['VPC', '`bdu-vpc`'],
+            ['Subnet', '`bdu-public-a` (đặt tạm ở public subnet để nhận `scp` từ máy tính cá nhân)'],
+            ['Auto-assign public IP', '**Enable**'],
+            ['Security groups', 'Chọn **cả 2 SG**: `bdu-sg-ssh-temp` (để `scp`/`ssh`) **và `bdu-sg-fe`** (để SSH sang BE theo rule ở mục 6.3)'],
+            ['Storage (Root EBS)', '`15` GiB `gp3`'],
+            ['Advanced details → IAM instance profile', '**None** (gắn role cho máy chạy thật ở bước 11)'],
+            ['Metadata version', 'V2 only (IMDSv2 required)']
+          ],
+          caption: 'Trong Quick Start → Ubuntu, chọn rõ **24.04 LTS** trong danh sách AMI. Kiểm tra subnet, Public IP và SG rồi bấm **Launch instance**. Trong lúc FE khởi động, làm ngay mục 6.3 và 6.4 để tạo BE.'
+        },
+        {
+          type: 'note',
+          rich: true,
+          tone: 'warn',
+          title: '6.3 Mở tạm quyền SSH cho FE vào bdu-sg-be trước khi tạo BE mẫu',
+          text: 'Vào **Security Groups → `bdu-sg-be` → Edit inbound rules → Add rule**: Type `SSH`, Port `22`, Source = `bdu-sg-fe` → **Save rules**. (Ta sẽ xóa rule tạm này ở bước 11 sau khi tạo xong 2 AMI.)'
+        },
+        {
+          type: 'table',
+          title: '6.4 Tạo máy Ubuntu BE mẫu (bdu-be-ec2) ngay trong Private Subnet bdu-be-a',
+          headers: ['Trường', 'Giá trị'],
+          rows: [
+            ['Name', '`bdu-be-ec2`'],
+            ['AMI', '**Ubuntu Server 24.04 LTS (HVM), SSD Volume Type (64-bit x86)**'],
+            ['Instance type', '`t3.micro`'],
+            ['Key pair', '`bdu-key`'],
+            ['VPC', '`bdu-vpc`'],
+            ['Subnet', '`bdu-be-a` (Private subnet — đi Internet qua `bdu-nat-a`)'],
+            ['Auto-assign public IP', '**Disable**'],
+            ['Security group', 'Existing → `bdu-sg-be`'],
+            ['Storage (Root EBS)', '`15` GiB `gp3`'],
+            ['Advanced details → IAM instance profile', '**None** (gắn role cho máy chạy thật ở bước 11)'],
+            ['Metadata version', 'V2 only (IMDSv2 required)']
+          ],
+          caption: 'Bấm **Launch instance**. Khi cả hai máy đều **Running**, lấy **Public IPv4 address** của `bdu-fe-ec2` và **Private IPv4 address** của `bdu-be-ec2` (dạng `10.0.20.x`).'
+        },
+        {
+          type: 'quick-vars',
+          title: 'Điền nhanh IP của 2 máy mẫu (tùy chọn)',
+          hint: 'Dùng để điền sẵn vào toàn bộ lệnh scp/ssh ở bước 7.',
+          fields: [
+            {
+              key: 'FE_PUBLIC_IP',
+              label: 'Public IPv4 của bdu-fe-ec2',
+              placeholder: '13.212.xxx.xxx'
+            },
+            {
+              key: 'BE_PRIVATE_IP',
+              label: 'Private IPv4 của bdu-be-ec2',
+              placeholder: '10.0.20.xxx'
+            }
+          ]
+        }
+      ],
+      explain: [
+        'BE dùng đường ra Internet qua bdu-nat-a. FE có Public IP tạm để bạn chuyển mã nguồn. Các máy FE do Auto Scaling tạo sau này sẽ nằm trong subnet riêng tư.'
+      ],
+      expect: [
+        'Cả bdu-fe-ec2 (có Public IP) và bdu-be-ec2 (chỉ có Private IP 10.0.20.x) đều đang Running.'
+      ],
+      errors: []
+    },
+    {
+      id: 'buoc-7',
+      title: 'Cài đặt Backend & Frontend trên 2 EC2 mẫu',
+      where: 'local',
+      whereLabel: 'Terminal · Local → FE → BE',
+      goal: 'Chép mã nguồn lên FE, nhảy SSH sang BE cài Docker + Backend, xóa dấu vết BE/key trên FE rồi cài và kiểm tra trang chủ FE trước khi tạo AMI.',
+      blocks: [
+        {
+          type: 'quick-vars',
+          title: 'Điền nhanh đường dẫn & thông số kết nối (tùy chọn)',
+          hint: 'Nhập đường dẫn file bdu-key.pem, thư mục ecs-alb-asg, IP của hai máy và thông tin RDS để copy lệnh/cấu hình trực tiếp cho cả Backend và Frontend (lệnh không lưu mật khẩu RDS).',
+          fields: [
+            {
+              key: 'KEY_PATH',
+              label: 'Đường dẫn đến file key (.pem)',
+              placeholder: 'C:\\Users\\TenBan\\Downloads\\bdu-key.pem'
+            },
+            {
+              key: 'SRC_DIR',
+              label: 'Đường dẫn đến thư mục ecs-alb-asg',
+              placeholder: 'C:\\BDU\\ecs-alb-asg'
+            },
+            {
+              key: 'FE_PUBLIC_IP',
+              label: 'Public IPv4 của bdu-fe-ec2',
+              placeholder: '13.212.xxx.xxx'
+            },
+            {
+              key: 'BE_PRIVATE_IP',
+              label: 'Private IPv4 của bdu-be-ec2',
+              placeholder: '10.0.20.xxx'
+            },
+            {
+              key: 'RDS_HOST',
+              label: 'RDS Endpoint (DB_HOST)',
+              placeholder: 'bdu-db.xxxxxx.ap-southeast-1.rds.amazonaws.com'
+            },
+            {
+              key: 'DB_USER',
+              label: 'Master username (DB_USER)',
+              placeholder: 'admin'
+            }
+          ]
+        },
+        {
+          type: 'note',
+          rich: true,
+          tone: 'warn',
+          title: '7.1 Đối chiếu IP và kiểm tra file ẩn trước khi chép mã nguồn',
+          text: 'SSH từ máy cá nhân vào FE qua `{{FE_PUBLIC_IP}}`, rồi từ FE sang BE qua `{{BE_PRIVATE_IP}}`. Nếu còn thấy dấu <...>, điền thông tin ở trên hoặc thay trực tiếp trong lệnh. Trước khi sao chép, kiểm tra hai thư mục nguồn (`frontend` và `backend`): `scp -r` cũng sao chép cả file ẩn như `.env`, vì vậy hãy tránh mang theo khóa hay bí mật của môi trường khác (với mã nguồn mẫu có sẵn `.env`, ta sẽ mở kiểm tra và sửa lại trực tiếp trên từng máy ở bên dưới).'
+        },
+        {
+          type: 'code-tabs',
+          title: 'Bước A — Phân quyền key, chép frontend + backend + key lên FE và SSH vào FE',
+          tabs: [
+            {
+              id: 'win-cmd',
+              label: 'Windows · CMD',
+              noteTone: 'info',
+              note:
+                'Hai lệnh `icacls` bên dưới dùng để phân quyền chứng thực file khóa `.pem` dành riêng cho người dùng **Windows chạy bằng `CMD`** (biến `%username%` là cú pháp của CMD). **Nếu bạn dùng Git Bash thì chuyển sang tab Git Bash / macOS / Linux bên cạnh** — không chạy 2 lệnh `icacls` này.',
+              code: {
+                lang: 'cmd',
+                label: 'Máy local · Windows CMD → Chép code & SSH vào FE',
+                copyLabel: 'Sao chép lệnh CMD',
+                text:
+                  'icacls "{{KEY_PATH}}" /inheritance:r\n' +
+                  'icacls "{{KEY_PATH}}" /grant:r "%username%":"(R)"\n\n' +
+                  'scp -i "{{KEY_PATH}}" -r "{{SRC_DIR}}\\frontend" "{{SRC_DIR}}\\backend" "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}:/home/ubuntu/\n' +
+                  'ssh -i "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}'
+              }
+            },
+            {
+              id: 'unix-bash',
+              label: 'Git Bash / macOS / Linux',
+              noteTone: 'info',
+              note: 'Chạy trên Git Bash (Windows), macOS Terminal hoặc Linux Terminal (không chạy 2 lệnh `icacls`).',
+              code: {
+                lang: 'bash',
+                label: 'Máy local · Git Bash / macOS / Linux → Chép code & SSH vào FE',
+                copyLabel: 'Sao chép lệnh Bash',
+                text:
+                  'chmod 400 "{{KEY_PATH}}"\n' +
+                  'scp -i "{{KEY_PATH}}" -r "{{SRC_DIR}}/frontend" "{{SRC_DIR}}/backend" "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}:/home/ubuntu/\n' +
+                  'ssh -i "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}'
+              }
+            }
+          ]
+        },
+        {
+          type: 'troubleshoot',
+          title: '+ Gặp hỏi xác nhận host hoặc lỗi Permissions are too open?',
+          blocks: [
+            {
+              type: 'note',
+              rich: true,
+              text: 'Nếu lần đầu kết nối hiện `Are you sure you want to continue connecting (yes/no)?`, gõ `yes` rồi nhấn Enter. Nếu Windows báo lỗi *Permissions are too open*, hãy mở **CMD** chạy đúng 2 lệnh `icacls` ở tab Windows CMD (hoặc chuột phải file `.pem` → **Properties → Security → Advanced → Disable inheritance** → chỉ giữ lại user Windows hiện tại với quyền Read).'
+            }
+          ]
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Bước B · Trong SSH của bdu-fe-ec2 → Chép backend sang Private IP BE & SSH sang BE',
+          text:
+            'chmod 400 ~/bdu-key.pem\n' +
+            'scp -i ~/bdu-key.pem -r ~/backend ubuntu@{{BE_PRIVATE_IP}}:/home/ubuntu/\n' +
+            'ssh -i ~/bdu-key.pem ubuntu@{{BE_PRIVATE_IP}}'
+        },
+        {
+          type: 'note',
+          rich: true,
+          title: '7.2 Cài Docker & Backend trên bdu-be-ec2 (qua NAT Gateway)',
+          text: 'Lúc này bạn đang ở trong terminal của `bdu-be-ec2` (private subnet `bdu-be-a`). Chạy cài Docker CE và Docker Compose từ kho chính thức của Docker (traffic đi ra Internet qua `bdu-nat-a`, tránh lỗi `503` từ mirror Ubuntu EC2):'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-be-ec2 · Cài Docker CE & Docker Compose',
+          text:
+            'sudo apt update\n' +
+            'sudo apt install -y ca-certificates curl\n' +
+            'sudo install -m 0755 -d /etc/apt/keyrings\n' +
+            'sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc\n' +
+            'sudo chmod a+r /etc/apt/keyrings/docker.asc\n' +
+            'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null\n' +
+            'sudo apt update\n' +
+            'sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin\n' +
+            'sudo systemctl enable --now docker\n' +
+            'sudo usermod -aG docker "$USER"\n' +
+            'sudo docker --version\n' +
+            'sudo docker compose version'
+        },
+        {
+          type: 'note',
+          rich: true,
+          tone: 'warn',
+          title: 'Lưu ý bảo mật DB_PASSWORD và cấu trúc thư mục backend/',
+          text:
+            'Backend ghép `DB_PASSWORD` trực tiếp vào URL MySQL. Với mật khẩu có ký tự đặc biệt, dùng bước mã hóa `python3` ngay dưới khi đã tạo `.env`; không đưa mật khẩu vào lịch sử lệnh. File `.env` và mật khẩu vẫn nằm trong AMI/snapshot BE, vì vậy chỉ cấp quyền truy cập cho người được phép. Nếu Secrets Manager tự xoay mật khẩu, `.env` không tự cập nhật: phải cập nhật cấu hình và tạo AMI mới.\n' +
+            'Hướng dẫn dưới đây áp dụng trực tiếp cho thư mục mã nguồn mẫu có sẵn (`~/backend`). Nếu dùng dự án khác, hãy đi vào đúng thư mục chứa file cấu hình tương ứng của dự án đó.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-be-ec2 · Mở thư mục backend và chỉnh sửa .env',
+          text:
+            'cd ~/backend\n' +
+            'ls -la\n' +
+            'nano .env',
+          caption: 'Nếu `ls -la` chỉ thấy `.env.example` mà chưa có `.env`, chạy `cp .env.example .env` trước rồi mới chạy `nano .env`.'
+        },
+        {
+          type: 'code',
+          lang: 'dotenv',
+          label: 'Nội dung ~/backend/.env trên máy mẫu (luôn để trống S3_BUCKET, bật S3 ở bước 11 nếu cần)',
+          copyLabel: 'Sao chép .env',
+          text:
+            'DB_HOST={{RDS_HOST}}\n' +
+            'DB_PORT=3306\n' +
+            'DB_NAME=appdb\n' +
+            'DB_USER={{DB_USER}}\n' +
+            'DB_PASSWORD=<MASTER_PASSWORD>\n\n' +
+            'S3_BUCKET=\n' +
+            'AWS_REGION=ap-southeast-1',
+          caption: 'Lưu và thoát `nano`: nhấn `Ctrl + O` → `Enter` để lưu, sau đó `Ctrl + X` để thoát.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-be-ec2 · Giới hạn quyền đọc file .env',
+          text: 'chmod 600 .env'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Chỉ chạy nếu mật khẩu RDS có ký tự đặc biệt (URL-encode an toàn)',
+          text: 'python3 -c \'import getpass, pathlib, urllib.parse; p=getpass.getpass("Mật khẩu RDS: "); f=pathlib.Path(".env"); lines=f.read_text().splitlines(); f.write_text("\\n".join("DB_PASSWORD="+urllib.parse.quote(p, safe="") if x.startswith("DB_PASSWORD=") else x for x in lines)+"\\n"); f.chmod(0o600)\'',
+          caption: 'Để `DB_PASSWORD` bất kỳ trong `.env` rồi chạy lệnh trên và nhập **mật khẩu gốc** khi được hỏi; lệnh sẽ ghi giá trị đã URL-encode vào `.env`.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-be-ec2 · Build và chạy container Backend',
+          text:
+            'sudo docker compose up -d --build\n' +
+            'sudo docker ps\n' +
+            'sudo docker update --restart unless-stopped todo_backend\n' +
+            'sudo docker logs todo_backend --tail 50'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-be-ec2 · Kiểm tra cục bộ API và RDS',
+          text:
+            'curl -i http://127.0.0.1:8000/api/health\n' +
+            'curl -i http://127.0.0.1:8000/api/todos\n' +
+            'systemctl is-enabled docker',
+          caption: 'Kết quả đạt: `/api/health` trả `HTTP/1.1 200 OK` (`{"status":"ok"}`), `/api/todos` trả `HTTP/1.1 200 OK` cùng 10 bài lab mẫu, và `systemctl is-enabled docker` trả `enabled`.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-be-ec2 · Thoát quay lại cửa sổ bdu-fe-ec2',
+          text: 'exit'
+        },
+        {
+          type: 'note',
+          rich: true,
+          tone: 'warn',
+          title: '7.3 Bảo mật: Xóa sạch bdu-key.pem và ~/backend trên bdu-fe-ec2',
+          text: 'Sau khi gõ `exit`, bạn đã quay về cửa sổ SSH của `bdu-fe-ec2`. Chạy ngay khối lệnh dưới để xóa sạch private key và mã Backend trước khi cài Frontend hay đóng gói AMI `bdu-ami-fe`, bảo đảm máy Frontend không giữ bất kỳ khóa hay thông tin kết nối RDS nào.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-fe-ec2 · Xóa sạch key và mã Backend',
+          text:
+            'rm -f ~/bdu-key.pem\n' +
+            'rm -rf ~/backend\n' +
+            'ls -la ~'
+        },
+        {
+          type: 'note',
+          rich: true,
+          title: '7.4 Cài Docker & Frontend trên bdu-fe-ec2',
+          text: 'Nếu vẫn đang mở cửa sổ SSH của `bdu-fe-ec2`, bỏ qua lệnh SSH lại bên dưới và chạy thẳng khối cài Docker. Nếu đã lỡ đóng cửa sổ SSH trước đó, dùng lệnh SSH lại vào `bdu-fe-ec2`.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Chỉ dùng nếu đã đóng SSH · Kết nối lại bdu-fe-ec2',
+          text: 'ssh -i "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-fe-ec2 · Cài Docker CE & Docker Compose',
+          text:
+            'sudo apt update\n' +
+            'sudo apt install -y ca-certificates curl\n' +
+            'sudo install -m 0755 -d /etc/apt/keyrings\n' +
+            'sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc\n' +
+            'sudo chmod a+r /etc/apt/keyrings/docker.asc\n' +
+            'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null\n' +
+            'sudo apt update\n' +
+            'sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin\n' +
+            'sudo systemctl enable --now docker\n' +
+            'sudo usermod -aG docker "$USER"\n' +
+            'sudo docker --version\n' +
+            'sudo docker compose version'
+        },
+        {
+          type: 'note',
+          rich: true,
+          tone: 'info',
+          title: 'Cấu hình ~/frontend/.env',
+          text: 'Hướng dẫn dưới áp dụng trực tiếp cho thư mục mã nguồn mẫu có sẵn (`~/frontend`). Vào thư mục `~/frontend`, kiểm tra file `.env` rồi mở chỉnh sửa bằng `nano`:'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-fe-ec2 · Mở ~/frontend/.env',
+          text:
+            'cd ~/frontend\n' +
+            'ls -la\n' +
+            'nano .env',
+          caption: 'Nếu `ls -la` chỉ thấy `.env.example` mà chưa có `.env`, chạy `cp .env.example .env` trước rồi mới chạy `nano .env`.'
+        },
+        {
+          type: 'code',
+          lang: 'dotenv',
+          label: 'Nội dung cần điền trong ~/frontend/.env',
+          copyLabel: 'Sao chép .env',
+          text:
+            'BACKEND_URL=http://127.0.0.1:8000\n' +
+            'API_CACHE_SECONDS=0',
+          caption: 'Đây là địa chỉ tạm để kiểm tra trang tĩnh. Lưu bằng `Ctrl + O` → `Enter` → `Ctrl + X`. Bước 11 sẽ ghi DNS thật của ALB nội bộ khi khởi chạy từng máy FE.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: 'Trên bdu-fe-ec2 · Build và chạy container Frontend (cổng 80:80)',
+          text:
+            'sudo docker compose up -d --build\n' +
+            'sudo docker ps\n' +
+            'sudo docker logs todo_frontend --tail 30',
+          caption: 'FE chưa kết nối với BE nên log có thể cảnh báo không gọi được `/api/todos`. Chỉ kiểm tra trang chủ lúc này. Bước 14 sẽ kiểm tra API qua cả hai ALB.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: '7.5 Trên bdu-fe-ec2 · Kiểm tra Frontend cục bộ trước khi đóng gói AMI',
+          text:
+            'curl -I http://127.0.0.1/\n' +
+            'systemctl is-enabled docker\n' +
+            'ls -la ~',
+          caption: 'Kết quả đạt: `curl -I http://127.0.0.1/` trả `HTTP/1.1 200 OK`, `systemctl is-enabled docker` trả `enabled`, và `ls -la ~` chỉ còn thư mục `frontend` (không còn `bdu-key.pem` hay `backend`). Kiểm tra `/api/health` và `/api/todos` qua ALB sẽ thực hiện ở bước 14 sau khi dựng xong cả 2 ASG.'
+        },
+        {
+          type: 'code',
+          lang: 'bash',
+          label: '7.6 Trên bdu-fe-ec2 · Gỡ container dùng địa chỉ tạm, giữ Docker image cho AMI',
+          text: 'cd ~/frontend && sudo docker compose down\nsudo docker image ls\nexit',
+          caption: 'Lệnh `down` gỡ container FE nhưng giữ image để khởi động lại bằng DNS thật ở bước 11. Giữ nguyên container BE với `restart: unless-stopped` để Docker tự chạy BE từ AMI.'
+        }
+      ],
+      explain: [
+        'Máy BE đã kết nối RDS. Máy FE chỉ cần có Docker image và mã nguồn sạch để tạo AMI trước khi có ALB.'
+      ],
+      expect: [
+        'BE trả 200 cho /api/health và /api/todos. Trang chủ FE đã trả 200 trước khi dừng container. Cả hai máy bật Docker lúc khởi động và FE không còn bdu-key.pem hay ~/backend.'
+      ],
+      errors: [
+        {
+          symptom: 'bdu-be-ec2 không chạy được apt update hoặc lỗi 503 từ ec2.archive.ubuntu.com.',
+          cause: 'Route table private chưa trỏ NAT Gateway, hoặc mirror Ubuntu theo Region EC2 gặp sự cố tạm thời.',
+          fix: 'Kiểm tra bdu-be-a gắn bdu-rt-private-a (0.0.0.0/0 → bdu-nat-a). Nếu lỗi 503 khi cài ca-certificates/curl, chạy sudo apt update && sudo apt install -y --fix-missing ca-certificates curl hoặc đổi mirror trong /etc/apt/sources.list.d/ubuntu.sources sang archive.ubuntu.com.'
+        }
+      ]
+    },
+    {
+      id: 'buoc-8',
+      title: 'Tạo 2 AMI (bdu-ami-be & bdu-ami-fe)',
+      where: 'browser',
+      whereLabel: 'AWS Console · EC2 & AMIs',
+      goal: 'Gửi cả hai yêu cầu tạo AMI liên tiếp rồi chuyển ngay sang IAM và ALB trong lúc AWS xử lý.',
       blocks: [
         {
           type: 'note',
           rich: true,
-          title: '5.1 Tạo FE role (bdu-fe-role)',
+          tone: 'warn',
+          title: 'Kiểm tra nhanh trước khi chụp AMI',
+          text: 'Đảm bảo ở bước 7 bạn đã thấy `bdu-be-ec2` trả `200 OK` cho `/api/todos`, `bdu-fe-ec2` trả `200 OK` cho `http://127.0.0.1/` trước khi chạy `docker compose down`, đã xóa `~/bdu-key.pem` + `~/backend` trên FE, và cả 2 máy đều có `systemctl is-enabled docker` trả về `enabled`.'
+        },
+        {
+          type: 'table',
+          title: '8.1 Tạo 2 AMI trong EC2 → Instances (Actions → Image and templates → Create image)',
+          headers: ['Thông số', 'AMI Backend (bdu-ami-be)', 'AMI Frontend (bdu-ami-fe)'],
+          rows: [
+            ['Instance nguồn', '`bdu-be-ec2`', '`bdu-fe-ec2`'],
+            ['Image name', '`bdu-ami-be`', '`bdu-ami-fe`'],
+            ['Reboot instance', '**Tick chọn Reboot instance** (để đồng bộ sạch ổ đĩa trước khi chụp)', '**Tick chọn Reboot instance** (để đồng bộ sạch ổ đĩa trước khi chụp)'],
+            ['Ổ đĩa EBS / thiết lập khác', 'Giữ mặc định (`15 GiB gp3`, Delete on termination = Yes)', 'Giữ mặc định (`15 GiB gp3`, Delete on termination = Yes)']
+          ]
+        },
+        {
+          type: 'note',
+          rich: true,
+          tone: 'info',
+          title: '8.2 Chuyển ngay sang bước 9 khi đã gửi cả hai yêu cầu',
+          text: 'Bấm **Create image** cho `bdu-be-ec2` rồi làm ngay cho `bdu-fe-ec2`. Mở **EC2 → AMIs → Owned by me** và ghi lại ID theo tên của từng ảnh. Khi cả hai đã hiện **Pending** hoặc **Available**, giữ nguyên hai EC2 mẫu và làm tiếp bước 9–10. Nếu ảnh nào **Failed**, xem nguyên nhân và tạo lại ảnh đó từ máy mẫu tương ứng.'
+        }
+      ],
+      explain: [
+        'AWS tạo AMI ở chế độ nền. Bạn có thể chuẩn bị IAM và ALB ngay vì hai bước này chưa dùng AMI.'
+      ],
+      expect: [
+        'Đã ghi lại hai AMI ID khác nhau cho bdu-ami-be và bdu-ami-fe. Chưa terminate máy mẫu.'
+      ],
+      errors: []
+    },
+    {
+      id: 'buoc-9',
+      title: 'Tạo IAM Role cho EC2 & S3 tùy chọn',
+      where: 'browser',
+      whereLabel: 'AWS Console · IAM & S3',
+      goal: 'Trong lúc AWS tạo hai AMI, tạo `bdu-fe-role` và `bdu-be-role` gắn AmazonSSMManagedInstanceCore để quản trị qua Session Manager (và cấp quyền S3 nếu bật tính năng ảnh).',
+      blocks: [
+        {
+          type: 'note',
+          rich: true,
+          title: '9.1 Tạo FE role (bdu-fe-role)',
           text: '**IAM → Roles → Create role → AWS service → EC2**. Attach policy `AmazonSSMManagedInstanceCore`, đặt tên `bdu-fe-role`, bấm tạo role.'
         },
         {
           type: 'list',
-          title: '5.2 Tạo BE role (bdu-be-role) và cấu hình S3 tùy chọn',
+          title: '9.2 Tạo BE role (bdu-be-role) và cấu hình S3 tùy chọn',
           intro: 'Tạo role tương tự cho EC2, đặt tên `bdu-be-role`, attach `AmazonSSMManagedInstanceCore`. Sau đó chọn 1 trong 2 nhánh:',
           items: [
-            '**Nếu KHÔNG dùng tính năng ảnh S3**: bạn chỉ cần `AmazonSSMManagedInstanceCore` là đủ (ở bước 9 sẽ để trống `S3_BUCKET=`).',
+            '**Nếu KHÔNG dùng tính năng ảnh S3**: bạn chỉ cần `AmazonSSMManagedInstanceCore` là đủ (giữ trống User data của `bdu-lt-be` ở bước 11).',
             {
               text: '**Nếu CÓ dùng S3 lưu ảnh minh chứng**:',
               subitems: [
@@ -398,7 +858,7 @@ export const BAI_3_LESSON = {
         {
           type: 'quick-vars',
           title: 'Điền tên S3 Bucket nếu có dùng tính năng ảnh (tùy chọn)',
-          hint: 'Nhập tên bucket để JSON inline policy và file backend/.env tự điền sẵn. Bỏ trống nếu không dùng S3.',
+          hint: 'Nhập tên bucket để JSON inline policy và User data của bdu-lt-be ở bước 11 tự điền sẵn. Bỏ trống nếu không dùng S3.',
           fields: [
             {
               key: 'S3_BUCKET',
@@ -462,16 +922,16 @@ export const BAI_3_LESSON = {
       errors: []
     },
     {
-      id: 'buoc-7',
+      id: 'buoc-10',
       title: 'Tạo Target Group và 2 ALB',
       where: 'browser',
       whereLabel: 'AWS Console · Load Balancing',
-      goal: 'Tạo Target Group bdu-tg-be (:8000), bdu-tg-fe (:80), Internal ALB bdu-alb-be và Internet-facing ALB bdu-alb-fe.',
+      goal: 'Tạo Target Group `bdu-tg-be` (:8000), `bdu-tg-fe` (:80), Internal ALB `bdu-alb-be` và Internet-facing ALB `bdu-alb-fe`.',
       blocks: [
         {
           type: 'note',
           rich: true,
-          title: '6.1 Tạo 2 Target Group (EC2 → Target Groups → Create target group)',
+          title: '10.1 Tạo 2 Target Group (EC2 → Target Groups → Create target group)',
           text: 'Tạo từng nhóm theo bảng (Target type `Instances`, VPC `bdu-vpc`; ở bước Register targets chưa chọn máy nào, bấm **Next**, kiểm tra **Review and create** rồi **Create target group**; chỉ thay các trường trong bảng, còn lại giữ mặc định):'
         },
         {
@@ -497,7 +957,7 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'table',
-          title: '6.2 Tạo 2 ALB (EC2 → Load Balancers → Create load balancer → Application Load Balancer)',
+          title: '10.2 Tạo 2 ALB (EC2 → Load Balancers → Create load balancer → Application Load Balancer)',
           headers: ['Trường', 'ALB nội bộ (BE)', 'ALB công khai (FE)'],
           rows: [
             ['Name', '`bdu-alb-be`', '`bdu-alb-fe`'],
@@ -519,8 +979,8 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'quick-vars',
-          title: 'Lưu DNS name của 2 ALB (tùy chọn)',
-          hint: 'Dán DNS name của bdu-alb-be (internal-bdu-alb-be-...elb.amazonaws.com) và bdu-alb-fe để tự điền vào frontend/.env (bước 11) và URL kiểm thử (bước 13).',
+          title: 'Ghi lại DNS của cả hai ALB',
+          hint: 'Dán DNS name của bdu-alb-be (internal-bdu-alb-be-...elb.amazonaws.com) và bdu-alb-fe để tự điền vào User data của bdu-lt-fe (bước 11) và URL kiểm thử (bước 14).',
           fields: [
             {
               key: 'ALB_BE_DNS',
@@ -544,544 +1004,143 @@ export const BAI_3_LESSON = {
       errors: []
     },
     {
-      id: 'buoc-8',
-      title: 'Tạo Key Pair & 2 máy mẫu FE, BE',
-      where: 'browser',
-      whereLabel: 'AWS Console · EC2',
-      goal: 'Tạo bdu-key.pem, dựng máy mẫu FE tạm ở bdu-public-a và máy mẫu BE trong private subnet bdu-be-a.',
-      blocks: [
-        {
-          type: 'list',
-          ordered: true,
-          title: 'Luồng thực hiện dựng máy mẫu và đóng gói AMI',
-          items: [
-            'Tạo `bdu-fe-template` tạm ở `bdu-public-a` (có Public IP) để nhận `scp` mã nguồn từ máy cá nhân, đồng thời làm bàn đạp `scp`/`ssh` sang BE.',
-            'Tạo `bdu-be-template` **ngay trong private subnet `bdu-be-a`** (không Public IP); mọi lệnh `apt` và kéo Docker image trên BE sẽ đi ra Internet qua **NAT Gateway `bdu-nat-a`**.',
-            'Sau khi cài và test BE xong, đóng gói `bdu-ami-be`, đóng rule SSH tạm trên `bdu-sg-be`, và **xóa ngay file key `.pem` + thư mục `backend/` trên `bdu-fe-template`** trước khi chuyển sang bước dựng FE.'
-          ]
-        },
-        {
-          type: 'list',
-          title: '7.1 Tạo Key Pair cho SSH/SCP (EC2 → Key pairs → Create key pair)',
-          items: [
-            'Name: `bdu-key`',
-            'Key pair type: `RSA`',
-            'Private key file format: `.pem`',
-            'Bấm **Create key pair**, lưu file `bdu-key.pem` về máy (ví dụ `C:\\Users\\<TenBan>\\Downloads\\bdu-key.pem`).'
-          ]
-        },
-        {
-          type: 'table',
-          title: '7.2 Tạo máy Ubuntu FE mẫu (bdu-fe-template) ở bdu-public-a',
-          headers: ['Trường', 'Giá trị'],
-          rows: [
-            ['Name', '`bdu-fe-template`'],
-            ['AMI', '**Ubuntu Server 24.04 LTS (HVM), SSD Volume Type (64-bit x86)**'],
-            ['Instance type', '`t3.micro`'],
-            ['Key pair', '`bdu-key`'],
-            ['VPC', '`bdu-vpc`'],
-            ['Subnet', '`bdu-public-a` (đặt tạm ở public subnet để nhận `scp` từ máy tính cá nhân)'],
-            ['Auto-assign public IP', '**Enable**'],
-            ['Security groups', 'Chọn **cả 2 SG**: `bdu-sg-ssh-temp` (để `scp`/`ssh`) **và `bdu-sg-fe`** (để gọi `bdu-alb-be` cổng `80` ở bước 11)'],
-            ['Storage (Root EBS)', '`15` GiB `gp3`'],
-            ['Advanced details → IAM instance profile', '`bdu-fe-role`'],
-            ['Metadata version', 'V2 only (IMDSv2 required)']
-          ],
-          caption: 'Trong Quick Start → Ubuntu, chọn rõ **24.04 LTS** trong danh sách AMI. Kiểm tra lại subnet, public IP và SG trước khi bấm **Launch instance**, chờ **Running** rồi copy **Public IPv4 address**.'
-        },
-        {
-          type: 'note',
-          rich: true,
-          tone: 'warn',
-          title: '7.3 Mở tạm quyền SSH cho FE vào bdu-sg-be trước khi tạo BE mẫu',
-          text: 'Vào **Security Groups → `bdu-sg-be` → Edit inbound rules → Add rule**: Type `SSH`, Port `22`, Source = `bdu-sg-fe` → **Save rules**. (Ta sẽ xóa ngay rule tạm này ở cuối bước 9 sau khi chụp AMI BE.)'
-        },
-        {
-          type: 'table',
-          title: 'Tạo máy Ubuntu BE mẫu (bdu-be-template) ngay trong Private Subnet bdu-be-a',
-          headers: ['Trường', 'Giá trị'],
-          rows: [
-            ['Name', '`bdu-be-template`'],
-            ['AMI', '**Ubuntu Server 24.04 LTS (HVM), SSD Volume Type (64-bit x86)**'],
-            ['Instance type', '`t3.micro`'],
-            ['Key pair', '`bdu-key`'],
-            ['VPC', '`bdu-vpc`'],
-            ['Subnet', '`bdu-be-a` (Private subnet — đi Internet qua `bdu-nat-a`)'],
-            ['Auto-assign public IP', '**Disable**'],
-            ['Security group', 'Existing → `bdu-sg-be`'],
-            ['Storage (Root EBS)', '`15` GiB `gp3`'],
-            ['Advanced details → IAM instance profile', '`bdu-be-role`'],
-            ['Metadata version', 'V2 only (IMDSv2 required); nếu backend dùng S3, đặt metadata response hop limit `2` để container lấy được role']
-          ],
-          caption: 'Bấm **Launch instance**, chờ **Running** và copy **Private IPv4 address** của `bdu-be-template` (dạng `10.0.20.x`).'
-        },
-        {
-          type: 'quick-vars',
-          title: 'Điền nhanh IP của 2 máy mẫu (tùy chọn)',
-          hint: 'Dùng để điền sẵn vào toàn bộ lệnh scp/ssh ở bước 9 và bước 11.',
-          fields: [
-            {
-              key: 'FE_PUBLIC_IP',
-              label: 'Public IPv4 của bdu-fe-template',
-              placeholder: '13.212.xxx.xxx'
-            },
-            {
-              key: 'BE_PRIVATE_IP',
-              label: 'Private IPv4 của bdu-be-template',
-              placeholder: '10.0.20.xxx'
-            }
-          ]
-        }
-      ],
-      explain: [
-        'Đặt bdu-be-template ngay trong subnet private giúp môi trường khi đóng gói AMI hoàn toàn giống các EC2 thực tế do Auto Scaling tạo ra sau này.'
-      ],
-      expect: [
-        'Cả bdu-fe-template (có Public IP) và bdu-be-template (chỉ có Private IP 10.0.20.x) đều đang Running.'
-      ],
-      errors: []
-    },
-    {
-      id: 'buoc-9',
-      title: 'Đẩy mã nguồn, cài Backend & tạo AMI BE',
-      where: 'local',
-      whereLabel: 'Terminal · Local → FE → BE',
-      goal: 'Chép mã nguồn lên FE, nhảy SSH sang BE cài Docker + Backend, kiểm tra /api/todos, chụp bdu-ami-be và xóa dấu vết BE/key trên FE.',
-      blocks: [
-        {
-          type: 'quick-vars',
-          title: 'Điền nhanh đường dẫn & thông số kết nối (tùy chọn)',
-          hint: 'Nhập đường dẫn file bdu-key.pem, thư mục ecs-alb-asg và IP để copy lệnh chạy trực tiếp (lệnh không lưu mật khẩu RDS).',
-          fields: [
-            {
-              key: 'KEY_PATH',
-              label: 'Đường dẫn đến file key (.pem)',
-              placeholder: 'C:\\Users\\TenBan\\Downloads\\bdu-key.pem'
-            },
-            {
-              key: 'SRC_DIR',
-              label: 'Đường dẫn đến thư mục ecs-alb-asg',
-              placeholder: 'C:\\BDU\\ecs-alb-asg'
-            },
-            {
-              key: 'FE_PUBLIC_IP',
-              label: 'Public IPv4 của bdu-fe-template',
-              placeholder: '13.212.xxx.xxx'
-            },
-            {
-              key: 'BE_PRIVATE_IP',
-              label: 'Private IPv4 của bdu-be-template',
-              placeholder: '10.0.20.xxx'
-            },
-            {
-              key: 'RDS_HOST',
-              label: 'RDS Endpoint (DB_HOST)',
-              placeholder: 'bdu-db.xxxxxx.ap-southeast-1.rds.amazonaws.com'
-            },
-            {
-              key: 'DB_USER',
-              label: 'Master username (DB_USER)',
-              placeholder: 'admin'
-            },
-            {
-              key: 'S3_BUCKET',
-              label: 'Tên S3 Bucket (bỏ trống nếu không dùng)',
-              placeholder: 'bdu-todo-images-123456'
-            }
-          ]
-        },
-        {
-          type: 'note',
-          rich: true,
-          tone: 'warn',
-          title: '7.4 Kiểm tra file ẩn trước khi chép mã nguồn',
-          text: 'Trước khi sao chép, kiểm tra hai thư mục nguồn (`frontend` và `backend`): `scp -r` cũng sao chép cả file ẩn như `.env`, vì vậy hãy tránh mang theo khóa hay bí mật của môi trường khác (với mã nguồn mẫu có sẵn `.env`, ta sẽ mở kiểm tra và sửa lại trực tiếp trên từng máy ở bên dưới).'
-        },
-        {
-          type: 'code-tabs',
-          title: 'Bước A — Phân quyền key, chép frontend + backend + key lên FE và SSH vào FE',
-          tabs: [
-            {
-              id: 'win-cmd',
-              label: 'Windows · CMD',
-              noteTone: 'info',
-              note:
-                'Hai lệnh `icacls` bên dưới dùng để phân quyền chứng thực file khóa `.pem` dành riêng cho người dùng **Windows chạy bằng `CMD`** (biến `%username%` là cú pháp của CMD). **Nếu bạn dùng Git Bash thì chuyển sang tab Git Bash / macOS / Linux bên cạnh** — không chạy 2 lệnh `icacls` này.',
-              code: {
-                lang: 'cmd',
-                label: 'Máy local · Windows CMD → Chép code & SSH vào FE',
-                copyLabel: 'Sao chép lệnh CMD',
-                text:
-                  'icacls "{{KEY_PATH}}" /inheritance:r\n' +
-                  'icacls "{{KEY_PATH}}" /grant:r "%username%":"(R)"\n\n' +
-                  'scp -i "{{KEY_PATH}}" -r "{{SRC_DIR}}\\frontend" "{{SRC_DIR}}\\backend" "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}:/home/ubuntu/\n' +
-                  'ssh -i "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}'
-              }
-            },
-            {
-              id: 'unix-bash',
-              label: 'Git Bash / macOS / Linux',
-              noteTone: 'info',
-              note: 'Chạy trên Git Bash (Windows), macOS Terminal hoặc Linux Terminal (không chạy 2 lệnh `icacls`).',
-              code: {
-                lang: 'bash',
-                label: 'Máy local · Git Bash / macOS / Linux → Chép code & SSH vào FE',
-                copyLabel: 'Sao chép lệnh Bash',
-                text:
-                  'chmod 400 "{{KEY_PATH}}"\n' +
-                  'scp -i "{{KEY_PATH}}" -r "{{SRC_DIR}}/frontend" "{{SRC_DIR}}/backend" "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}:/home/ubuntu/\n' +
-                  'ssh -i "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}'
-              }
-            }
-          ]
-        },
-        {
-          type: 'troubleshoot',
-          title: '+ Gặp hỏi xác nhận host hoặc lỗi Permissions are too open?',
-          blocks: [
-            {
-              type: 'note',
-              rich: true,
-              text: 'Nếu lần đầu kết nối hiện `Are you sure you want to continue connecting (yes/no)?`, gõ `yes` rồi nhấn Enter. Nếu Windows báo lỗi *Permissions are too open*, hãy mở **CMD** chạy đúng 2 lệnh `icacls` ở tab Windows CMD (hoặc chuột phải file `.pem` → **Properties → Security → Advanced → Disable inheritance** → chỉ giữ lại user Windows hiện tại với quyền Read).'
-            }
-          ]
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Bước B · Trong SSH của bdu-fe-template → Chép backend sang Private IP BE & SSH sang BE',
-          text:
-            'chmod 400 ~/bdu-key.pem\n' +
-            'scp -i ~/bdu-key.pem -r ~/backend ubuntu@{{BE_PRIVATE_IP}}:/home/ubuntu/\n' +
-            'ssh -i ~/bdu-key.pem ubuntu@{{BE_PRIVATE_IP}}'
-        },
-        {
-          type: 'note',
-          rich: true,
-          title: '7.5 Cài Docker qua NAT trên bdu-be-template',
-          text: 'Lúc này bạn đang ở trong terminal của `bdu-be-template` (private subnet `bdu-be-a`). Chạy cài Docker CE và Docker Compose từ kho chính thức của Docker (traffic đi ra Internet qua `bdu-nat-a`, tránh lỗi `503` từ mirror Ubuntu EC2):'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-be-template · Cài Docker CE & Docker Compose',
-          text:
-            'sudo apt update\n' +
-            'sudo apt install -y ca-certificates curl\n' +
-            'sudo install -m 0755 -d /etc/apt/keyrings\n' +
-            'sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc\n' +
-            'sudo chmod a+r /etc/apt/keyrings/docker.asc\n' +
-            'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null\n' +
-            'sudo apt update\n' +
-            'sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin\n' +
-            'sudo systemctl enable --now docker\n' +
-            'sudo usermod -aG docker "$USER"\n' +
-            'sudo docker --version\n' +
-            'sudo docker compose version'
-        },
-        {
-          type: 'note',
-          rich: true,
-          tone: 'warn',
-          title: 'Lưu ý bảo mật DB_PASSWORD và cấu trúc thư mục backend/',
-          text:
-            'Backend ghép `DB_PASSWORD` trực tiếp vào URL MySQL. Với mật khẩu có ký tự đặc biệt, dùng bước mã hóa `python3` ngay dưới khi đã tạo `.env`; không đưa mật khẩu vào lịch sử lệnh. File `.env` và mật khẩu vẫn nằm trong AMI/snapshot BE, vì vậy chỉ cấp quyền truy cập cho người được phép. Nếu Secrets Manager tự xoay mật khẩu, `.env` không tự cập nhật: phải cập nhật cấu hình và tạo AMI mới.\n' +
-            'Hướng dẫn dưới đây áp dụng trực tiếp cho thư mục mã nguồn mẫu có sẵn (`~/backend`). Nếu dùng dự án khác, hãy đi vào đúng thư mục chứa file cấu hình tương ứng của dự án đó.'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-be-template · Mở thư mục backend và chỉnh sửa .env',
-          text:
-            'cd ~/backend\n' +
-            'ls -la\n' +
-            'nano .env',
-          caption: 'Nếu `ls -la` chỉ thấy `.env.example` mà chưa có `.env`, chạy `cp .env.example .env` trước rồi mới chạy `nano .env`.'
-        },
-        {
-          type: 'code',
-          lang: 'dotenv',
-          label: 'Nội dung cần điền trong ~/backend/.env',
-          copyLabel: 'Sao chép .env',
-          text:
-            'DB_HOST={{RDS_HOST}}\n' +
-            'DB_PORT=3306\n' +
-            'DB_NAME=appdb\n' +
-            'DB_USER={{DB_USER}}\n' +
-            'DB_PASSWORD=<MASTER_PASSWORD>\n\n' +
-            '# Để trống S3_BUCKET nếu không dùng tính năng ảnh; hoặc điền tên bucket đã tạo ở mục 5.2\n' +
-            '{{S3_BUCKET_LINE}}\n' +
-            'AWS_REGION=ap-southeast-1',
-          caption: 'Lưu và thoát `nano`: nhấn `Ctrl + O` → `Enter` để lưu, sau đó `Ctrl + X` để thoát.'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-be-template · Giới hạn quyền đọc file .env',
-          text: 'chmod 600 .env'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Chỉ chạy nếu mật khẩu RDS có ký tự đặc biệt (URL-encode an toàn)',
-          text: 'python3 -c \'import getpass, pathlib, urllib.parse; p=getpass.getpass("Mật khẩu RDS: "); f=pathlib.Path(".env"); lines=f.read_text().splitlines(); f.write_text("\\n".join("DB_PASSWORD="+urllib.parse.quote(p, safe="") if x.startswith("DB_PASSWORD=") else x for x in lines)+"\\n"); f.chmod(0o600)\'',
-          caption: 'Để `DB_PASSWORD` bất kỳ trong `.env` rồi chạy lệnh trên và nhập **mật khẩu gốc** khi được hỏi; lệnh sẽ ghi giá trị đã URL-encode vào `.env`.'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-be-template · Build và chạy container Backend',
-          text:
-            'sudo docker compose up -d --build\n' +
-            'sudo docker ps\n' +
-            'sudo docker logs todo_backend --tail 50'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-be-template · Kiểm tra cục bộ API và RDS',
-          text:
-            'curl -i http://127.0.0.1:8000/api/health\n' +
-            'curl -i http://127.0.0.1:8000/api/todos\n' +
-            'systemctl is-enabled docker',
-          caption: 'Kết quả đạt: `/api/health` trả `HTTP/1.1 200 OK` (`{"status":"ok"}`), `/api/todos` trả `HTTP/1.1 200 OK` cùng 10 bài lab mẫu, và `systemctl is-enabled docker` trả `enabled`.'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-be-template · Thoát quay lại cửa sổ bdu-fe-template',
-          text: 'exit'
-        },
-        {
-          type: 'list',
-          ordered: true,
-          title: '7.6 Đóng gói AMI Backend (bdu-ami-be) và dọn khóa SSH tạm',
-          items: [
-            'Trên AWS Console: chọn `bdu-be-template` → **Actions → Image and templates → Create image** → Image name: `bdu-ami-be`, tick chọn **Reboot instance** (để EC2 đồng bộ sạch ổ đĩa trước khi chụp AMI) → **Create image**.',
-            'Vào **EC2 → Images → AMIs**, chờ `bdu-ami-be` chuyển sang **Available**, sau đó **Terminate** máy `bdu-be-template`.',
-            'Vào **Security Groups → `bdu-sg-be` → Edit inbound rules**: **xóa rule tạm `SSH TCP 22` (Source: `bdu-sg-fe`)** → **Save rules**.',
-            '**Quan trọng (bảo mật trước khi đóng gói AMI FE)**: ngay trong cửa sổ SSH của `bdu-fe-template`, chạy khối lệnh dưới để xóa sạch file private key và thư mục code BE, bảo đảm `bdu-ami-fe` không chứa khóa hay mã BE.'
-          ]
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-fe-template · Xóa sạch key và mã Backend',
-          text:
-            'rm -f ~/bdu-key.pem\n' +
-            'rm -rf ~/backend\n' +
-            'ls -la ~'
-        }
-      ],
-      explain: [
-        'Container todo_backend đã cấu hình restart: unless-stopped và Docker đã enable systemd nên mọi máy BE do ASG sinh ra từ bdu-ami-be sẽ tự khởi chạy backend ngay khi boot.'
-      ],
-      expect: [
-        'bdu-ami-be ở trạng thái Available, bdu-be-template đã Terminate, rule SSH tạm trên bdu-sg-be đã gỡ, và trên bdu-fe-template chỉ còn ~/frontend (không còn bdu-key.pem hay ~/backend).'
-      ],
-      errors: [
-        {
-          symptom: 'bdu-be-template không chạy được apt update hoặc lỗi 503 từ ec2.archive.ubuntu.com.',
-          cause: 'Route table private chưa trỏ NAT Gateway, hoặc mirror Ubuntu theo Region EC2 gặp sự cố tạm thời.',
-          fix: 'Kiểm tra bdu-be-a gắn bdu-rt-private-a (0.0.0.0/0 → bdu-nat-a). Nếu lỗi 503 khi cài ca-certificates/curl, chạy sudo apt update && sudo apt install -y --fix-missing ca-certificates curl hoặc đổi mirror trong /etc/apt/sources.list.d/ubuntu.sources sang archive.ubuntu.com.'
-        }
-      ]
-    },
-    {
-      id: 'buoc-10',
-      title: 'Launch Template & ASG cho tầng Backend',
-      where: 'browser',
-      whereLabel: 'AWS Console · Auto Scaling',
-      goal: 'Tạo bdu-lt-be và bdu-asg-be nhân bản 2 máy BE trong private subnets bdu-be-a/b gắn vào bdu-tg-be.',
-      blocks: [
-        {
-          type: 'table',
-          title: '8.1 Tạo Launch Template Backend (EC2 → Launch Templates → Create launch template)',
-          headers: ['Trường', 'Giá trị'],
-          rows: [
-            ['Name', '`bdu-lt-be`'],
-            ['Auto Scaling guidance', 'Bật nếu có'],
-            ['AMI', '**My AMIs → Owned by me → `bdu-ami-be`**'],
-            ['Instance type', '`t3.micro`'],
-            ['Key pair', "Don't include in launch template"],
-            ['Subnet', "Don't include in launch template"],
-            ['Security Group', '`bdu-sg-be`'],
-            ['Storage (Volumes)', 'Giữ nguyên từ AMI (`15 GiB gp3`, Delete on termination = Yes)'],
-            ['Advanced details → IAM instance profile', '`bdu-be-role`'],
-            ['Metadata version', 'V2 only (IMDSv2 required); nếu backend dùng S3, đặt metadata response hop limit `2` để container lấy được role'],
-            ['Detailed CloudWatch monitoring', '**Enable** (gửi metric CPU mỗi 1 phút cho CloudWatch Alarm ở bước 12)'],
-            ['User data', '**Để trống** (Docker và container `todo_backend` đã đóng gói sẵn trong AMI)']
-          ]
-        },
-        {
-          type: 'table',
-          title: '8.2 Tạo Auto Scaling Group Backend (EC2 → Auto Scaling Groups → Create Auto Scaling group)',
-          headers: ['Trường / Khối', 'Giá trị'],
-          rows: [
-            ['Name', '`bdu-asg-be`'],
-            ['Launch template', '`bdu-lt-be` (chọn version vừa tạo)'],
-            ['VPC', '`bdu-vpc`'],
-            ['Subnets', '**`bdu-be-a`, `bdu-be-b`**'],
-            ['Load balancing', '**Attach to an existing load balancer** → **Choose from your load balancer target groups** → chọn `bdu-tg-be | HTTP`'],
-            ['Health checks', 'Bật **Elastic Load Balancing health checks**'],
-            ['Health check grace period', '`300` giây'],
-            ['Desired / Minimum / Maximum capacity', '`2` / `2` / `4`'],
-            ['Monitoring', 'Tùy chọn bật **Enable group metrics collection within CloudWatch** để xem số lượng instance của ASG'],
-            ['Default instance warmup', '**`60`** giây (AMI đã có sẵn Docker nên máy mới lên nhanh)'],
-            ['Dynamic scaling', 'Chưa thêm; cấu hình CloudWatch Alarm + Simple scaling ở bước 12'],
-            ['Tag `Name` (propagate to instances)', '`bdu-be`'],
-            ['Tag `Project` (propagate to instances)', '`bdu-three-tier-alb`']
-          ]
-        }
-      ],
-      explain: [
-        'Bật Detailed CloudWatch monitoring và đặt Default instance warmup = 60 giây giúp hệ thống Auto Scaling ở bước 12 phản ứng theo chu kỳ 1 phút.'
-      ],
-      expect: [
-        'Điểm kiểm tra: Vào Target Groups → bdu-tg-be → Targets, chờ đủ 2 máy bdu-be chuyển sang Healthy và kiểm tra phân bố giữa hai AZ (Balanced best effort có thể tạm chạy lệch AZ nếu một AZ thiếu năng lực tạm thời).'
-      ],
-      errors: []
-    },
-    {
       id: 'buoc-11',
-      title: 'Cài Frontend, tạo AMI FE, LT & ASG FE',
-      where: 'local',
-      whereLabel: 'Terminal trên FE + AWS Console',
-      goal: 'Cài Docker + Frontend trên bdu-fe-template trỏ về bdu-alb-be, kiểm tra toàn tuyến, chụp bdu-ami-fe, xóa SG tạm và dựng bdu-asg-fe.',
+      title: 'Kiểm tra AMI, dọn máy mẫu và tạo 2 Launch Template',
+      where: 'browser',
+      whereLabel: 'AWS Console · Launch Templates',
+      goal: 'Kiểm tra cả hai AMI, dọn EC2 mẫu và SSH tạm rồi tạo `bdu-lt-be` và `bdu-lt-fe` với cấu hình chạy thật.',
       blocks: [
         {
-          type: 'quick-vars',
-          title: 'Điền DNS của ALB nội bộ (bdu-alb-be) để tự điền vào frontend/.env',
-          hint: 'Lấy DNS name của bdu-alb-be đã ghi ở bước 7 (dạng internal-bdu-alb-be-...elb.amazonaws.com).',
-          fields: [
-            {
-              key: 'ALB_BE_DNS',
-              label: 'DNS của ALB nội bộ (bdu-alb-be)',
-              placeholder: 'internal-bdu-alb-be-123456.ap-southeast-1.elb.amazonaws.com'
-            },
-            {
-              key: 'KEY_PATH',
-              label: 'Đường dẫn đến file key (.pem · nếu cần SSH lại)',
-              placeholder: 'C:\\Users\\TenBan\\Downloads\\bdu-key.pem'
-            },
-            {
-              key: 'FE_PUBLIC_IP',
-              label: 'Public IPv4 của bdu-fe-template (nếu cần SSH lại)',
-              placeholder: '13.212.xxx.xxx'
-            }
+          type: 'list',
+          ordered: true,
+          title: '11.1 Chỉ dọn máy mẫu khi cả hai AMI đã Available',
+          items: [
+            'Mở **EC2 → AMIs → Owned by me**, đối chiếu hai ID ở bước 8. Nếu còn **Pending**, chờ tại đây. Nếu **Failed**, giữ máy nguồn và tạo lại ảnh bị lỗi. Chỉ tiếp tục khi cả `bdu-ami-fe` và `bdu-ami-be` đều **Available**.',
+            'Trong **EC2 → Instances**, chọn đúng `bdu-fe-ec2` và `bdu-be-ec2` rồi **Terminate** cả hai.',
+            'Trong `bdu-sg-be`, gỡ rule SSH cổng `22` có nguồn `bdu-sg-fe`. Khi hai máy đã **Terminated**, xóa `bdu-sg-ssh-temp`. Giữ các rule HTTP và cổng `8000` của ứng dụng.'
           ]
         },
         {
-          type: 'note',
-          rich: true,
-          title: '9.1 Cài Docker, cấu hình trỏ về Internal ALB và chạy Frontend',
-          text: 'Máy `bdu-fe-template` đã có sẵn thư mục `~/frontend` từ bước 9 và đã xóa sạch `bdu-key.pem` + `~/backend`. Nếu đã lỡ đóng cửa sổ SSH trước đó, mở lại bằng lệnh bên dưới; nếu vẫn đang trong cửa sổ SSH của `bdu-fe-template`, chạy thẳng khối lệnh cài Docker.'
+          type: 'quick-vars',
+          title: 'Kiểm tra thông số trước khi sao chép User data',
+          hint: 'Điền DNS nội bộ từ bước 10. Chỉ nhập tên bucket nếu đã cấp quyền ở bước 9. Thay mọi giá trị trong dấu <...> trước khi dán vào AWS.',
+          fields: [
+            { key: 'ALB_BE_DNS', label: 'DNS của ALB nội bộ (bdu-alb-be)', placeholder: 'internal-bdu-alb-be-123456.ap-southeast-1.elb.amazonaws.com' },
+            { key: 'S3_BUCKET', label: 'Tên S3 Bucket (bỏ trống nếu không dùng)', placeholder: 'bdu-todo-images-123456' }
+          ]
         },
         {
-          type: 'code',
-          lang: 'bash',
-          label: 'Chỉ dùng nếu đã đóng SSH · Kết nối lại bdu-fe-template',
-          text: 'ssh -i "{{KEY_PATH}}" ubuntu@{{FE_PUBLIC_IP}}'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-fe-template · Cài Docker CE & Docker Compose',
-          text:
-            'sudo apt update\n' +
-            'sudo apt install -y ca-certificates curl\n' +
-            'sudo install -m 0755 -d /etc/apt/keyrings\n' +
-            'sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc\n' +
-            'sudo chmod a+r /etc/apt/keyrings/docker.asc\n' +
-            'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null\n' +
-            'sudo apt update\n' +
-            'sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin\n' +
-            'sudo systemctl enable --now docker\n' +
-            'sudo usermod -aG docker "$USER"\n' +
-            'sudo docker --version\n' +
-            'sudo docker compose version'
+          type: 'table',
+          title: '11.2 Tạo 2 Launch Template (EC2 → Launch Templates → Create launch template)',
+          headers: ['Trường', 'Launch Template BE (bdu-lt-be)', 'Launch Template FE (bdu-lt-fe)'],
+          rows: [
+            ['Name', '`bdu-lt-be`', '`bdu-lt-fe`'],
+            ['Auto Scaling guidance', 'Bật nếu có', 'Bật nếu có'],
+            ['AMI', '**My AMIs → Owned by me → `bdu-ami-be`**', '**My AMIs → Owned by me → `bdu-ami-fe`**'],
+            ['Instance type', '`t3.micro`', '`t3.micro`'],
+            ['Key pair', "Don't include in launch template", "Don't include in launch template"],
+            ['Subnet', "Don't include in launch template", "Don't include in launch template"],
+            ['Security Group', '`bdu-sg-be`', '`bdu-sg-fe`'],
+            ['Storage (Volumes)', 'Giữ nguyên từ AMI (`15 GiB gp3`, Delete on termination = Yes)', 'Giữ nguyên từ AMI (`15 GiB gp3`, Delete on termination = Yes)'],
+            ['Advanced details → IAM instance profile', '`bdu-be-role`', '`bdu-fe-role`'],
+            ['Metadata version', 'V2 only (IMDSv2 required); nếu backend dùng S3, đặt metadata response hop limit `2` để container lấy được role', 'V2 only (IMDSv2 required)'],
+            ['Detailed CloudWatch monitoring', '**Enable** (gửi metric CPU mỗi 1 phút cho CloudWatch Alarm ở bước 13)', '**Enable** (gửi metric CPU mỗi 1 phút cho CloudWatch Alarm ở bước 13)'],
+            ['Advanced details → User data', 'Để trống nếu không dùng S3. Nếu dùng S3, dán khối BE ở mục 11.3.', '**Bắt buộc** dán khối FE ở mục 11.4 để kết nối ALB nội bộ.']
+          ]
         },
         {
           type: 'note',
           rich: true,
           tone: 'info',
-          title: 'Cấu hình ~/frontend/.env',
-          text: 'Hướng dẫn dưới áp dụng trực tiếp cho thư mục mã nguồn mẫu có sẵn (`~/frontend`). Vào thư mục `~/frontend`, kiểm tra file `.env` rồi mở chỉnh sửa bằng `nano`:'
+          title: 'Cách điền User data',
+          text: 'Dán nội dung dạng văn bản, giữ dòng `#!/bin/bash` ở đầu và bỏ chọn **User data has already been base64 encoded**. Không dán mật khẩu RDS hay khóa vào User data. Kiểm tra đúng khối lệnh cho từng máy trước khi bấm **Create launch template**. [Cách EC2 chạy User data](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/user-data.html).'
         },
         {
           type: 'code',
           lang: 'bash',
-          label: 'Trên bdu-fe-template · Mở ~/frontend/.env',
+          label: '11.3 bdu-lt-be · Chỉ dùng khi đã cấu hình S3',
           text:
-            'cd ~/frontend\n' +
-            'ls -la\n' +
-            'nano .env',
-          caption: 'Nếu `ls -la` chỉ thấy `.env.example` mà chưa có `.env`, chạy `cp .env.example .env` trước rồi mới chạy `nano .env`.'
+            '#!/bin/bash\n' +
+            'set -eu\n' +
+            'cd /home/ubuntu/backend\n' +
+            'systemctl start docker\n' +
+            'sed -i "s/^S3_BUCKET=.*/S3_BUCKET={{S3_BUCKET}}/" .env\n' +
+            'docker compose up -d --no-build --force-recreate',
+          caption: 'Máy BE không dùng S3 sẽ tự chạy container có sẵn trong AMI. Khi bật S3, lệnh trên cập nhật đúng dòng `S3_BUCKET` và tạo lại container để đọc cấu hình mới.'
         },
         {
           type: 'code',
-          lang: 'dotenv',
-          label: 'Nội dung cần điền trong ~/frontend/.env',
-          copyLabel: 'Sao chép .env',
+          lang: 'bash',
+          label: '11.4 bdu-lt-fe · Bắt buộc cho mọi máy FE',
           text:
+            '#!/bin/bash\n' +
+            'set -eu\n' +
+            'cd /home/ubuntu/frontend\n' +
+            'systemctl start docker\n' +
+            'cat > .env <<\'EOF\'\n' +
             'BACKEND_URL=http://{{ALB_BE_DNS}}\n' +
-            'API_CACHE_SECONDS=0',
-          caption: 'Trỏ `BACKEND_URL` về DNS name của ALB nội bộ `bdu-alb-be` (cổng mặc định `80`), giữ `API_CACHE_SECONDS=0`. Lưu `nano`: `Ctrl + O` → `Enter` → `Ctrl + X`.'
+            'API_CACHE_SECONDS=0\n' +
+            'EOF\n' +
+            'docker compose up -d --no-build',
+          caption: 'Đối chiếu `BACKEND_URL` với DNS của `bdu-alb-be`. Mỗi EC2 mới sẽ dùng Docker image đã có trong AMI và kết nối đến ALB nội bộ trên cổng `80`.'
         },
         {
-          type: 'code',
-          lang: 'bash',
-          label: 'Trên bdu-fe-template · Build và chạy container Frontend (cổng 80:80)',
-          text:
-            'sudo docker compose up -d --build\n' +
-            'sudo docker ps\n' +
-            'sudo docker logs todo_frontend --tail 30',
-          caption: 'Trong log của `todo_frontend`, bạn sẽ thấy dòng `frontend: /api -> http://<DNS_CUA_BDU_ALB_BE>:80` và `frontend: kết nối backend OK`.'
+          type: 'note',
+          rich: true,
+          tone: 'info',
+          title: 'Lưu ý Key pair & Subnet khi tạo Launch Template',
+          text: 'Luôn để `Don\'t include in launch template` cho cả **Key pair** và **Subnet** để Auto Scaling Group ở bước sau toàn quyền phân bổ instance đều qua các Private Subnet thuộc 2 AZ và quản trị an toàn qua Session Manager.'
+        }
+      ],
+      explain: [
+        'Bật Detailed CloudWatch monitoring trên cả 2 Launch Template giúp hệ thống Auto Scaling ở bước 13 theo dõi metric CPUUtilization theo chu kỳ 1 phút.'
+      ],
+      expect: [
+        'Đã tạo xong hai Launch Template bdu-lt-be và bdu-lt-fe với đúng AMI, IAM role, Security Group và Detailed Monitoring. FE có User data chứa DNS thật của ALB nội bộ. BE chỉ cần User data khi dùng S3.'
+      ],
+      errors: []
+    },
+    {
+      id: 'buoc-12',
+      title: 'Tạo 2 Auto Scaling Group (bdu-asg-be & bdu-asg-fe)',
+      where: 'browser',
+      whereLabel: 'AWS Console · Auto Scaling',
+      goal: 'Khởi chạy tầng Backend (`bdu-asg-be`) trước rồi đến tầng Frontend (`bdu-asg-fe`) trên 2 AZ và kiểm tra 4 target Healthy.',
+      blocks: [
+        {
+          type: 'note',
+          rich: true,
+          tone: 'info',
+          title: 'Thứ tự tạo: tạo bdu-asg-be trước, sau đó tạo bdu-asg-fe',
+          text: 'Làm cột BE trước. Khi `bdu-tg-be` đã có hai máy **Healthy**, quay lại bảng để tạo `bdu-asg-fe` theo cột FE. Cả hai ASG đều đặt `Min = 2`, `Desired = 2`, `Max = 4` và `Default instance warmup = 60` giây.'
         },
         {
-          type: 'code',
-          lang: 'bash',
-          label: '9.2 Kiểm tra toàn tuyến từ bdu-fe-template',
-          text:
-            'curl -I http://127.0.0.1/\n' +
-            'curl -i http://127.0.0.1/api/health\n' +
-            'curl -i http://127.0.0.1/api/todos',
-          caption: 'Cả 3 lệnh đều phải trả `200 OK`. Riêng `/api/todos` thành công chứng minh toàn tuyến **FE EC2 → Internal ALB (`bdu-alb-be`) → BE EC2 (`bdu-asg-be`) → RDS (`bdu-db`)** đã thông suốt!'
-        },
-        {
-          type: 'code',
-          lang: 'bash',
-          label: 'Kiểm tra chắc chắn không còn key hay thư mục backend trên /home/ubuntu/',
-          text: 'ls -la ~'
+          type: 'table',
+          title: '12.1 Tạo 2 Auto Scaling Group (EC2 → Auto Scaling Groups → Create Auto Scaling group)',
+          headers: ['Trường / Khối', 'ASG Backend (bdu-asg-be)', 'ASG Frontend (bdu-asg-fe)'],
+          rows: [
+            ['Name', '`bdu-asg-be`', '`bdu-asg-fe`'],
+            ['Launch template', '`bdu-lt-be` (chọn version vừa tạo)', '`bdu-lt-fe` (chọn version vừa tạo)'],
+            ['VPC', '`bdu-vpc`', '`bdu-vpc`'],
+            ['Subnets', '**`bdu-be-a`, `bdu-be-b`**', '**`bdu-fe-a`, `bdu-fe-b`**'],
+            ['Load balancing', '**Attach to an existing load balancer** → **Choose from your load balancer target groups** → `bdu-tg-be` | HTTP', '**Attach to an existing load balancer** → **Choose from your load balancer target groups** → `bdu-tg-fe` | HTTP'],
+            ['Health checks', 'Bật **Elastic Load Balancing health checks**', 'Bật **Elastic Load Balancing health checks**'],
+            ['Health check grace period', '`300` giây', '`300` giây'],
+            ['Desired / Minimum / Maximum capacity', '`2` / `2` / `4`', '`2` / `2` / `4`'],
+            ['Monitoring', 'Tùy chọn bật **Enable group metrics collection within CloudWatch** để xem số lượng instance của ASG', 'Tùy chọn bật **Enable group metrics collection within CloudWatch** để xem số lượng instance của ASG'],
+            ['Default instance warmup', '**`60`** giây (AMI đã có sẵn Docker nên máy mới lên nhanh)', '**`60`** giây (AMI đã có sẵn Docker nên máy mới lên nhanh)'],
+            ['Dynamic scaling', 'Chưa thêm; cấu hình CloudWatch Alarm + Simple scaling ở bước 13', 'Chưa thêm; cấu hình CloudWatch Alarm + Simple scaling ở bước 13'],
+            ['Tag `Name` (propagate to instances)', '`bdu-be`', '`bdu-fe`'],
+            ['Tag `Project` (propagate to instances)', '`bdu-three-tier-alb`', '`bdu-three-tier-alb`']
+          ]
         },
         {
           type: 'list',
           ordered: true,
-          title: '9.3 Tạo AMI bdu-ami-fe, xóa SG tạm, tạo Launch Template và ASG FE',
+          title: '12.2 Kiểm tra Target Group Healthy ở cả 2 tầng',
           items: [
-            'Chọn `bdu-fe-template` → **Actions → Image and templates → Create image** → đặt tên `bdu-ami-fe`, tick chọn **Reboot instance** → **Create image** → chờ **Available** → **Terminate** `bdu-fe-template`.',
-            'Vào **Security Groups**: **xóa SG tạm `bdu-sg-ssh-temp`** (không còn máy nào mở SSH `22` nữa; toàn bộ hệ thống chạy thật nằm trong private subnet và quản trị bằng Session Manager).',
-            {
-              text: 'Tạo Launch Template `bdu-lt-fe` giống bước 10 (nhớ bật **Detailed CloudWatch monitoring = Enable**), thay các giá trị sau:',
-              subitems: [
-                'AMI: **My AMIs → `bdu-ami-fe`**',
-                'Security Group: `bdu-sg-fe`',
-                'IAM instance profile: `bdu-fe-role`',
-                'User data: **Để trống**'
-              ]
-            },
-            {
-              text: 'Tạo Auto Scaling Group `bdu-asg-fe` giống bước 10 (có thể bật group metrics để theo dõi số máy; đặt **Default instance warmup = `60`** giây, chưa gắn Target tracking), thay các giá trị sau:',
-              subitems: [
-                'Launch template: `bdu-lt-fe`',
-                'Subnets: `bdu-fe-a`, `bdu-fe-b`',
-                'Target group: **Attach to an existing load balancer** → **Choose from your load balancer target groups** → `bdu-tg-fe | HTTP`',
-                'Tag `Name` (propagate to instances): `bdu-fe`',
-                'Tag `Project` (propagate to instances): `bdu-three-tier-alb`',
-                'Capacity: `2` / `2` / `4`'
-              ]
-            },
-            'Vào **Target Groups → `bdu-tg-fe` → Targets**, chờ cả 2 máy `bdu-fe` chuyển sang **Healthy**.'
+            'Vào **EC2 → Target Groups → `bdu-tg-be` → Targets**, chờ đủ **2 máy `bdu-be`** chuyển sang **Healthy** và kiểm tra phân bố qua 2 AZ (Balanced best effort có thể tạm chạy lệch AZ nếu một AZ thiếu năng lực tạm thời).',
+            'Vào **EC2 → Target Groups → `bdu-tg-fe` → Targets**, chờ đủ **2 máy `bdu-fe`** chuyển sang **Healthy**.'
           ]
         }
       ],
@@ -1089,23 +1148,23 @@ export const BAI_3_LESSON = {
         'Từ thời điểm này trở đi, toàn bộ 4 EC2 thực tế (2 FE + 2 BE) đều chạy hoàn toàn trong private subnets, không còn máy nào có Public IP hay mở cổng SSH 22.'
       ],
       expect: [
-        'bdu-sg-ssh-temp đã xóa, cả 2 target trong bdu-tg-fe và 2 target trong bdu-tg-be đều Healthy.'
+        'Cả 2 target trong bdu-tg-be và 2 target trong bdu-tg-fe đều đạt trạng thái Healthy.'
       ],
       errors: []
     },
     {
-      id: 'buoc-12',
+      id: 'buoc-13',
       title: 'Cấu hình CloudWatch Alarm & Auto Scaling',
       where: 'browser',
       whereLabel: 'AWS Console · CloudWatch & ASG',
-      goal: 'Tạo 4 CloudWatch Alarm (Period 1 phút) và gắn 4 Simple scaling policy cho cả bdu-asg-fe và bdu-asg-be.',
+      goal: 'Tạo 4 CloudWatch Alarm (Period 1 phút) và gắn 4 Simple scaling policy cho cả `bdu-asg-fe` và `bdu-asg-be`.',
       blocks: [
         {
           type: 'note',
           rich: true,
           tone: 'info',
           title: 'Kiến thức nền: EC2 Detailed Monitoring + CloudWatch Alarm + Simple scaling',
-          text: 'Dùng **EC2 Detailed Monitoring + CloudWatch Alarm + Simple scaling** cho cả FE và BE: mỗi ASG có một alarm tăng máy và một alarm giảm máy. Thời gian phản ứng phụ thuộc metric, cooldown và khởi động instance. Ở bước 10 và 11, bạn đã bật **Detailed CloudWatch monitoring** để EC2 gửi CPU mỗi phút. Group metrics là tùy chọn để theo dõi số máy ASG; nó không phải điều kiện để có metric CPU của EC2. Bảo đảm cả `bdu-asg-fe` và `bdu-asg-be` có `Min = 2`, `Max = 4` và **không** gắn đồng thời Target tracking policy trên cùng ASG.'
+          text: 'Dùng **EC2 Detailed Monitoring + CloudWatch Alarm + Simple scaling** cho cả FE và BE: mỗi ASG có một alarm tăng máy và một alarm giảm máy. Thời gian phản ứng phụ thuộc metric, cooldown và khởi động instance. Ở bước 11, bạn đã bật **Detailed CloudWatch monitoring** để EC2 gửi CPU mỗi phút. Group metrics là tùy chọn để theo dõi số máy ASG; nó không phải điều kiện để có metric CPU của EC2. Bảo đảm cả `bdu-asg-fe` và `bdu-asg-be` có `Min = 2`, `Max = 4` và **không** gắn đồng thời Target tracking policy trên cùng ASG.'
         },
         {
           type: 'troubleshoot',
@@ -1124,12 +1183,12 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'list',
-          title: '10.1 Tạo 4 CloudWatch Alarm (2 cho FE, 2 cho BE)',
+          title: '13.1 Tạo 4 CloudWatch Alarm (2 cho FE, 2 cho BE)',
           intro: 'Vào dịch vụ **CloudWatch (Region Singapore) → Alarms → Create alarm → Select metric**:',
           items: [
             'Chọn **EC2 → By Auto Scaling Group** → tick `CPUUtilization` của đúng ASG tương ứng (`bdu-asg-fe` hoặc `bdu-asg-be`) → **Select metric**.',
             'Đặt **Statistic**: `Average`, **Period**: `1 minute` (dùng detailed monitoring để có dữ liệu mỗi phút).',
-            'Ở bước Configure actions, bấm **Remove** ở phần Notification nếu không cần SNS. Khi Console hỏi, chọn **Proceed without actions**; action Auto Scaling sẽ được gắn ở phần 10.2 bên dưới. Sau đó nhập tên, **Next → Create alarm**. Nếu sao chép alarm, kiểm tra lại dimension và xóa action cũ trước khi tạo bản mới.'
+            'Ở bước Configure actions, bấm **Remove** ở phần Notification nếu không cần SNS. Khi Console hỏi, chọn **Proceed without actions**; action Auto Scaling sẽ được gắn ở phần 13.2 bên dưới. Sau đó nhập tên, **Next → Create alarm**. Nếu sao chép alarm, kiểm tra lại dimension và xóa action cũ trước khi tạo bản mới.'
           ]
         },
         {
@@ -1145,7 +1204,7 @@ export const BAI_3_LESSON = {
         },
         {
           type: 'table',
-          title: '10.2 Gắn 4 Simple scaling policy (EC2 → Auto Scaling Groups → Automatic scaling → Dynamic scaling policies)',
+          title: '13.2 Gắn 4 Simple scaling policy (EC2 → Auto Scaling Groups → Automatic scaling → Dynamic scaling policies)',
           headers: ['ASG', 'Policy type', 'Scaling policy name', 'CloudWatch alarm', 'Take the action', 'And then wait (cooldown)'],
           rows: [
             ['`bdu-asg-fe`', 'Simple scaling', '`fe-scale-out`', '`bdu-fe-cpu-high`', '`Add` `1` `capacity units`', '`60` seconds'],
@@ -1174,7 +1233,7 @@ export const BAI_3_LESSON = {
       errors: []
     },
     {
-      id: 'buoc-13',
+      id: 'buoc-14',
       title: 'Kiểm thử toàn tuyến, Cân bằng tải & Auto Scaling',
       where: 'browser',
       whereLabel: 'Trình duyệt & SSM Session Manager',
@@ -1185,10 +1244,10 @@ export const BAI_3_LESSON = {
           ordered: true,
           title: '4 bài kiểm thử của kiến trúc 3 tầng',
           items: [
-            '**11.1 — Toàn tuyến ứng dụng**: kiểm chứng trình duyệt → `bdu-alb-fe` → FE → `bdu-alb-be` → BE → RDS (`bdu-db`).',
-            '**11.2 — Cân bằng tải**: kiểm chứng lưu lượng thật sự được chia tới nhiều EC2 ở cả tầng FE và BE.',
-            '**11.3 — Tự phục hồi (Self-healing)**: giả lập 1 EC2 bị tắt đột ngột xem ASG có tự dựng máy mới mà không mất dữ liệu hay không.',
-            '**11.4 — Co giãn tự động theo CPU (Scale-out & Scale-in)**: giả lập tải CPU tăng/giảm để kiểm chứng CloudWatch Alarm và Simple scaling.'
+            '**14.1 — Toàn tuyến ứng dụng**: kiểm chứng trình duyệt → `bdu-alb-fe` → FE → `bdu-alb-be` → BE → RDS (`bdu-db`).',
+            '**14.2 — Cân bằng tải**: kiểm chứng lưu lượng thật sự được chia tới nhiều EC2 ở cả tầng FE và BE.',
+            '**14.3 — Tự phục hồi (Self-healing)**: giả lập 1 EC2 bị tắt đột ngột xem ASG có tự dựng máy mới mà không mất dữ liệu hay không.',
+            '**14.4 — Co giãn tự động theo CPU (Scale-out & Scale-in)**: giả lập tải CPU tăng/giảm để kiểm chứng CloudWatch Alarm và Simple scaling.'
           ]
         },
         {
@@ -1214,12 +1273,12 @@ export const BAI_3_LESSON = {
             '• **Dán lệnh (Paste)**: chuột phải → **Paste** hoặc `Ctrl + Shift + V`.\n' +
             '• **Dừng xem log trực tiếp (`-f`)**: nhấn `Ctrl + C`.\n' +
             '• **Đóng phiên**: bấm nút **Terminate** (góc trên bên phải cửa sổ Session Manager) hoặc gõ `exit`.\n' +
-            '• Nếu nút Connect bị mờ: đợi 1–2 phút sau khi máy boot để SSM Agent đăng ký rồi bấm F5; nếu vẫn mờ, xem bảng chẩn đoán ở bước 14.'
+            '• Nếu nút Connect bị mờ: đợi 1–2 phút sau khi máy boot để SSM Agent đăng ký rồi bấm F5; nếu vẫn mờ, xem bảng chẩn đoán ở bước 15.'
         },
         {
           type: 'quick-vars',
           title: 'Điền DNS của ALB công khai (bdu-alb-fe) để copy link kiểm thử',
-          hint: 'Dán DNS name của bdu-alb-fe đã ghi ở bước 7.',
+          hint: 'Dán DNS name của bdu-alb-fe đã ghi ở bước 10.',
           fields: [
             {
               key: 'ALB_FE_DNS',
@@ -1231,12 +1290,12 @@ export const BAI_3_LESSON = {
         {
           type: 'list',
           ordered: true,
-          title: '11.1 Kiểm tra ứng dụng (toàn tuyến 3 tầng)',
+          title: '14.1 Kiểm tra ứng dụng (toàn tuyến 3 tầng)',
           items: [
             '**Lấy địa chỉ website**: vào **EC2 → Load Balancers → `bdu-alb-fe`** → mục **Details**, copy **DNS name**. (Nếu mạng nhà/trường vừa đổi IP công khai, vào `bdu-sg-public-alb` cập nhật lại **My IP** trước khi mở web.)',
-            '**Mở website**: dán `http://{{ALB_FE_DNS}}/` vào trình duyệt — bắt buộc gõ rõ `http://`, không dùng `https://` vì chưa gắn chứng chỉ SSL (xem bước 14 nếu muốn bật HTTPS).',
+            '**Mở website**: dán `http://{{ALB_FE_DNS}}/` vào trình duyệt — bắt buộc gõ rõ `http://`, không dùng `https://` vì chưa gắn chứng chỉ SSL (xem bước 15 nếu muốn bật HTTPS).',
             '**Kiểm tra dữ liệu đọc từ RDS**: trang web Todo hiển thị đầy đủ kèm **10 bài lab mẫu** được backend tự nạp sẵn vào `bdu-db`.',
-            '**Kiểm tra ghi dữ liệu bền vững**: thêm 1 công việc mới (nếu đã cấu hình S3 ở bước 6 thì đính kèm thử 1 ảnh nhỏ ≤ 5 MB), đánh dấu hoàn thành, rồi bấm **F5** (hoặc mở ở cửa sổ ẩn danh) → công việc vẫn còn nguyên vì lưu tập trung trên `bdu-db`.',
+            '**Kiểm tra ghi dữ liệu bền vững**: thêm 1 công việc mới (nếu đã cấu hình S3 ở bước 9 và 11 thì đính kèm thử 1 ảnh nhỏ ≤ 5 MB), đánh dấu hoàn thành, rồi bấm **F5** (hoặc mở ở cửa sổ ẩn danh) → công việc vẫn còn nguyên vì lưu tập trung trên `bdu-db`.',
             '**Kiểm tra endpoint API**: mở `http://{{ALB_FE_DNS}}/api/health` → trả về `{"status":"ok"}`, xác nhận Nginx ở FE đã proxy `/api/*` qua `bdu-alb-be` tới FastAPI.'
           ]
         },
@@ -1252,7 +1311,7 @@ export const BAI_3_LESSON = {
         {
           type: 'list',
           ordered: true,
-          title: '11.2 Quan sát cân bằng tải ở hai tầng — Cách 1: Xem log trực tiếp trên 2 máy bằng Session Manager',
+          title: '14.2 Quan sát cân bằng tải ở hai tầng — Cách 1: Xem log trực tiếp trên 2 máy bằng Session Manager',
           items: [
             'Mở **2 tab Session Manager** cho 2 máy cùng tầng (2 máy `bdu-fe` hoặc 2 máy `bdu-be`).',
             'Gõ `sudo docker ps` để xác nhận container `Up`, sau đó chạy lệnh `docker logs -f` tương ứng bên dưới trên cả 2 tab.',
@@ -1282,15 +1341,15 @@ export const BAI_3_LESSON = {
           type: 'note',
           rich: true,
           tone: 'info',
-          title: '11.2 Cách 2 — Xem biểu đồ thống kê trên AWS Console',
+          title: '14.2 Cách 2 — Xem biểu đồ thống kê trên AWS Console',
           text: 'Vào **EC2 → Target Groups → `bdu-tg-fe` → tab Monitoring** (và kiểm tra tương tự với `bdu-tg-be`). Kiểm tra biểu đồ **Healthy host count** hiển thị `2` và **Request count** tăng lên (biểu đồ CloudWatch thường trễ 1–2 phút).'
         },
         {
           type: 'list',
           ordered: true,
-          title: '11.3 Kiểm tra tự phục hồi (Self-healing) của Auto Scaling',
+          title: '14.3 Kiểm tra tự phục hồi (Self-healing) của Auto Scaling',
           items: [
-            'Đảm bảo bạn đã thêm ít nhất 1 công việc mới trên website (ở mục 11.1) để đối chiếu sau khi thử nghiệm.',
+            'Đảm bảo bạn đã thêm ít nhất 1 công việc mới trên website (ở mục 14.1) để đối chiếu sau khi thử nghiệm.',
             '**Giả lập sập 1 máy**: vào **EC2 → Instances**, tick chọn **1 máy `bdu-be`** (hoặc **1 máy `bdu-fe`**) đang chạy → **Instance state → Terminate (delete) instance** → xác nhận **Terminate** (giữ nguyên `Desired capacity = 2` trong ASG).',
             '**Kiểm tra website không bị gián đoạn**: ngay lúc máy vừa chọn đang tắt, quay lại trình duyệt bấm **F5** → website vẫn chạy bình thường nhờ máy còn lại ở AZ kia.',
             '**Theo dõi ASG tự dựng máy mới**: vào **Auto Scaling Groups → `bdu-asg-be` (hoặc `bdu-asg-fe`) → tab Activity** thấy ASG tự động **Launching a new EC2 instance** từ AMI; vào **Target Groups → tab Targets** thấy máy mới chuyển từ `Initial` sang `Healthy` sau khoảng 1–2 phút (tổng `Healthy` về `2`).',
@@ -1301,8 +1360,8 @@ export const BAI_3_LESSON = {
           type: 'note',
           rich: true,
           tone: 'warn',
-          title: '11.4 Vì sao phải tạo tải CPU trên CẢ 2 máy?',
-          text: 'CloudWatch Alarm ở bước 12 đo **CPU trung bình (`Average`) của toàn bộ ASG**. Nếu chỉ chạy tải trên 1 máy (100%) trong khi máy còn lại nhàn rỗi (~0%), mức trung bình chỉ khoảng ~50% nên rất sát ngưỡng và dễ không kích hoạt alarm. Do đó cần mở tải đồng thời trên **cả 2 máy** của tầng muốn kiểm thử (ví dụ trên `bdu-asg-fe`, hoặc tương tự trên 2 máy `bdu-be`).'
+          title: '14.4 Vì sao phải tạo tải CPU trên CẢ 2 máy?',
+          text: 'CloudWatch Alarm ở bước 13 đo **CPU trung bình (`Average`) của toàn bộ ASG**. Nếu chỉ chạy tải trên 1 máy (100%) trong khi máy còn lại nhàn rỗi (~0%), mức trung bình chỉ khoảng ~50% nên rất sát ngưỡng và dễ không kích hoạt alarm. Do đó cần mở tải đồng thời trên **cả 2 máy** của tầng muốn kiểm thử (ví dụ trên `bdu-asg-fe`, hoặc tương tự trên 2 máy `bdu-be`).'
         },
         {
           type: 'code',
@@ -1355,7 +1414,7 @@ export const BAI_3_LESSON = {
       errors: []
     },
     {
-      id: 'buoc-14',
+      id: 'buoc-15',
       title: 'HTTPS tên miền (tùy chọn) & Chẩn đoán nhanh',
       where: 'browser',
       whereLabel: 'AWS Console & SSM Session Manager',
@@ -1364,7 +1423,7 @@ export const BAI_3_LESSON = {
         {
           type: 'list',
           ordered: true,
-          title: '12. HTTPS và tên miền — sau khi HTTP hoạt động (tùy chọn nếu có domain)',
+          title: '15.1 HTTPS và tên miền — sau khi HTTP hoạt động (tùy chọn nếu có domain)',
           items: [
             '**AWS Certificate Manager**, Region Singapore → **Request public certificate** cho hostname (vd. `app.example.com`) → **DNS validation**.',
             'Tạo bản ghi **CNAME validation** tại nhà cung cấp DNS; chờ certificate chuyển **Issued**.',
@@ -1378,7 +1437,7 @@ export const BAI_3_LESSON = {
           type: 'note',
           rich: true,
           tone: 'info',
-          title: '13. Chẩn đoán nhanh qua SSM Session Manager',
+          title: '15.2 Chẩn đoán nhanh qua SSM Session Manager',
           text: 'Kết nối vào máy chạy thật qua **EC2 → Instances → Connect → In web browser → SSM Session Manager → Connect** (giao diện cũ có tab Session Manager). Session Manager thường đăng nhập bằng `ssm-user`; thư mục `/home/ubuntu` có thể không cho user này truy cập trực tiếp. Dùng `sudo` khi cần chạy lệnh quản trị hoặc chuyển sang user `ubuntu`.'
         },
         {
@@ -1413,15 +1472,16 @@ export const BAI_3_LESSON = {
           title: 'Bảng xử lý nhanh 13 triệu chứng thường gặp',
           headers: ['Triệu chứng', 'Kiểm tra theo thứ tự'],
           rows: [
-            ['`bdu-be-template` không chạy được `apt update`', 'Kiểm tra `bdu-be-a` đã gắn `bdu-rt-private-a` có route `0.0.0.0/0 → bdu-nat-a`; kiểm tra `bdu-nat-a` đang **Available** ở `bdu-public-a`; kiểm tra `bdu-rt-public` có `0.0.0.0/0 → bdu-igw`.'],
+            ['`bdu-be-ec2` không chạy được `apt update`', 'Kiểm tra `bdu-be-a` đã gắn `bdu-rt-private-a` có route `0.0.0.0/0 → bdu-nat-a`; kiểm tra `bdu-nat-a` đang **Available** ở `bdu-public-a`; kiểm tra `bdu-rt-public` có `0.0.0.0/0 → bdu-igw`.'],
             ['`apt install` báo `503 Service Unavailable` từ `ec2.archive.ubuntu.com`', 'Mirror Ubuntu theo Region EC2 gặp lỗi tạm thời khi cài gói phụ thuộc (`ca-certificates`/`curl`): thử chạy `sudo apt update && sudo apt install -y --fix-missing ca-certificates curl`; nếu vẫn lỗi 503 thì kiểm tra hostname mirror trong `/etc/apt/sources.list.d/ubuntu.sources`, thay bằng `archive.ubuntu.com` rồi chạy lại.'],
-            ['Không `scp`/`ssh` từ FE sang `bdu-be-template` được', 'Đã mở tạm `SSH TCP 22` (Source `bdu-sg-fe`) trên `bdu-sg-be` chưa; đã chạy `chmod 400 ~/bdu-key.pem` chưa; dùng đúng **Private IP** của BE (`10.0.20.x`) và user `ubuntu`.'],
+            ['Không `scp`/`ssh` từ FE sang `bdu-be-ec2` được', 'Đã mở tạm `SSH TCP 22` (Source `bdu-sg-fe`) trên `bdu-sg-be` chưa; đã chạy `chmod 400 ~/bdu-key.pem` chưa; dùng đúng **Private IP** của BE (`10.0.20.x`) và user `ubuntu`.'],
             ['Session Manager không hiện Connect', 'IAM instance profile (`bdu-be-role` / `bdu-fe-role`) đã gắn `AmazonSSMManagedInstanceCore`; route table private trỏ về NAT; `sudo snap services amazon-ssm-agent` đang chạy.'],
             ['`bdu-tg-be` báo Unhealthy', 'Container `todo_backend` có đang `Up` không (`sudo docker ps`); cổng Target Group & `bdu-sg-be` phải là `8000`; Health check path phải là `/api/health`; Source của `bdu-sg-be` là `bdu-sg-internal-alb`.'],
             ['`bdu-tg-fe` báo Unhealthy', 'Container `todo_frontend` có đang `Up` cổng `80` không; Health check path của `bdu-tg-fe` phải là `/` (không phải `/health`); Source của `bdu-sg-fe` là `bdu-sg-public-alb`.'],
             ['Timeout khi mở ALB công khai', 'Mở đúng `http://`; `bdu-alb-fe` đặt đúng ở `bdu-public-a`/`bdu-public-b` (không chọn nhầm `bdu-fe-a`/`bdu-fe-b`); `bdu-rt-public` có `0.0.0.0/0 → bdu-igw`; IP hiện tại có trong `bdu-sg-public-alb`.'],
             ['ALB trả `503 Service Temporarily Unavailable`', 'Kiểm tra target đã đăng ký, listener và trạng thái health. Không phải mọi trường hợp target unhealthy đều trả `503`: ALB có thể fail open khi tất cả target đã đăng ký đều unhealthy.'],
-            ['Web mở được nhưng `/api/todos` lỗi `502`/`504`', 'Kiểm tra `BACKEND_URL=http://<DNS_BDU_ALB_BE>` trong `frontend/.env`; kiểm tra `bdu-sg-internal-alb` cho `bdu-sg-fe` cổng `80`; kiểm tra `bdu-tg-be` Healthy.'],
+            ['FE không lên sau khi tạo ASG', 'Qua Session Manager, xem `sudo tail -n 60 /var/log/cloud-init-output.log` và `sudo docker ps -a`. Kiểm tra User data ở mục 11.4. Nếu sửa Launch Template, cập nhật phiên bản trên ASG và chạy Instance refresh để áp dụng cho máy mới.'],
+            ['Web mở được nhưng `/api/todos` lỗi `502`/`504`', 'Kiểm tra User data của `bdu-lt-fe` và `BACKEND_URL=http://<DNS_BDU_ALB_BE>` trong `frontend/.env`; kiểm tra `bdu-sg-internal-alb` cho `bdu-sg-fe` cổng `80`; kiểm tra `bdu-tg-be` Healthy.'],
             ['`todo_backend` restart liên tục / không nối được RDS', 'Xem `sudo docker logs todo_backend`; kiểm tra `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` trong `backend/.env`; kiểm tra `bdu-sg-db` cho `bdu-sg-be` cổng `3306`; kiểm tra `bdu-db` đã **Available**.'],
             ['Không tải/xem được ảnh S3', 'Kiểm tra `S3_BUCKET`, `AWS_REGION` trong `backend/.env`; kiểm tra inline policy S3 trên `bdu-be-role`; hoặc để trống `S3_BUCKET=` nếu không dùng S3.'],
             ['Đã sửa code/env nhưng ASG tạo máy mới vẫn chạy bản cũ', 'Sửa trên 1 máy chạy tay không tự nhân bản sang ASG: cần tạo **AMI mới** → tạo **Launch Template version mới** chọn AMI mới → chọn version mới ở ASG và chạy **Instance refresh**.'],
@@ -1438,7 +1498,7 @@ export const BAI_3_LESSON = {
       errors: []
     },
     {
-      id: 'buoc-15',
+      id: 'buoc-16',
       title: 'Dọn tài nguyên & Mốc hoàn thành',
       where: 'browser',
       whereLabel: 'AWS Console · Dọn dẹp',
@@ -1454,13 +1514,13 @@ export const BAI_3_LESSON = {
         {
           type: 'list',
           ordered: true,
-          title: '14. Thứ tự 8 bước dọn tài nguyên sau khi học xong',
+          title: '16.1 Thứ tự 8 bước dọn tài nguyên sau khi học xong',
           items: [
-            'Xóa hai ASG (`bdu-asg-fe`, `bdu-asg-be`) — hoặc đưa min/desired về `0` rồi xóa. Xóa thêm các máy mẫu (`bdu-fe-template`, `bdu-be-template`) nếu còn chạy và xóa 4 **CloudWatch Alarms** đã tạo (`bdu-fe-cpu-high`, `bdu-fe-cpu-low`, `bdu-be-cpu-high`, `bdu-be-cpu-low`).',
+            'Xóa hai ASG (`bdu-asg-fe`, `bdu-asg-be`) — hoặc đưa min/desired về `0` rồi xóa. Xóa thêm các máy mẫu (`bdu-fe-ec2`, `bdu-be-ec2`) nếu còn chạy và xóa 4 **CloudWatch Alarms** đã tạo (`bdu-fe-cpu-high`, `bdu-fe-cpu-low`, `bdu-be-cpu-high`, `bdu-be-cpu-low`).',
             'Vào **EC2 → Images → AMIs**: **Deregister** hai AMI `bdu-ami-fe` và `bdu-ami-be`. Sau đó vào **EC2 → Elastic Block Store → Snapshots** xóa các snapshot đi kèm hai AMI đó (snapshot vẫn tính phí nếu không xóa).',
             'Xóa hai ALB (`bdu-alb-fe`, `bdu-alb-be`), sau đó xóa hai Target Group (`bdu-tg-fe`, `bdu-tg-be`) và hai Launch Template (`bdu-lt-fe`, `bdu-lt-be`).',
             'Xóa RDS `bdu-db` (với dữ liệu demo chọn bỏ final snapshot và bỏ retained automated backups để không còn phí lưu trữ).',
-            'Xóa hai NAT Gateway (`bdu-nat-a`, `bdu-nat-b`); chờ trạng thái **Deleted** rồi vào **Elastic IPs → Release** cả hai Elastic IP đã cấp phát.',
+            'Xóa NAT Gateway `bdu-nat-a`. Chờ trạng thái **Deleted** rồi vào **Elastic IPs → Release** để giải phóng đúng Elastic IP đã ghi ở bước 3. Nếu đã làm theo bản cũ, kiểm tra thêm NAT và Elastic IP còn sót của riêng VPC lab.',
             'Sau khi RDS, ALB, NAT và EC2 đã xóa xong: xóa DB subnet group `bdu-db-subgr`. Xóa các subnet; xóa các route table riêng (`bdu-rt-private-a`, `bdu-rt-private-b`, `bdu-rt-db`, `bdu-rt-public`) sau khi đã bỏ association còn lại; **detach** Internet Gateway `bdu-igw` khỏi VPC rồi xóa gateway. Xóa các Security Group theo thứ tự phụ thuộc: `bdu-sg-db` → `bdu-sg-be` → `bdu-sg-internal-alb` → `bdu-sg-fe` → `bdu-sg-public-alb`, rồi `bdu-sg-ssh-temp` nếu còn. Xóa key pair `bdu-key` và VPC `bdu-vpc`.',
             'Xóa S3 bucket nếu đã tạo và dữ liệu không còn cần thiết. Với `bdu-fe-role` và `bdu-be-role`, kiểm tra tài nguyên ở **mọi Region** trước khi xóa vì IAM là toàn tài khoản. Gỡ role khỏi instance profile, xóa instance profile, gỡ các policy đã gắn (kể cả inline policy S3 nếu có), rồi xóa role; không xóa role đang dùng ở Region hoặc dự án khác.',
             'Kiểm tra **Billing / Cost Explorer** sau 1 ngày để chắc chắn không còn tài nguyên nào đang chạy.'
@@ -1471,7 +1531,7 @@ export const BAI_3_LESSON = {
           title: 'Mốc hoàn thành toàn bài',
           headers: ['Mốc', 'Kết quả cần đạt'],
           rows: [
-            ['Mạng', '8 subnet, `bdu-igw`, 2 NAT, route table và 5 SG đúng bảng (`bdu-sg-be` mở cổng `8000`)'],
+            ['Mạng', '8 subnet, `bdu-igw`, 1 NAT `bdu-nat-a` dùng chung cho FE/BE ở cả hai AZ, 4 route table và 5 SG đúng bảng (`bdu-sg-be` mở cổng `8000`)'],
             ['Dữ liệu', 'RDS MySQL `bdu-db` ở trạng thái Available, private, có `appdb`'],
             ['Máy mẫu & AMI', 'BE dựng ngay trong `bdu-be-a` (dùng NAT) → `bdu-ami-be`; FE xóa sạch `.pem` + `backend/` → `bdu-ami-fe`'],
             ['Backend', '2 target trong `bdu-tg-be` Healthy qua `/api/health`, vào được SSM'],

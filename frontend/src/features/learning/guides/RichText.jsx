@@ -1,5 +1,7 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { copyTextToClipboard } from './BlockCopy.jsx';
+
+export const InlineCopyContext = createContext(null);
 
 const INLINE_TOKEN_PATTERN = /(\[[^\]]+\]\(https?:\/\/[^\s)]+\)|`[^`]+`|\*\*[\s\S]+?\*\*)/g;
 const LINK_PATTERN = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/;
@@ -28,20 +30,18 @@ function CopyInlineCode({ value }) {
   return (
     <button
       type="button"
-      className={`guide-inline-copy${state === 'done' ? ' is-done' : ''}`}
+      className={`guide-inline-copy is-${state}`}
       onClick={handleCopy}
       title={title}
-      aria-label={`Sao chép ${value}`}
+      aria-label={state === 'idle' ? `Sao chép ${value}` : title}
     >
       <code>{value}</code>
-      <span className="guide-inline-copy-badge" aria-hidden="true">
-        {state === 'done' ? '✓' : '⧉'}
-      </span>
+      {state === 'error' && <span role="alert">Không thể sao chép</span>}
     </button>
   );
 }
 
-function renderSegments(input, { copyCode, insideLink }, keyPrefix) {
+function renderSegments(input, { copyCode, insideLink, vars }, keyPrefix) {
   const text = String(input ?? '');
   if (!text) return null;
 
@@ -60,7 +60,7 @@ function renderSegments(input, { copyCode, insideLink }, keyPrefix) {
     const key = `${keyPrefix}-${matchIndex++}`;
 
     if (token.startsWith('`') && token.endsWith('`') && token.length >= 2) {
-      const code = token.slice(1, -1);
+      const code = token.slice(1, -1).replace(/\{\{(\w+)\}\}/g, (raw, name) => vars?.[name] ?? raw);
       if (copyCode && !insideLink) {
         nodes.push(<CopyInlineCode key={key} value={code} />);
       } else {
@@ -70,7 +70,7 @@ function renderSegments(input, { copyCode, insideLink }, keyPrefix) {
       const inner = token.slice(2, -2);
       nodes.push(
         <strong key={key}>
-          {renderSegments(inner, { copyCode, insideLink }, `${key}-b`)}
+          {renderSegments(inner, { copyCode, insideLink, vars }, `${key}-b`)}
         </strong>
       );
     } else {
@@ -109,19 +109,21 @@ function renderSegments(input, { copyCode, insideLink }, keyPrefix) {
   ));
 }
 
-export default function RichText({ text, copyCode = false }) {
+export default function RichText({ text, copyCode: override }) {
+  const vars = useContext(InlineCopyContext);
+  const copyCode = override ?? (vars !== null);
   const content = String(text ?? '');
   if (!content) return null;
   const lines = content.split('\n');
   if (lines.length === 1) {
-    return <>{renderSegments(content, { copyCode, insideLink: false }, 'rt')}</>;
+    return <>{renderSegments(content, { copyCode, insideLink: false, vars }, 'rt')}</>;
   }
   return (
     <>
       {lines.map((line, index) => (
         <Fragment key={`line-${index}`}>
           {index > 0 && <br />}
-          {renderSegments(line, { copyCode, insideLink: false }, `rt-${index}`)}
+          {renderSegments(line, { copyCode, insideLink: false, vars }, `rt-${index}`)}
         </Fragment>
       ))}
     </>

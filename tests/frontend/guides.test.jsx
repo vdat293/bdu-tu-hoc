@@ -1428,7 +1428,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
   it('switches BlockCodeTabs between Windows CMD and Git Bash and copies active tab command', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
-    const tabsBlock = BAI_3_LESSON.steps[8].blocks.find((b) => b.type === 'code-tabs');
+    const tabsBlock = BAI_3_LESSON.steps[6].blocks.find((b) => b.type === 'code-tabs');
     renderWithClient(<BlockRenderer block={tabsBlock} workdir="" vars={BAI_3_LESSON.varDefaults} usesLabResult={false} />);
 
     expect(screen.getByRole('tabpanel')).toHaveTextContent('icacls');
@@ -1444,7 +1444,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
   it('opens Bài 3 step 1 without calling getLabResult and advances to step 2', async () => {
     mockBai3GuideAPIs();
     renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-1');
-    expect(await screen.findByText('CHẶNG 1/15')).toBeInTheDocument();
+    expect(await screen.findByText('CHẶNG 1/16')).toBeInTheDocument();
     expect(screen.getByText('AWS Console · Singapore (ap-southeast-1)')).toBeInTheDocument();
     expect(mocks.getLabResult).not.toHaveBeenCalled();
 
@@ -1452,54 +1452,110 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     await waitFor(() => expect(mocks.saveGuideProgress).toHaveBeenCalledWith(
       'test-token', 'INF1003', 'bai-3', expect.objectContaining({ stepId: 'buoc-1', done: true })
     ));
-    expect(await screen.findByText('CHẶNG 2/15')).toBeInTheDocument();
+    expect(await screen.findByText('CHẶNG 2/16')).toBeInTheDocument();
   });
 
-  it('quick-vars updates IAM JSON policy, backend .env (default empty S3_BUCKET=), and sanitizes ALB_BE_DNS', async () => {
+  it('copies inline resource names, CIDRs and nested values without a copy icon', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
+    mockBai3GuideAPIs();
+    const page = renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-2');
+    await screen.findByText('CHẶNG 2/16');
+    for (const value of ['bdu-vpc', '10.0.0.0/16', '10.0.1.0/24', 'bdu-public-b', 'bdu-three-tier-alb']) {
+      const button = screen.getAllByRole('button', { name: `Sao chép ${value}` })[0];
+      expect(button.textContent).toBe(value);
+      fireEvent.click(button.querySelector('code'));
+      await waitFor(() => expect(button).toHaveClass('is-done'));
+      expect(writeText).toHaveBeenLastCalledWith(value);
+    }
+    page.unmount();
+    renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-6');
+    await screen.findByText('CHẶNG 6/16');
+    for (const name of ['bdu-key', 'bdu-fe-ec2', 'bdu-be-ec2', 'bdu-sg-fe']) {
+      const button = screen.getAllByRole('button', { name: `Sao chép ${name}` })[0];
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveClass('is-done'));
+      expect(writeText).toHaveBeenLastCalledWith(name);
+    }
+  });
+
+  it('prepares both machines before IAM/ALB and passes saved values to launch templates and test URLs', async () => {
     const varsKey = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
     window.localStorage.removeItem(varsKey);
     mockBai3GuideAPIs();
-    const firstRender = renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-9');
-    await screen.findByText('CHẶNG 9/15');
+    const open = async (number) => {
+      const page = renderBai3Lesson(`/learning/INF1003/guides/bai-3/buoc-${number}`);
+      await screen.findByText(`CHẶNG ${number}/16`);
+      return page;
+    };
+    const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const ec2 = await open(6);
+    fill('Public IPv4 của bdu-fe-ec2', '192.0.2.42');
+    fill('Private IPv4 của bdu-be-ec2', '10.0.20.42');
+    ec2.unmount();
 
-    // Khi để trống S3_BUCKET, backend/.env phải hiển thị đúng S3_BUCKET=
+    const install = await open(7);
+    expect(screen.getAllByText(/ubuntu@192\.0\.2\.42/)[0]).toBeInTheDocument();
+    expect(screen.getByText(/ubuntu@10\.0\.20\.42/)).toBeInTheDocument();
     expect(screen.getByText(/S3_BUCKET=\s+AWS_REGION=ap-southeast-1/)).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText('RDS Endpoint (DB_HOST)'), {
-      target: { value: 'http://bdu-db.xyz.ap-southeast-1.rds.amazonaws.com:3306/' }
-    });
-    fireEvent.change(screen.getByLabelText('Tên S3 Bucket (bỏ trống nếu không dùng)'), {
-      target: { value: 'bdu-todo-images-888' }
-    });
-
+    expect(screen.queryByLabelText(/DNS của ALB/)).toBeNull();
+    fill('RDS Endpoint (DB_HOST)', 'http://bdu-db.xyz.ap-southeast-1.rds.amazonaws.com:3306/');
     expect(screen.getByText(/DB_HOST=bdu-db\.xyz\.ap-southeast-1\.rds\.amazonaws\.com/)).toBeInTheDocument();
-    expect(screen.getByText(/S3_BUCKET=bdu-todo-images-888/)).toBeInTheDocument();
-    firstRender.unmount();
+    install.unmount();
 
-    // Kiểm tra JSON policy ở bước 6 tự nhận S3_BUCKET đã lưu
-    const secondRender = renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-6');
-    await screen.findByText('CHẶNG 6/15');
+    const iam = await open(9);
+    fill('Tên S3 Bucket (S3_BUCKET)', 'bdu-todo-images-888');
     expect(screen.getByText(/"arn:aws:s3:::bdu-todo-images-888"/)).toBeInTheDocument();
-    secondRender.unmount();
+    iam.unmount();
 
-    // Kiểm tra frontend/.env ở bước 11 tự strip http:// khỏi ALB_BE_DNS
-    renderBai3Lesson('/learning/INF1003/guides/bai-3/buoc-11');
-    await screen.findByText('CHẶNG 11/15');
-    fireEvent.change(screen.getByLabelText('DNS của ALB nội bộ (bdu-alb-be)'), {
-      target: { value: 'http://internal-bdu-alb-be-999.ap-southeast-1.elb.amazonaws.com/' }
-    });
+    const alb = await open(10);
+    fill('DNS của ALB nội bộ (bdu-alb-be)', 'http://internal-bdu-alb-be-999.ap-southeast-1.elb.amazonaws.com/');
+    fill('DNS của ALB công khai (bdu-alb-fe)', 'http://bdu-alb-fe-999.ap-southeast-1.elb.amazonaws.com/');
+    alb.unmount();
+
+    const launch = await open(11);
+    expect(screen.getByText(/S3_BUCKET=bdu-todo-images-888/)).toBeInTheDocument();
     expect(screen.getByText(/BACKEND_URL=http:\/\/internal-bdu-alb-be-999\.ap-southeast-1\.elb\.amazonaws\.com/)).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole('button', { name: 'Xóa các giá trị đã điền' }));
     expect(screen.getByText(/BACKEND_URL=http:\/\/<DNS_CUA_BDU_ALB_BE>/)).toBeInTheDocument();
+    launch.unmount();
+
+    await open(14);
+    expect(screen.getByRole('button', { name: 'Sao chép http://bdu-alb-fe-999.ap-southeast-1.elb.amazonaws.com/api/health' })).toBeInTheDocument();
     window.localStorage.removeItem(varsKey);
   });
 
-  it('adaptLesson leaves BAI_3_LESSON untouched in local mode and covers all 15 steps', () => {
+  it('uses a single zonal NAT for both private routes and keeps the two public subnets', () => {
+    const { steps } = BAI_3_LESSON;
+    expect(JSON.stringify(BAI_3_LESSON)).not.toMatch(/bdu-nat-b|bdu-(fe|be)-template/);
+    const tables = steps[2].blocks.filter((b) => b.type === 'table');
+    expect(tables[0].rows[0][3]).toBe('`bdu-public-a`, `bdu-public-b`');
+    expect(tables[1].rows).toHaveLength(1);
+    expect(tables[2].rows.slice(0, 2).map((row) => row[1])).toEqual(Array(2).fill('`0.0.0.0/0` → `bdu-nat-a`'));
+    expect(tables[2].rows[2][1]).not.toContain('bdu-nat-a');
+    expect(JSON.stringify(steps.slice(5, 8))).not.toMatch(/ALB_BE_DNS|bdu-(fe|be)-role/);
+    expect(steps[7].blocks.find((b) => b.type === 'table').rows.slice(0, 2)).toEqual([
+      ['Instance nguồn', '`bdu-be-ec2`', '`bdu-fe-ec2`'],
+      ['Image name', '`bdu-ami-be`', '`bdu-ami-fe`']
+    ]);
+    expect(steps[10].blocks[0].title).toContain('Available');
+  });
+
+  it('adaptLesson leaves BAI_3_LESSON untouched in local mode and covers all 16 separated steps', () => {
     expect(adaptLesson(BAI_3_LESSON, 'local', 'windows')).toBe(BAI_3_LESSON);
-    expect(BAI_3_LESSON.steps).toHaveLength(15);
+    expect(BAI_3_LESSON.steps).toHaveLength(16);
     expect(BAI_3_LESSON.steps.map((s) => s.id)).toEqual(
-      Array.from({ length: 15 }, (_, index) => `buoc-${index + 1}`)
+      Array.from({ length: 16 }, (_, index) => `buoc-${index + 1}`)
     );
+    expect(BAI_3_LESSON.steps.slice(4, 12).map((s) => s.title)).toEqual([
+      'Tạo RDS MySQL riêng tư (bdu-db)',
+      'Tạo Key Pair và 2 EC2 mẫu (bdu-fe-ec2, bdu-be-ec2)',
+      'Cài đặt Backend & Frontend trên 2 EC2 mẫu',
+      'Tạo 2 AMI (bdu-ami-be & bdu-ami-fe)',
+      'Tạo IAM Role cho EC2 & S3 tùy chọn',
+      'Tạo Target Group và 2 ALB',
+      'Kiểm tra AMI, dọn máy mẫu và tạo 2 Launch Template',
+      'Tạo 2 Auto Scaling Group (bdu-asg-be & bdu-asg-fe)'
+    ]);
   });
 });

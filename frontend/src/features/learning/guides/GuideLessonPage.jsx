@@ -7,6 +7,7 @@ import { DEFAULT_REGION, normalizeRegion, regionLabel } from './inf1003/regions.
 import { getCourseGuide, getGuideProgress, getLabResult, saveGuideProgress, saveLabResult } from '../../../api/guides.js';
 import { useAuth, useToasts } from '../../../app/providers.jsx';
 import BlockImage from './BlockImage.jsx';
+import RichText, { InlineCopyContext } from './RichText.jsx';
 import BlockRenderer, { GuideGateWarn, MISSING_LAB_TEXT, MISSING_WORKDIR_TEXT } from './BlockRenderer.jsx';
 import GuideLayout, { getLocalGuides } from './GuideLayout.jsx';
 import { whereLabel } from './GuideSidebar.jsx';
@@ -42,7 +43,10 @@ function buildLessonVars(lesson, lab, workdir, customVars) {
       let value = String(rawValue ?? '').trim();
       if (!value) continue;
       if (key === 'ALB_BE_DNS' || key === 'ALB_FE_DNS') {
-        value = normalizeHostOnly(value);
+        value = normalizeHostOnly(value).replace(/:80$/, '');
+        if (!/^[a-z0-9.-]+$/i.test(value)) continue;
+      } else if (key === 'S3_BUCKET') {
+        if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value)) continue;
       } else if (key === 'RDS_HOST') {
         value = normalizeHostOnly(value, { stripPort3306: true });
       } else if (key === 'SRC_DIR') {
@@ -50,11 +54,6 @@ function buildLessonVars(lesson, lab, workdir, customVars) {
       }
       if (value) merged[key] = value;
     }
-  }
-  const cleanS3 = String(customVars?.S3_BUCKET ?? '').trim();
-  if (Object.prototype.hasOwnProperty.call(defaults, 'S3_BUCKET_ENV') || cleanS3) {
-    merged.S3_BUCKET_ENV = cleanS3;
-    merged.S3_BUCKET_LINE = cleanS3 ? `S3_BUCKET=${cleanS3}` : 'S3_BUCKET=';
   }
   return {
     ...merged,
@@ -699,7 +698,7 @@ function GuideLessonPageBody({
       </p>
       {showCloudShellHelp && <CloudShellHelpDialog pending={setupMutation.isPending} onClose={() => { if (!setupMutation.isPending) setShowCloudShellHelp(false); }} onConfirm={() => setupMutation.mutate({ mode: 'local' })} />}
       <h1 className="guide-step-title">{step.title}</h1>
-      {step.goal && <p className="guide-step-goal">{step.goal}</p>}
+      {step.goal && <p className="guide-step-goal">{lesson.copyCode ? <RichText text={step.goal} /> : step.goal}</p>}
       <p><span className="guide-where-badge">{whereLabel(step)}</span></p>
       {localSetup && !lesson.skipPlatformDialog && <button type="button" className="guide-cloudshell-help" disabled={setupMutation.isPending} onClick={() => setupMutation.mutate({ mode: 'cloudshell' })}>Quay lại cách dùng CloudShell</button>}
     </>
@@ -882,8 +881,10 @@ function GuideLessonPageBody({
     >
       <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
         <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
-          {cardHead}
-          {blocksNode}
+          <InlineCopyContext.Provider value={lesson.copyCode ? labVars : null}>
+            {cardHead}
+            {blocksNode}
+          </InlineCopyContext.Provider>
           {explainNode}
           {expectNode}
           {errorsNode}

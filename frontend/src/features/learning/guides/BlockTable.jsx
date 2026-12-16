@@ -3,7 +3,7 @@ import RichText from './RichText.jsx';
 export default function BlockTable({ block }) {
   const headers = Array.isArray(block?.headers) ? block.headers : [];
   const rows = Array.isArray(block?.rows) ? block.rows : [];
-  const copyCode = block?.copyCode === true;
+  const copyCode = block?.copyCode;
 
   return (
     <div className="guide-block-table-card">

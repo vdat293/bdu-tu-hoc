@@ -40,7 +40,7 @@ export default function BlockCode({ block, workdir, vars }) {
       )}
       {block?.caption && (
         <p className="guide-block-code-caption">
-          <RichText text={block.caption} copyCode={block?.copyCode === true} />
+          <RichText text={block.caption} copyCode={block?.copyCode} />
         </p>
       )}
     </div>
