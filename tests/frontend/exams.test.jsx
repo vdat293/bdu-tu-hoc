@@ -35,6 +35,7 @@ afterEach(() => {
 });
 
 it('checks on entry from any page, reports differences once and shares the result with the page', async () => {
+  vi.setSystemTime(new Date('2026-12-13T09:00:00Z'));
 
   localStorage.setItem('bdu:exams:v1:other:20261', '[]');
   localStorage.setItem('bdu:exams:v1:student:20252', '[]');
@@ -72,7 +73,24 @@ it('ignores reordering and detects publication, added and removed exams', () => 
   expect(compareExams([exam], [extra]).map(change => change.subject)).toEqual(['Anh', 'Toán']);
 });
 
-it('greets the student once on the Vietnam exam day and lists only today’s subjects in time order', async () => {
+it('reminds once the day before and still greets on exam day across the Vietnam year boundary', async () => {
+  vi.setSystemTime(new Date('2026-12-31T16:59:59Z'));
+  getExams.mockResolvedValue({ semester: 20261, items: [{ ...exam, date: '01/01/2027' }] });
+  const first = visit(<div>GPA</div>);
+  const popup = await screen.findByRole('dialog');
+  expect(popup).toHaveTextContent(/Lịch thi ngày mai · 01\/01\/2027.*Toán.*07:00.*A1.*CS1.*chuẩn bị/);
+  expect(popup).not.toHaveTextContent('Chúc Minh Anh');
+  first.unmount();
+  const second = visit(<ExamsPage />);
+  await screen.findByText('Toán');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  second.unmount();
+  vi.setSystemTime(new Date('2026-12-31T17:00:00Z'));
+  visit(<div>GPA</div>);
+  expect(await screen.findByRole('dialog')).toHaveTextContent(/Lịch thi hôm nay.*Toán.*Chúc Minh Anh/);
+});
+
+it('groups consecutive exam days in one dialog and sorts subjects by time', async () => {
   expect(examDay(new Date('2026-12-13T16:59:59Z'))).toBe('13/12/2026');
   expect(examDay()).toBe('14/12/2026');
   localStorage.setItem('bdu:exam-day:other:20261', '14/12/2026');
@@ -86,7 +104,7 @@ it('greets the student once on the Vietnam exam day and lists only today’s sub
   const first = visit(<div>GPA</div>);
   const popup = await screen.findByRole('dialog');
   expect(popup).toHaveTextContent(/Hóa học.*07:00.*A1.*CS1.*Vật lý.*13:00/);
-  expect(popup).not.toHaveTextContent('Toán');
+  expect(popup).toHaveTextContent(/Lịch thi hôm nay · 14\/12\/2026.*Vật lý.*Lịch thi ngày mai · 15\/12\/2026.*Toán/);
   expect(popup).toHaveTextContent('Chúc Minh Anh bình tĩnh, tự tin và thi thật tốt nhé!');
   first.unmount();
   const second = visit(<ExamsPage />);
