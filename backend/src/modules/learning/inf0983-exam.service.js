@@ -81,7 +81,7 @@ export async function buildInf0983Exam() {
   }));
 }
 
-function attemptView(attempt, now, { includeQuestions = false } = {}) {
+export function attemptView(attempt, now, { includeQuestions = false } = {}) {
   const summary = {
     id: attempt.id,
     status: attempt.status,
@@ -110,7 +110,12 @@ function attemptView(attempt, now, { includeQuestions = false } = {}) {
     diem: score,
     dat: score >= PASSING_SCORE,
     diem_dat: PASSING_SCORE,
-    reason: attempt.finish_reason
+    reason: attempt.finish_reason,
+    ...(includeQuestions && attempt.status === 'submitted' && {
+      review: attempt.questions.map(({ text, options, correctAnswer }, index) => ({
+        text, options, correctAnswer, selectedAnswer: attempt.answers[index] ?? null
+      }))
+    })
   };
 }
 
@@ -242,7 +247,9 @@ export const Inf0983ExamService = {
     }
     const identity = action === 'resume' ? await verifyExamIdentity(account, body, authorization) : null;
     return withAttempt(account, async (client, attempt, now) => {
-      if (attempt.status !== 'active') return attemptView(attempt, now);
+      if (attempt.status !== 'active') {
+        return attemptView(attempt, now, { includeQuestions: action === 'submit' || action === 'resume' });
+      }
       if (identity) {
         const corrected = await correctAttemptIdentity(client, attempt, identity);
         return attemptView(corrected, now, { includeQuestions: true });
@@ -253,7 +260,7 @@ export const Inf0983ExamService = {
           attempt.answers.push(answers[attempt.answers.length]);
         }
         const reason = attempt.answers.length === attempt.questions.length ? 'completed' : 'submitted';
-        return attemptView(await finish(client, attempt, now, reason), now);
+        return attemptView(await finish(client, attempt, now, reason), now, { includeQuestions: true });
       }
       if (position < attempt.answers.length) return attemptView(attempt, now);
       if (position !== attempt.answers.length || position >= attempt.questions.length) {

@@ -509,6 +509,47 @@
             margin-bottom: 20px;
         }
 
+        #examReview {
+            width: min(100%, 800px);
+            margin-bottom: 16px;
+            font-size: 18px;
+        }
+
+        #examReview summary {
+            cursor: pointer;
+            font-weight: 700;
+            background: #1256a2;
+            color: white;
+            padding: 12px;
+            border-radius: 10px;
+        }
+
+        #resultScreen:has(#examReview[open]) > :is(h2, p) {
+            margin: 6px 0;
+            font-size: 22px;
+        }
+
+        #reviewList {
+            max-height: 360px;
+            overflow-y: auto;
+            text-align: left;
+            overflow-wrap: anywhere;
+            margin-top: 10px;
+        }
+
+        #reviewList article {
+            padding: 14px;
+            background: white;
+            border-radius: 10px;
+            margin-bottom: 10px;
+            line-height: 1.5;
+        }
+
+        #reviewList p { margin: 6px 0 0; }
+        #reviewList .correct { color: #11673b; font-weight: 700; }
+        #reviewList .wrong { color: #ad2231; }
+        #reviewList .blank { color: #895100; }
+
         .confetti {
             position: absolute;
             width: 10px;
@@ -877,6 +918,8 @@
                 padding: 10px 20px;
             }
 
+            #reviewList { max-height: none; }
+
             #resultScreen h2 {
                 font-size: 26px;
             }
@@ -979,6 +1022,12 @@
             <p id="finalScore">Tổng điểm: 0</p>
             <strong id="rankingResult" aria-live="polite"></strong>
             <p id="resultMessage"></p>
+            <details id="examReview" hidden>
+                <summary>Xem lại bài làm</summary>
+                <p id="reviewCounts"></p>
+                <label><input type="checkbox"> Chỉ xem câu sai và chưa trả lời</label>
+                <div id="reviewList" tabindex="0" role="region" aria-label="Chi tiết từng câu"></div>
+            </details>
             <a class="practice-return" href="/learning/INF0983/practice">← Về trang ôn tập</a>
         </div>
     </div>

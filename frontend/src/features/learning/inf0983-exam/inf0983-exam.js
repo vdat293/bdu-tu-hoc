@@ -459,7 +459,52 @@ function mountExam(exam, account) {
         showScreen(resultScreen);
     }
 
+    function showExamReview({ review, total, answered, correct }) {
+        if (!review?.length) return;
+        const panel = document.getElementById('examReview');
+        const list = document.getElementById('reviewList');
+        const filter = panel.querySelector('input');
+        document.getElementById('reviewCounts').textContent =
+            `${correct} đúng · ${answered - correct} sai · ${total - answered} chưa trả lời`;
+        filter.parentElement.hidden = correct === total;
+
+        function renderQuestions() {
+            const items = document.createDocumentFragment();
+            review.forEach(({ text, options, selectedAnswer, correctAnswer }, index) => {
+                const isCorrect = selectedAnswer === correctAnswer;
+                if (filter.checked && isCorrect) return;
+                const item = document.createElement('article');
+                const heading = document.createElement('strong');
+                const status = !selectedAnswer ? 'Chưa trả lời' : isCorrect ? 'Đúng' : 'Sai';
+                heading.className = !selectedAnswer ? 'blank' : isCorrect ? 'correct' : 'wrong';
+                heading.textContent = `Câu ${index + 1} · ${status}`;
+                const question = document.createElement('p');
+                question.textContent = text;
+                item.append(heading, question);
+                if (selectedAnswer && !isCorrect) {
+                    const choice = document.createElement('p');
+                    choice.className = 'wrong';
+                    choice.textContent = `Bạn chọn: ${selectedAnswer}. ${options[selectedAnswer]}`;
+                    item.append(choice);
+                }
+                const answer = document.createElement('p');
+                answer.className = 'correct';
+                answer.textContent = `${isCorrect ? 'Bạn chọn đúng' : 'Đáp án đúng'}: ${correctAnswer}. ${options[correctAnswer]}`;
+                item.append(answer);
+                items.append(item);
+            });
+            list.replaceChildren(items);
+            list.scrollTop = 0;
+        }
+
+        filter.checked = false;
+        filter.onchange = renderQuestions;
+        renderQuestions();
+        panel.hidden = false;
+    }
+
     function showResultMessage(correctCount, total, result) {
+        showExamReview(result);
         finalScoreElement.textContent = `Tổng điểm: ${correctCount} / ${total}`;
         const coDiem = Number.isFinite(result.diem) && Number.isFinite(result.diem_dat);
         if (coDiem) finalScoreElement.textContent += ` (${result.diem}/10)`;

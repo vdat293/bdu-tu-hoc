@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { buildInf0983Exam } from '../backend/src/modules/learning/inf0983-exam.service.js';
+import { attemptView, buildInf0983Exam } from '../backend/src/modules/learning/inf0983-exam.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +36,23 @@ const parsed = parsePracticeBankPayload(rawDataset, 'inf0983');
 const supplementary = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/practice-banks/INF0983-supplementary.json'), 'utf8'));
 const byText = new Map([...parsed.questions, ...parsePracticeBankPayload(supplementary, 'INF0983').questions]
   .map(q => [q.question_text, q]));
-const simulation = (await buildInf0983Exam()).map(q => byText.get(q.text));
+const examQuestions = await buildInf0983Exam();
+const simulation = examQuestions.map(q => byText.get(q.text));
+{
+  const now = new Date();
+  const questions = examQuestions.slice(0, 3);
+  const answers = [questions[0].correctAnswer, questions[1].correctAnswer === 'A' ? 'B' : 'A'];
+  const view = (status, includeQuestions = true) => attemptView({
+    status, questions, answers, expires_at: now, finished_at: now, finish_reason: 'time_limit'
+  }, now, { includeQuestions });
+  assert.equal(view('active').questions[0].correctAnswer, undefined);
+  assert.equal(view('active').review, undefined);
+  assert.equal(view('invalidated').review, undefined);
+  assert.equal(view('submitted', false).review, undefined);
+  const result = view('submitted');
+  assert.equal(result.correct, 1);
+  assert.deepEqual(result.review, questions.map((q, i) => ({ ...q, selectedAnswer: answers[i] ?? null })));
+}
 assert.equal(new Set(simulation).size, 50);
 assert.equal(simulation.filter(q => q.external_id >= 301).length, 40);
 assert.deepEqual(parsed.chapters.map(ch => simulation.filter(q => q.chapter_index === ch.index).length).sort(),
