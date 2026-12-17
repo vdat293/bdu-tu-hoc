@@ -27,6 +27,7 @@ function Find-AwsCli {
     $locations = @(
         (Get-Command aws.exe -All -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
         "$env:ProgramFiles\Amazon\AWSCLIV2\aws.exe"
+        "$env:ProgramW6432\Amazon\AWSCLIV2\aws.exe"
         "$env:LOCALAPPDATA\Programs\Amazon\AWSCLIV2\aws.exe"
     ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique
     foreach ($location in $locations) {
@@ -123,7 +124,7 @@ function Initialize-Cli {
             Invoke-WebRequest -UseBasicParsing https://awscli.amazonaws.com/AWSCLIV2.msi -OutFile $msi -TimeoutSec 300
             $sig=Get-AuthenticodeSignature -LiteralPath $msi
             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?:^|, )(?:O|CN)="?Amazon(?:\.com| Web Services)(?:,| |")') { throw 'Chữ ký AWS CLI không hợp lệ.' }
-            $installer=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /passive /norestart" -WindowStyle Hidden -Wait -PassThru
+            $installer=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /passive /norestart" -Wait -PassThru
             if ($installer.ExitCode -notin 0,3010) { throw "Lỗi cài AWS CLI $($installer.ExitCode)" }
         } finally { Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue }
         $found=Find-AwsCli | Sort-Object Version -Descending | Select-Object -First 1
@@ -172,24 +173,54 @@ function Read-Choice($title,$choices,$selected=0,[switch]$Edit) {
 function Select-Account {
     Set-View 1 'Tài khoản AWS'
     $choices=[ordered]@{}
-    foreach ($p in (Invoke-Native $awsExe @('configure','list-profiles')).Text -split '\r?\n') {
-        if ($p) { $choices[$p]="AWS profile · $p" }
+    $listed=Invoke-Native $awsExe @('configure','list-profiles')
+    if ($listed.Code -eq 0) {
+        foreach ($p in $listed.Text -split '\r?\n') {
+            $name=$p.Trim()
+            if ($name -and $name -match '^[A-Za-z0-9._-]+$') { $choices[$name]="AWS profile · $name" }
+        }
     }
-    $choices['@login']='Đăng nhập AWS qua trình duyệt'
+    $choices['@login']='Đăng nhập AWS qua trình duyệt (aws login)'
+    $choices['@key']='Đăng nhập bằng Access Key / Secret Key'
     $p=Read-Choice 'Chọn tài khoản AWS' $choices
     if (!$p) { return }
     if ($p -eq '@login') {
         $p='bdu-inf1003'
-        & $awsExe login --profile $p --region $region
-        if ($LASTEXITCODE) { throw 'Không thể đăng nhập AWS.' }
+        Show-Panel 1 'Đăng nhập AWS' @("Profile: $p  ·  Region: $region",'Trình duyệt sẽ mở để đăng nhập AWS. Nếu không tự mở, hãy copy đường link bên dưới.')
+        $prev=$ErrorActionPreference; $ErrorActionPreference='Continue'
+        try { & $awsExe login --profile $p --region $region; $loginCode=$LASTEXITCODE }
+        finally { $ErrorActionPreference=$prev }
+        if ($loginCode) {
+            [void](Read-Host 'Đăng nhập qua trình duyệt chưa thành công. Enter để thử lại hoặc chọn Access Key')
+            return Select-Account
+        }
+    } elseif ($p -eq '@key') {
+        $p='bdu-inf1003-key'
+        Show-Panel 1 'Đăng nhập AWS bằng Access Key' @("Lưu vào profile $p · Region mặc định $region")
+        $ak=(Read-Host 'AWS Access Key ID').Trim()
+        $skSec=Read-Host 'AWS Secret Access Key' -AsSecureString
+        $sk=[Net.NetworkCredential]::new('',$skSec).Password.Trim()
+        if (!$ak -or !$sk) {
+            [void](Read-Host 'Thiếu Access Key hoặc Secret Key. Enter để quay lại')
+            return Select-Account
+        }
+        $null=Invoke-Native $awsExe @('configure','set','aws_access_key_id',$ak,'--profile',$p)
+        $null=Invoke-Native $awsExe @('configure','set','aws_secret_access_key',$sk,'--profile',$p)
+        $null=Invoke-Native $awsExe @('configure','set','region',$region,'--profile',$p)
     }
     $env:AWS_PROFILE=$p
     foreach ($var in 'AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN') { Remove-Item "env:$var" -ErrorAction SilentlyContinue }
     try { $script:account=(Aws @('sts','get-caller-identity')).Account }
     catch {
         if ($p -eq 'bdu-inf1003') {
-            & $awsExe login --profile $p --region $region
-            if ($LASTEXITCODE) { throw 'Không thể đăng nhập lại AWS.' }
+            Show-Panel 1 'Đăng nhập lại AWS' @("Phiên $p đã hết hạn. Đang mở trình duyệt đăng nhập lại…")
+            $prev=$ErrorActionPreference; $ErrorActionPreference='Continue'
+            try { & $awsExe login --profile $p --region $region; $loginCode=$LASTEXITCODE }
+            finally { $ErrorActionPreference=$prev }
+            if ($loginCode) {
+                [void](Read-Host 'Không thể đăng nhập lại AWS. Enter để chọn lại')
+                return Select-Account
+            }
             $script:account=(Aws @('sts','get-caller-identity')).Account
         } else {
             [void](Read-Host 'Profile chưa đăng nhập hoặc đã hết phiên. Enter để chọn lại hoặc đăng nhập qua trình duyệt')
