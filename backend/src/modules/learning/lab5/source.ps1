@@ -43,18 +43,21 @@ function Hide-Secrets($text) {
 function Read-Evidence($dir) {
     $builder=New-Object Text.StringBuilder
     $files=Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object {
-        $_.Length -lt 512KB -and $_.Name -match '^(Dockerfile|package\.json|requirements\.txt|.*compose\.ya?ml|nginx.conf|.*\.(py|js|ts|jsx|tsx|html))$'
-    } | Sort-Object @{Expression={if ($_.Name -match 'Dockerfile|package|compose|requirements') {0} else {1}}},FullName
+        $_.Length -lt 512KB -and $_.Name -match '^(Dockerfile|package\.json|requirements\.txt|.*compose\.ya?ml|nginx\.conf|.*\.(py|js|ts|jsx|tsx|sh|conf|json|ya?ml|toml|ini|cfg|sql|html))$'
+    } | Sort-Object @{Expression={
+        if ($_.Name -match '^(Dockerfile|.*compose\.ya?ml|nginx\.conf|requirements\.txt|package\.json)$|\.sh$') { 0 }
+        elseif ($_.Extension -in '.py','.js','.ts','.jsx','.tsx','.conf','.json','.yml','.yaml','.toml','.ini','.cfg','.sql') { 1 }
+        else { 2 }
+    }},FullName
     foreach ($f in $files) {
-        $lines=[IO.File]::ReadAllLines($f.FullName) | Where-Object {
-            $_.Length -lt 600 -and $_ -match 'EXPOSE|FROM |CMD|gunicorn|uvicorn|ports:|\d+:\d+|image:|proxy|backend|frontend|/api|/health|/todos|app\.get|app\.route|flask|listen|process.env|os.getenv|s3_|bucket|mysql|DB_|scripts|start|build|vite|react|cors'
-        } | Select-Object -First 95
-        [void]$builder.AppendLine($f.FullName.Substring($dir.Length+1).Replace('\','/'))
-        [void]$builder.AppendLine(($lines -join "`n"))
-        if ($builder.Length -gt 39000) { break }
+        $rel=$f.FullName.Substring($dir.Length+1).Replace('\','/')
+        $content=[IO.File]::ReadAllText($f.FullName)
+        [void]$builder.AppendLine("=== $rel ===")
+        [void]$builder.AppendLine($content)
+        if ($builder.Length -gt 44000) { break }
     }
     $text=Hide-Secrets $builder.ToString()
-    $text.Substring(0,[math]::Min(39000,$text.Length))
+    $text.Substring(0,[math]::Min(44000,$text.Length))
 }
 function Invoke-JsonPost($uri,$body,$key='') {
     $headers=@{}
@@ -116,8 +119,8 @@ function Set-AppBindings($dir,$tier) {
         # Service Connect publishes the local endpoint to the task's hosts file.
         # Static proxy_pass lets nginx resolve it at startup using the OS resolver.
         $conf=Read-Source "$dir\nginx.conf"
-        if ($conf.Contains('set $backend_upstream ${BACKEND_URL};') -and $conf.Contains('proxy_pass $backend_upstream;')) {
-            Write-Source "$dir\nginx.conf" $conf.Replace('proxy_pass $backend_upstream;','proxy_pass ${BACKEND_URL};')
+        if ($conf -match 'set\s+\$backend_upstream\s+(\$\{[A-Z0-9_]+\});' -and $conf.Contains('proxy_pass $backend_upstream;')) {
+            Write-Source "$dir\nginx.conf" $conf.Replace('proxy_pass $backend_upstream;',"proxy_pass $($Matches[1]);")
         }
     }
     foreach ($f in Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object { $_.Extension -in '.js','.ts','.jsx','.tsx','.html','.py' -and $_.Length -lt 1MB }) {
@@ -171,8 +174,11 @@ function New-Backend($dir,$hint,$repair) {
     $pkg=Read-Source "$dir\package.json"
     $info=Read-Evidence $dir
     $port=8000
-    if ($docker -match '(?im)^\s*EXPOSE\s+(\d+)') { $port=[int]$Matches[1] }
-    elseif ($info -match '(?:\.listen\(\s*|--port\s+|(?:process\.env\.)?PORT\s*(?:\|\||\?\?|=)\s*)(\d{2,5})\b') { $port=[int]$Matches[1] }
+    $cmdPort=$null
+    if ($docker -match '(?im)^\s*(?:CMD|ENTRYPOINT)\b[^\r\n]*(?:--port(?:\s*=|\s+|["''],\s*["''])|-b(?:\s+|["''],\s*["''])[^:\s"'']*:)\s*(\d{2,5})\b') { $cmdPort=[int]$Matches[1] }
+    if ($cmdPort) { $port=$cmdPort }
+    elseif ($docker -match '(?im)^\s*EXPOSE\s+(\d+)') { $port=[int]$Matches[1] }
+    elseif ($info -match '(?:\.listen\(\s*|--port(?:\s*=|\s+|["''],\s*["''])|(?:process\.env\.)?PORT\s*(?:\|\||\?\?|=)\s*)(\d{2,5})\b') { $port=[int]$Matches[1] }
     elseif ($info -match '(?m)^\s*-\s*["'']?\d{2,5}:(\d{2,5})\b') { $port=[int]$Matches[1] }
     elseif ($pkg) { $port=3000 }
     if (($hint -is [int] -or $hint -is [long]) -and (!$docker -or $repair)) { $port=[int]$hint }
@@ -212,6 +218,50 @@ function Compress-Source($root) {
         }
     } finally { $archive.Dispose() }
 }
+function Find-ObservedVars($text) {
+    $vars=[Collections.Generic.List[string]]::new()
+    $patterns=@(
+        '(?:os\.getenv|os\.environ\.get)\(\s*["'']([A-Z][A-Z0-9_]{2,50})["'']'
+        'os\.environ\[\s*["'']([A-Z][A-Z0-9_]{2,50})["'']\s*\]'
+        'process\.env\.([A-Z][A-Z0-9_]{2,50})\b'
+        '(?m)^\s*ENV\s+([A-Z][A-Z0-9_]{2,50})='
+        '\$\{([A-Z][A-Z0-9_]{2,50})(?::-[^}]*)?\}'
+    )
+    foreach ($pat in $patterns) {
+        foreach ($m in [regex]::Matches($text,$pat)) {
+            $name=$m.Groups[1].Value
+            if (!$vars.Contains($name)) { $vars.Add($name) }
+        }
+    }
+    return @($vars)
+}
+function Resolve-EnvAliases($advice,$ev,$beInfo,$feInfo) {
+    $aliases=@{}
+    $denied='^(?:PATH|HOME|USER|SHELL|PWD|OLDPWD|IFS|TMP|TEMP|TMPDIR|LANG|LC_.*|LD_.*|PYTHONPATH|PYTHONUNBUFFERED|PYTHONDONTWRITEBYTECODE|NODE_ENV|NODE_OPTIONS|TZ|HOST|HOSTNAME|PORT)$'
+    $beVars=Find-ObservedVars $beInfo
+    $feVars=Find-ObservedVars $feInfo
+    $fallbacks=@{
+        DB_HOST='^(?:APP_)?(?:MYSQL|DB|DATABASE)_.*HOST$'
+        DB_PORT='^(?:APP_)?(?:MYSQL|DB|DATABASE)_.*PORT$'
+        DB_USER='^(?:APP_)?(?:MYSQL|DB|DATABASE)_.*USER(?:NAME)?$'
+        DB_PASSWORD='^(?:APP_)?(?:MYSQL|DB|DATABASE)_.*(?:PASSWORD|PASS|PWD)$'
+        DB_NAME='^(?:APP_)?(?:MYSQL|DB|DATABASE)_.*(?:NAME|SCHEMA|DATABASE|DB)$'
+        S3_BUCKET='^(?:S3|STORAGE|AWS_S3)_.*BUCKET(?:_NAME)?$'
+        S3_PREFIX='^(?:S3|STORAGE|AWS_S3)_.*(?:PREFIX|KEY_PREFIX)$'
+        AWS_REGION='^(?:S3|STORAGE)_.*REGION$'
+        BACKEND_URL='^(?:BACKEND|API|UPSTREAM)_[A-Z0-9_]*(?:URL|ORIGIN|HOST|ENDPOINT)$'
+    }
+    foreach ($k in 'DB_HOST','DB_NAME','DB_USER','DB_PASSWORD','DB_PORT','S3_BUCKET','S3_PREFIX','AWS_REGION','BACKEND_URL') {
+        $v=$advice.env.$k
+        if (!$v) {
+            $pool=if ($k -eq 'BACKEND_URL') { $feVars } else { $beVars }
+            $v=$pool | Where-Object { $_ -cne $k -and $_ -cmatch $fallbacks[$k] } | Select-Object -First 1
+        }
+        if ($v -is [string] -and $v -cmatch '^[A-Z][A-Z0-9_]{1,50}$' -and $v -cnotmatch $denied -and $ev.Contains($v) -and $v -cne $k -and
+            ($k -ne 'DB_PASSWORD' -or $v -match '(PASSWORD|PASS|PWD|SECRET)')) { $aliases[$k]=$v }
+    }
+    return $aliases
+}
 function Prepare-Source($failure='') {
     $raw=Join-Path $work 'raw'
     if (!(Test-Path -LiteralPath $raw)) { Expand-Source $state.source $raw }
@@ -223,6 +273,7 @@ function Prepare-Source($failure='') {
     $be=Find-Tier $raw be $advice.backend
     if ($fe -eq $be) { throw 'Cần tách thư mục frontend và backend.' }
     $info=Read-Evidence $be
+    $feInfo=Read-Evidence $fe
     $root=Join-Path $work $state.revision
     Copy-Tree $fe "$root\fe"
     Copy-Tree $be "$root\be"
@@ -231,17 +282,11 @@ function Prepare-Source($failure='') {
     if ($port -lt 1 -or $port -gt 65535 -or $fp -lt 1 -or $fp -gt 65535) { throw 'Cổng ứng dụng không hợp lệ.' }
     Set-AppBindings "$root\fe" fe
     Set-AppBindings "$root\be" be
-    $aliases=@{}
-    foreach ($k in 'DB_HOST','DB_NAME','DB_USER','DB_PASSWORD','DB_PORT','S3_BUCKET','S3_PREFIX','BACKEND_URL') {
-        $v=$advice.env.$k
-        if (!$v -and $k.StartsWith('DB_') -and $info.Contains($k.Replace('DB_','MYSQL_'))) { $v=$k.Replace('DB_','MYSQL_') }
-        if ($v -is [string] -and $v -cmatch '^(?:MYSQL_|DATABASE_|DB_|S3_|BACKEND_|API_)[A-Z0-9_]{1,45}$' -and $ev.Contains($v) -and $v -cne $k -and
-            ($k -ne 'DB_PASSWORD' -or $v -match '(PASSWORD|PASS|PWD)$')) { $aliases[$k]=$v }
-    }
+    $aliases=Resolve-EnvAliases $advice $ev $info $feInfo
     $health=Get-Probe $advice.health '(/api/health|/health)' $info 'API'
     $db=Get-Probe $advice.dbProbe '(/api/(?:todos|products|items|users|db-health))\b' $info 'truy vấn MySQL'
     $s3=''
-    if ($info -match 's3[_\.-]|boto3|aws-sdk/client-s3|S3Client') {
+    if ($info -match 's3[_\.-]|boto3|aws-sdk/client-s3|S3Client|STORAGE_BUCKET') {
         $s3=Get-Probe $advice.s3Probe '(/api/(?:images|photos|files))\b' $info 'đọc ảnh S3'
     }
     $state.plan=@{port=$port;frontendPort=$fp;health=$health;dbProbe=$db;s3Probe=$s3;env=$aliases}

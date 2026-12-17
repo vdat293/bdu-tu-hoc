@@ -93,7 +93,7 @@ export default function Lab5Page() {
               <h2 className={styles.heading}>Chuẩn bị trước khi chạy</h2>
               <ol className={styles.steps}>
                 <li>Dùng tài khoản AWS có quyền tạo mạng, IAM, CloudFormation, RDS, EC2, ECR, ECS, CodeBuild và S3.</li>
-                <li>Tạo sẵn bucket S3 lưu ảnh trong vùng triển khai. Mặc định là Singapore.</li>
+                <li>Nhập tên bucket S3 (tạo mới tự động cùng lab hoặc dùng bucket sẵn có) và chọn thư mục/ảnh muốn đẩy lên S3.</li>
                 <li>Chuẩn bị thư mục hoặc ZIP chứa frontend và backend của bạn. Chỉ dùng mã nguồn tin cậy và dữ liệu mẫu.</li>
               </ol>
               <p>Nhấp đúp file, đăng nhập AWS rồi dùng ↑ ↓ và Enter để chọn. Bạn có thể dùng AI BDU, key DeepSeek cá nhân hoặc phân tích cục bộ. Khi dùng AI, các đoạn mã và log đã lọc được gửi tới DeepSeek.</p>

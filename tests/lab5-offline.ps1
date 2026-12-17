@@ -121,6 +121,35 @@ Write-Source "$source\frontend\Dockerfile" "FROM nginx`nEXPOSE 8081"
 $state.source=$source
 Prepare-Source
 Assert-True ($state.plan.port -eq 8010 -and $state.plan.frontendPort -eq 8081) 'Dockerfile'
+$custom=Join-Path $homeLab 'custom-env'
+[void][IO.Directory]::CreateDirectory("$custom\frontend")
+[void][IO.Directory]::CreateDirectory("$custom\backend")
+Write-Source "$custom\frontend\Dockerfile" "FROM nginx:alpine`nENV UPSTREAM_API_ORIGIN=http://backend:8089`nEXPOSE 80"
+Write-Source "$custom\frontend\nginx.conf" "server {`n set `$backend_upstream `${UPSTREAM_API_ORIGIN};`n location /api/ { proxy_pass `$backend_upstream; }`n}"
+Write-Source "$custom\frontend\index.html" '<h1>ok</h1>'
+Write-Source "$custom\backend\Dockerfile" "FROM python:3.12-slim`nEXPOSE 8000`nCMD [`"uvicorn`",`"main:app`",`"--host`",`"0.0.0.0`",`"--port`",`"8080`"]"
+Write-Source "$custom\backend\main.py" @'
+import os
+APP_MYSQL_HOST = os.getenv("APP_MYSQL_HOST", "127.0.0.1")
+APP_MYSQL_PORT = os.getenv("APP_MYSQL_PORT", "3306")
+APP_MYSQL_USER = os.getenv("APP_MYSQL_USER", "root")
+APP_MYSQL_PASS = os.getenv("APP_MYSQL_PASS", "123")
+APP_MYSQL_SCHEMA = os.getenv("APP_MYSQL_SCHEMA", "todo_db")
+STORAGE_BUCKET_NAME = os.getenv("STORAGE_BUCKET_NAME", "")
+STORAGE_OBJECT_PREFIX = os.getenv("STORAGE_OBJECT_PREFIX", "anh/")
+STORAGE_REGION = os.getenv("STORAGE_REGION", "ap-southeast-1")
+# /api/health /api/todos /api/images
+'@
+$state.ai='3'
+$state.source=$custom
+Clear-Work
+[void][IO.Directory]::CreateDirectory($work)
+Prepare-Source
+Assert-True ($state.plan.port -eq 8080) 'CMD port overrides stale EXPOSE'
+Assert-True ($state.plan.env.DB_HOST -eq 'APP_MYSQL_HOST' -and $state.plan.env.DB_PASSWORD -eq 'APP_MYSQL_PASS' -and $state.plan.env.DB_NAME -eq 'APP_MYSQL_SCHEMA') 'Custom DB env aliases'
+Assert-True ($state.plan.env.S3_BUCKET -eq 'STORAGE_BUCKET_NAME' -and $state.plan.env.S3_PREFIX -eq 'STORAGE_OBJECT_PREFIX' -and $state.plan.env.AWS_REGION -eq 'STORAGE_REGION') 'Custom S3 env aliases'
+Assert-True ($state.plan.env.BACKEND_URL -eq 'UPSTREAM_API_ORIGIN') 'Custom FE upstream alias'
+$state.source=$source
 $script:round=0
 function Aws($arguments) {
     if ($arguments[1] -eq 'list-object-versions' -and $script:round++ -eq 0) {
@@ -139,17 +168,28 @@ Assert-Throws { Clear-LabImages }
 function Aws { return @{Stacks=@(@{StackName='wrong'})} }
 Assert-Throws { Get-Stack base }
 function Aws($arguments) {
-    if ($arguments[1] -eq 'list-buckets') { return @{Buckets=$script:bucketsTest} }
-    if ($arguments[1] -ne 'head-bucket') { throw 'Unexpected command' }
+    if ($arguments[1] -eq 'head-bucket') {
+        if ($script:bucketState -eq 'missing') { throw 's3api head-bucket | 404 Not Found' }
+        if ($script:bucketState -eq 'foreign') { throw 's3api head-bucket | 403 Forbidden' }
+        return @{}
+    }
+    if ($arguments[1] -eq 'get-bucket-location') { return @{LocationConstraint=$region} }
+    throw 'Unexpected command'
 }
-function Read-Host { return '0' }
-function Read-Choice($title,$choices) { return @($choices.Keys)[1] }
-$script:bucketsTest=@()
-Assert-True (!(Select-Bucket)) 'Missing bucket'
-$script:bucketsTest=@(@{Name='first'})
-Assert-True ((Select-Bucket) -eq 'first') 'Single bucket'
-$script:bucketsTest+=@{Name='second'}
-Assert-True ((Select-Bucket) -eq 'second') 'Multiple buckets'
+function Read-Host { return $script:bucketInput }
+$script:bucketInput='0'
+Assert-True (!(Select-Bucket 'abcdef1234')) 'Back from bucket'
+$script:bucketInput=''
+$script:bucketState='missing'
+$pickedNew=Select-Bucket 'abcdef1234'
+Assert-True ($pickedNew.name -eq 'bdu-lab5-abcdef1234-9012' -and $pickedNew.managed -eq $true) 'Auto-created bucket'
+$script:bucketInput='existing-bucket'
+$script:bucketState='owned'
+$pickedOld=Select-Bucket 'abcdef1234'
+Assert-True ($pickedOld.name -eq 'existing-bucket' -and $pickedOld.managed -eq $false) 'Existing bucket'
+$state | Add-Member -Force -NotePropertyMembers @{managedBucket=$true;bucket='bdu-lab5-abcdef1234-9012'}
+Assert-True ((New-Base).Resources.Contains('StorageBucket')) 'Managed S3 in base'
+$state.managedBucket=$false
 function Aws($arguments) {
     if ($arguments[1] -eq 'get-caller-identity') { return @{Account='not-the-owner'} }
     throw 'Unexpected call'
@@ -169,7 +209,8 @@ function Read-Choice($title,$choices) {
 }
 function Get-Networks { return '172.31.0.0/16' }
 function Get-Placement { @{db='db.t3.micro';ami='ami-test';zones=@('ap-southeast-1a','ap-southeast-1b')} }
-function Select-Bucket { 'existing' }
+function Select-Bucket { @{name='existing';managed=$false} }
+function Select-Media { '' }
 function Read-Host($message) {
     if ($message -match 'YES') { return 'YES' }
     if ($message -match 'ZIP') { return $script:source }

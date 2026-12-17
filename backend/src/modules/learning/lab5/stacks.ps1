@@ -138,15 +138,16 @@ function Remove-Build {
     }
     Remove-Stack build
 }
-function Clear-LabImages {
-    $prefix=Get-Prefix
+function Clear-LabImages([switch]$AllInManaged) {
+    $prefix=if ($AllInManaged -and $state.managedBucket) { '' } else { Get-Prefix }
     if ($state.runId -cnotmatch '^[a-f0-9]{10}$' -or !$state.bucket) { throw 'Thông tin lượt lab không hợp lệ.' }
-    $common=@('--bucket',$state.bucket,'--expected-bucket-owner',$account,'--prefix',$prefix,'--no-paginate')
+    $common=@('--bucket',$state.bucket,'--expected-bucket-owner',$account,'--no-paginate')
+    if ($prefix) { $common+=@('--prefix',$prefix) }
     do {
         $page=Aws (@('s3api','list-object-versions')+$common) 'NoSuchBucket'
         $objects=@(foreach ($entry in @($page.Versions)+@($page.DeleteMarkers)) {
             if (!$entry) { continue }
-            if (!$entry.Key.StartsWith($prefix,[StringComparison]::Ordinal)) { throw 'Ngoài phạm vi lab.' }
+            if ($prefix -and !$entry.Key.StartsWith($prefix,[StringComparison]::Ordinal)) { throw 'Ngoài phạm vi lab.' }
             $obj=@{Key=$entry.Key}
             if ($entry.VersionId) { $obj.VersionId=$entry.VersionId }
             $obj
@@ -172,7 +173,11 @@ function Clear-Work {
 function Remove-Lab {
     if ($state.account -ne (Aws @('sts','get-caller-identity')).Account -or $state.region -ne $region) { throw 'Sai tài khoản hoặc Region.' }
     Write-Warning "XÓA VĨNH VIỄN toàn bộ tài nguyên, RDS và ảnh của lab $($state.runId) · $account · $region"
-    Write-Host "Giữ bucket $($state.bucket) và dữ liệu ngoài $(Get-Prefix). Không tạo bản sao RDS."
+    if ($state.managedBucket) {
+        Write-Host "Bucket $($state.bucket) do lab tạo sẽ được làm rỗng và xóa cùng stack base. Không tạo bản sao RDS."
+    } else {
+        Write-Host "Giữ bucket $($state.bucket) và dữ liệu ngoài $(Get-Prefix). Không tạo bản sao RDS."
+    }
     if ((Read-Host 'Nhập DELETE để xác nhận') -cne 'DELETE') { return }
     Start-Board 'Dọn tài nguyên'
     $state.phase='cleanup'
@@ -185,7 +190,16 @@ function Remove-Lab {
         try {
             Write-Stage "Kiểm tra $part"
             switch ($part) {
-                'images' { if (!(Get-Stack compute)) { Clear-LabImages } else { throw 'Chờ compute dừng.' } }
+                'base' {
+                    if ($state.managedBucket) {
+                        if (!(Get-Stack compute)) { Clear-LabImages -AllInManaged } else { throw 'Chờ compute dừng.' }
+                    }
+                    Remove-Stack base
+                }
+                'images' {
+                    if ($state.managedBucket) { continue }
+                    if (!(Get-Stack compute)) { Clear-LabImages } else { throw 'Chờ compute dừng.' }
+                }
                 'build' { Remove-Build }
                 'local' { Clear-Work }
                 default { Remove-Stack $part }

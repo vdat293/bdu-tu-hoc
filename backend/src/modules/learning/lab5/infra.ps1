@@ -89,6 +89,17 @@ function New-Base {
         $previous=$sg
     }
     foreach ($key in 'Vpc','AppTable','AppTableB') { Output $key (Ref $key) }
+    if ($state.managedBucket) {
+        Resource StorageBucket S3::Bucket @{
+            BucketName=$state.bucket
+            PublicAccessBlockConfiguration=@{BlockPublicAcls=$true;IgnorePublicAcls=$true;BlockPublicPolicy=$true;RestrictPublicBuckets=$true}
+            BucketEncryption=@{ServerSideEncryptionConfiguration=@(@{ServerSideEncryptionByDefault=@{SSEAlgorithm='AES256'}})}
+            Tags=(Tags $state.bucket)
+        }
+        $t.Resources.StorageBucket.DeletionPolicy='Delete'
+        $t.Resources.StorageBucket.UpdateReplacePolicy='Delete'
+        Output Bucket (Ref StorageBucket)
+    }
     Resource Password SecretsManager::Secret @{GenerateSecretString=@{ExcludePunctuation=$true;PasswordLength=32}}
     Output Password (Ref Password)
     return $t

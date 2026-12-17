@@ -1,20 +1,53 @@
-function Select-Bucket {
+function Select-Bucket($runId='') {
+    $defaultName=if ($runId) { "bdu-lab5-$runId-$($account.Substring([Math]::Max(0,$account.Length-4)))" } else { "bdu-lab5-$($account.Substring([Math]::Max(0,$account.Length-4)))" }
     while ($true) {
-        $buckets=[ordered]@{}
-        $available=Aws @('s3api','list-buckets','--bucket-region',$region)
-        foreach ($bucket in $available.Buckets) {
-            if ($bucket.Name -like 'bdu-lab5-*-build-stage-*') { continue }
-            try { $null=Aws @('s3api','head-bucket','--bucket',$bucket.Name,'--expected-bucket-owner',$account) }
-            catch {
-                if ($_.Exception.Message -match '403|404|Forbidden|AccessDenied|Not Found') { continue }
-                throw
-            }
-            $buckets[$bucket.Name]=$bucket.Name
+        $raw=(Read-Host "Tên bucket S3 mới hoặc đã có [Enter = $defaultName · 0 quay lại]").Trim().ToLowerInvariant()
+        if ($raw -eq '0') { return }
+        $name=if ($raw) { $raw } else { $defaultName }
+        if ($name -cnotmatch '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$' -or $name -match '\.\.|^\d+\.\d+\.\d+\.\d+$') {
+            Write-Warning 'Tên bucket S3 dài 3–63 ký tự, chỉ dùng chữ thường, số, gạch nối hoặc dấu chấm.'
+            continue
         }
-        if ($buckets.Count -eq 1) { return @($buckets.Keys)[0] }
-        if ($buckets.Count) { return Read-Choice "Chọn bucket S3 lưu ảnh · $region" $buckets }
-        Write-Host "Tạo trước bucket lưu ảnh trong $region tại https://s3.console.aws.amazon.com/s3/buckets"
-        if ((Read-Host 'Enter kiểm tra lại · 0 quay lại') -eq '0') { return }
+        try {
+            $null=Aws @('s3api','head-bucket','--bucket',$name)
+            try { $null=Aws @('s3api','head-bucket','--bucket',$name,'--expected-bucket-owner',$account) }
+            catch {
+                Write-Warning "Bucket $name đã thuộc tài khoản AWS khác. Hãy chọn tên khác."
+                continue
+            }
+            $loc=(Aws @('s3api','get-bucket-location','--bucket',$name)).LocationConstraint
+            $bucketRegion=if ($loc) { $loc } else { 'us-east-1' }
+            if ($bucketRegion -ne $region) {
+                Write-Warning "Bucket $name đang ở vùng $bucketRegion, khác vùng triển khai $region."
+                continue
+            }
+            return @{name=$name;managed=$false}
+        } catch {
+            if ($_.Exception.Message -match '404|Not Found|NoSuchBucket') {
+                return @{name=$name;managed=$true}
+            }
+            if ($_.Exception.Message -match '403|Forbidden|AccessDenied') {
+                Write-Warning "Bucket $name đã tồn tại ở tài khoản khác hoặc không đủ quyền. Hãy chọn tên khác."
+                continue
+            }
+            throw
+        }
+    }
+}
+function Select-Media {
+    while ($true) {
+        $raw=(Read-Host 'Thư mục hoặc file ảnh muốn đẩy lên S3 [Enter = ảnh mẫu trong nguồn · 0 quay lại]').Trim().Trim('"')
+        if ($raw -eq '0') { return $null }
+        if (!$raw) { return '' }
+        $item=Get-Item -LiteralPath $raw -ErrorAction SilentlyContinue
+        if (!$item) {
+            Write-Warning 'Không tìm thấy thư mục hoặc file ảnh.'
+            continue
+        }
+        if ($item.PSIsContainer -or $item.Extension -match '^\.(jpg|jpeg|png|webp|gif)$') {
+            return $item.FullName
+        }
+        Write-Warning 'Chỉ hỗ trợ thư mục hoặc file ảnh (.jpg, .jpeg, .png, .webp, .gif).'
     }
 }
 function Get-Placement {
@@ -97,11 +130,22 @@ function Test-App($base,$compute) {
     throw "Frontend / Backend · $reason"
 }
 function Send-Samples {
+    $prefix=Get-Prefix
+    if ($state.media -and (Test-Path -LiteralPath $state.media)) {
+        $item=Get-Item -LiteralPath $state.media
+        if ($item.PSIsContainer) {
+            $null=Aws @('s3','sync',$item.FullName,"s3://$($state.bucket)/$prefix",'--only-show-errors','--no-follow-symlinks',
+                '--exclude','*','--include','*.jpg','--include','*.jpeg','--include','*.png','--include','*.webp','--include','*.gif')
+        } else {
+            $null=Aws @('s3','cp',$item.FullName,"s3://$($state.bucket)/$prefix$($item.Name)",'--only-show-errors')
+        }
+        return
+    }
     $folder=Get-ChildItem -LiteralPath "$work\raw" -Directory -Recurse | Where-Object Name -eq 'sample-images' | Sort-Object { $_.FullName.Length } | Select-Object -First 1
     $seed=Join-Path $work "$($state.revision)\be\seed"
     foreach ($dir in $folder.FullName,$seed) {
         if (!$dir -or !(Test-Path -LiteralPath $dir -PathType Container)) { continue }
-        $null=Aws @('s3','sync',$dir,"s3://$($state.bucket)/$(Get-Prefix)",'--only-show-errors','--no-follow-symlinks',
+        $null=Aws @('s3','sync',$dir,"s3://$($state.bucket)/$prefix",'--only-show-errors','--no-follow-symlinks',
             '--exclude','*','--include','*.jpg','--include','*.jpeg','--include','*.png','--include','*.webp','--include','*.gif','--no-overwrite')
     }
 }
@@ -137,8 +181,12 @@ function Test-NameConflict($config,$mode) {
     }
 }
 function Start-Lab($mode) {
+    $id=[guid]::NewGuid().ToString('N').Substring(0,10)
     $page='config'
     $source=''
+    $bucket=''
+    $managedBucket=$false
+    $media=''
     while ($page -ne 'review') {
         switch ($page) {
             'config' {
@@ -157,12 +205,19 @@ function Start-Lab($mode) {
                 if ($config) { $page='bucket' }
             }
             'bucket' {
-                Show-Panel 3 'Bucket lưu ảnh' @("Đang tìm bucket S3 tại $regionLabel")
-                $bucket=Select-Bucket
-                $page=if ($bucket) { 'source' } else { 'config' }
+                Show-Panel 3 'Bucket S3 và ảnh mẫu' @("Region  /  $regionLabel",'Bucket mới sẽ được tạo tự động cùng hạ tầng lab và xóa sạch khi dọn.','1) Nhập tên bucket S3    2) Chọn thư mục hoặc file ảnh muốn đẩy lên S3.')
+                $picked=Select-Bucket $id
+                if (!$picked) { $page='config'; continue }
+                $bucket=if ($picked -is [string]) { $picked } else { $picked.name }
+                $managedBucket=if ($picked -is [string]) { $false } else { [bool]$picked.managed }
+                $pickedMedia=Select-Media
+                if ($null -eq $pickedMedia) { continue }
+                $media=$pickedMedia
+                $page='source'
             }
             'source' {
-                Show-Panel 4 'Mã nguồn ứng dụng' @("S3  /  $bucket",'Thư mục hoặc ZIP có frontend và backend. Bản gốc sẽ được giữ nguyên.','Nhập 0 để quay lại cấu hình.')
+                $bucketNote=if ($managedBucket) { "$bucket (tạo mới)" } else { "$bucket (dùng sẵn)" }
+                Show-Panel 4 'Mã nguồn ứng dụng' @("S3  /  $bucketNote",'Thư mục hoặc ZIP có frontend và backend. Bản gốc sẽ được giữ nguyên.','Nhập 0 để quay lại cấu hình.')
                 if ($source) { Write-Host "   Enter để giữ $source" }
                 $path=(Read-Host 'Kéo thả thư mục hoặc ZIP của bạn vào đây').Trim().Trim('"')
                 if ($path -eq '0' -or (!$path -and !$source)) { $page='config'; continue }
@@ -187,19 +242,22 @@ function Start-Lab($mode) {
     }
     Show-Panel 5 'Kiểm tra điều kiện triển khai' @("AWS $account  /  $regionLabel",'Đang kiểm tra vùng sẵn sàng, RDS và AMI…')
     $placement=Get-Placement
-    $id=[guid]::NewGuid().ToString('N').Substring(0,10)
-    $prefixCheck=Aws @('s3api','list-object-versions','--bucket',$bucket,'--prefix',"bdu-lab/$id/images/",'--expected-bucket-owner',$account,'--max-keys','1','--no-paginate')
-    if ($prefixCheck.Versions -or $prefixCheck.DeleteMarkers) { throw 'Prefix của lượt lab đã có dữ liệu. Hãy tạo lượt khác.' }
+    if (!$managedBucket) {
+        $prefixCheck=Aws @('s3api','list-object-versions','--bucket',$bucket,'--prefix',"bdu-lab/$id/images/",'--expected-bucket-owner',$account,'--max-keys','1','--no-paginate')
+        if ($prefixCheck.Versions -or $prefixCheck.DeleteMarkers) { throw 'Prefix của lượt lab đã có dữ liệu. Hãy tạo lượt khác.' }
+    }
     Write-Stage 'Kiểm tra tên tài nguyên Bài 3'
     $suffix=Test-NameConflict $config $mode
-    Show-Panel 5 'Xác nhận triển khai' @($models[$mode],"AWS  /  $account  ·  $regionLabel","Mạng  /  $($config.Vpc)  ·  $($config.Cidr)","S3  /  $bucket","Nguồn  /  $source","Lab  /  $id")
+    $s3Summary=if ($managedBucket) { "$bucket (tạo mới)" } else { $bucket }
+    $mediaSummary=if ($media) { $media } else { 'Ảnh mẫu trong mã nguồn (nếu có)' }
+    Show-Panel 5 'Xác nhận triển khai' @($models[$mode],"AWS  /  $account  ·  $regionLabel","Mạng  /  $($config.Vpc)  ·  $($config.Cidr)","S3  /  $s3Summary","Ảnh  /  $mediaSummary","Nguồn  /  $source","Lab  /  $id")
     if ($suffix) { Write-Warning "Tên đã dùng hoặc không đủ quyền kiểm tra. Thêm hậu tố -$id cho tên cần duy nhất." }
     Write-Warning 'Website HTTP công khai. RDS, NAT, IPv4, CodeBuild, ECR, máy chủ và ALB có thể phát sinh phí cho tới khi dọn.'
     if ((Read-Host 'Nhập YES để triển khai') -cne 'YES') { return }
     Set-RunPaths $id
     [void][IO.Directory]::CreateDirectory($work)
     $script:state=[pscustomobject]@{
-        account=$account;region=$region;runId=$id;config=$config;source=$source;bucket=$bucket;ai=$ai
+        account=$account;region=$region;runId=$id;config=$config;source=$source;bucket=$bucket;managedBucket=$managedBucket;media=$media;ai=$ai
         parallel=$true;suffix=$suffix
         mode=$mode;alb=($mode -in 2,4);ecs=($mode -gt 2);phase='prepare';plan=$null;ami=$placement.ami
         dbClass=$placement.db;zones=$placement.zones;revision='r0';retries=0;feBuild='';beBuild='';built=$false
@@ -227,6 +285,32 @@ function Select-Lab {
     $script:state=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($stateFile))
     if ($state.runId -cne $id -or $state.account -ne $account -or $state.region -ne $region) { throw 'Sai thông tin lượt lab.' }
     return $true
+}
+function Get-Ec2FailureLogs($compute) {
+    $out=''
+    try {
+        foreach ($tier in 'Be','Fe') {
+            $id=$compute."${tier}Instance"
+            if ($state.alb -and $compute."${tier}Group") {
+                $groups=(Aws @('autoscaling','describe-auto-scaling-groups','--auto-scaling-group-names',$compute."${tier}Group")).AutoScalingGroups
+                $id=$groups.Instances | Where-Object LifecycleState -eq 'InService' | Select-Object -ExpandProperty InstanceId -First 1
+            }
+            if (!$id) { continue }
+            $online=(Aws @('ssm','describe-instance-information','--filters',"Key=InstanceIds,Values=$id")).InstanceInformationList
+            if ($online.PingStatus -notcontains 'Online') { continue }
+            $cmd=Send-Aws ssm send-command @{InstanceIds=@($id);DocumentName='AWS-RunShellScript';Parameters=@{commands=@('docker ps -a --format "{{.Names}} {{.Status}} {{.Ports}}" 2>&1 || true','docker logs --tail 25 app 2>&1 || true')}}
+            for ($i=0;$i -lt 6;$i++) {
+                Start-Sleep -Seconds 2
+                $res=Aws @('ssm','get-command-invocation','--instance-id',$id,'--command-id',$cmd.Command.CommandId) 'InvocationDoesNotExist'
+                if ($res.Status -in 'Success','Failed','TimedOut') {
+                    if ($res.StandardOutputContent) { $out+="`n[$tier $id]`n$($res.StandardOutputContent)" }
+                    break
+                }
+            }
+        }
+    } catch {}
+    if ($out) { return Hide-Secrets $out }
+    return ''
 }
 function Invoke-Deployment {
     Start-Board 'Triển khai trên AWS'
@@ -302,6 +386,8 @@ function Invoke-Deployment {
             if ($state.ecs -and $compute.Logs) {
                 $logs=Aws @('logs','filter-log-events','--log-group-name',$compute.Logs,'--limit','20','--no-paginate')
                 $failure+="`n"+($logs.events.message -join "`n")
+            } elseif (!$state.ecs -and $compute) {
+                $failure+=Get-Ec2FailureLogs $compute
             }
             Remove-Stack compute
             $state.built=$false
