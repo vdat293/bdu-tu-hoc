@@ -125,6 +125,43 @@ function Resolve-Topology($raw,$existingNets) {
     }
     return [pscustomobject]@{summary=[string]$raw.summary;vpcs=$vpcs;links=$links;blocked=$blocked}
 }
+function Initialize-LinkKeyPairs($topo) {
+    $dir=if ($env:BDU_BATCH_FILE -and (Test-Path -LiteralPath $env:BDU_BATCH_FILE)) { Split-Path -Parent $env:BDU_BATCH_FILE } else { Split-Path -Parent $stateFile }
+    $existing=@()
+    try { $existing=@(Aws @('ec2','describe-key-pairs','--query','KeyPairs[].KeyName')) } catch {}
+    $keys=@()
+    foreach ($v in $topo.vpcs) {
+        $baseName="$($v.name)-key".ToLowerInvariant()
+        $keyName=if ($baseName -in $existing) { "$baseName-$($state.runId)" } else { $baseName }
+        $pem=Join-Path $dir "$keyName.pem"
+        Write-Stage "Tạo Key Pair $keyName -> $pem"
+        $resp=Aws @('ec2','create-key-pair','--key-name',$keyName,'--key-type','rsa','--key-format','pem')
+        [IO.File]::WriteAllText($pem,$resp.KeyMaterial.Replace("`r",''),$utf8)
+        try {
+            $null=Invoke-Native icacls.exe @($pem,'/inheritance:r')
+            $null=Invoke-Native icacls.exe @($pem,'/grant:r',"$($env:USERNAME):(R)")
+        } catch {}
+        $v | Add-Member -Force -NotePropertyName keyName -NotePropertyValue $keyName
+        $v | Add-Member -Force -NotePropertyName keyFile -NotePropertyValue $pem
+        $keys+=[pscustomobject]@{vpc=$v.name;name=$keyName;file=$pem}
+    }
+    $state | Add-Member -Force -NotePropertyName linkKeys -NotePropertyValue $keys
+    Save-State
+}
+function Remove-LinkKeyPairs {
+    foreach ($k in @($state.linkKeys)) {
+        if (!$k) { continue }
+        if ($k.name) {
+            Write-Stage "Xóa Key Pair $($k.name)"
+            $null=Aws @('ec2','delete-key-pair','--key-name',$k.name) 'InvalidKeyPair'
+        }
+        if ($k.file -and (Test-Path -LiteralPath $k.file)) {
+            Remove-Item -LiteralPath $k.file -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $state | Add-Member -Force -NotePropertyName linkKeys -NotePropertyValue @()
+    Save-State
+}
 function New-Topology($base,$mode,$topo) {
     $t=New-Template "INF1003 custom multi-VPC $mode topology"
     $mainName=$state.config.Vpc
@@ -149,15 +186,20 @@ function New-Topology($base,$mode,$topo) {
             Resource "${id}Sub$z" EC2::Subnet @{VpcId=(Ref $id);AvailabilityZone=$state.zones[[int]($z -eq 'B')];CidrBlock=(Get-Subnet $v.cidr Public $z);Tags=(Tags "$($v.name)-$($z.ToLowerInvariant())")}
             Resource "${id}Assoc$z" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref "${id}Sub$z");RouteTableId=(Ref "${id}Rt")}
         }
-        Resource "${id}Sg" EC2::SecurityGroup @{VpcId=(Ref $id);GroupDescription="ICMP and probe for $($v.name)";Tags=(Tags "$($v.name)-sg")}
+        Resource "${id}Sg" EC2::SecurityGroup @{
+            VpcId=(Ref $id);GroupDescription="ICMP, SSH and probe for $($v.name)";Tags=(Tags "$($v.name)-sg")
+            SecurityGroupIngress=@(@{IpProtocol='tcp';FromPort=22;ToPort=22;CidrIp='0.0.0.0/0'})
+        }
         $ec2Props=@{
             ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref ProbeProfile);Tags=(Tags "$($v.name)-ec2")
             NetworkInterfaces=@(@{DeviceIndex='0';AssociatePublicIpAddress=$true;SubnetId=(Ref "${id}SubA");GroupSet=@((Ref "${id}Sg"))})
         }
+        if ($v.keyName) { $ec2Props.KeyName=$v.keyName }
         Resource "${id}Probe" EC2::Instance $ec2Props @("${id}Inet","${id}AssocA")
         Output "Probe${i}Name" $v.name
         Output "Probe${i}Id" (Ref "${id}Probe")
         Output "Probe${i}Ip" (Attr "${id}Probe" PrivateIp)
+        Output "Probe${i}PubIp" (Attr "${id}Probe" PublicIp)
         $nodes[$v.name]=@{
             isMain=$false;index=$i;id=$id;name=$v.name;cidr=$v.cidr;vpcId=(Ref $id)
             tables=@((Ref "${id}Rt"));subnets=@((Ref "${id}SubA"),(Ref "${id}SubB"));sg=(Ref "${id}Sg");probe="${id}Probe"
@@ -266,6 +308,20 @@ function Test-Topology($link,$compute) {
         foreach ($line in ($res.StandardOutputContent -split '\r?\n' | Where-Object { $_ })) { Write-Stage $line }
     }
     Write-Stage "Kiểm tra toàn bộ ma trận ping ($($link.Method)) thành công!"
+    Write-Host ''
+    Write-Host '  === Lệnh SSH vào từng máy EC2 mới tạo ===' -ForegroundColor Cyan
+    for ($i=0; $i -lt $count; $i++) {
+        $n=$link."Probe${i}Name"
+        $pub=$link."Probe${i}PubIp"
+        $priv=$link."Probe${i}Ip"
+        $k=@($state.linkKeys) | Where-Object vpc -eq $n | Select-Object -First 1
+        if ($k -and $pub) {
+            Write-Host "  $n (Private $priv): ssh -i `"$($k.file)`" ec2-user@$pub" -ForegroundColor White
+        } elseif ($pub) {
+            Write-Host "  $n (Private $priv · Public $pub · SSM Online)" -ForegroundColor White
+        }
+    }
+    if ($beIp) { Write-Host "  $mainName (Backend Private IP): $beIp" -ForegroundColor DarkGray }
 }
 function Read-NetworkPlan($mode) {
     $mainName=$state.config.Vpc
@@ -320,6 +376,8 @@ function Connect-Lab($mode,$base,$compute) {
         Write-Warning "Các VPC mới, EC2 probe và $mode có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
         Start-Board "Kết nối VPC · $mode"
         Remove-Stack link
+        Remove-LinkKeyPairs
+        Initialize-LinkKeyPairs $plan.topo
         $state | Add-Member -Force -NotePropertyName linkTopo -NotePropertyValue $plan.topo
         Save-State
         Start-Stack link (New-Topology $base $mode $plan.topo)
@@ -332,6 +390,7 @@ function Connect-Lab($mode,$base,$compute) {
         if ((Read-Host "Nhập $mode để tiếp tục") -ne $mode) { return }
         Start-Board "Kết nối VPC · $mode"
         Remove-Stack link
+        Remove-LinkKeyPairs
         $state | Add-Member -Force -NotePropertyName linkTopo -NotePropertyValue $null
         Save-State
         $nets=@(Get-Networks)

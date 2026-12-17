@@ -221,13 +221,13 @@ function Remove-Lab {
     if ($state.stacks.template -or (Get-Stack template)) { $parts+='template' }
     if ($state.parallel) { $parts+=@('edge','database') }
     $parts+=@('base','registry')
-    if ($state.feKeyName -or $state.beKeyName) { $parts+='keys' }
+    if ($state.feKeyName -or $state.beKeyName -or @($state.linkKeys).Count) { $parts+='keys' }
     foreach ($part in $parts+@('images','local')) {
         try {
             Write-Stage "Kiểm tra $part"
             switch ($part) {
                 'amis' { Remove-LabAmis }
-                'keys' { Remove-KeyPairs }
+                'keys' { Remove-KeyPairs; Remove-LinkKeyPairs }
                 'base' {
                     if ($state.managedBucket) {
                         if (!(Get-Stack compute) -and !(Get-Stack template)) { Clear-LabImages -AllInManaged } else { throw 'Chờ compute dừng.' }
