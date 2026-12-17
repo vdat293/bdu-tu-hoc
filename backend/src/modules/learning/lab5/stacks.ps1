@@ -27,7 +27,7 @@ function Start-Stack($part,$template) {
     $name=Stack-Name $part
     Set-StackJob $part 'CREATE_IN_PROGRESS'
     Write-Stage "Tạo $name"
-    $capability=if ($part -eq 'compute' -and $state.parallel -and !$state.ecs) { 'CAPABILITY_NAMED_IAM' } else { 'CAPABILITY_IAM' }
+    $capability=if ($part -in 'compute','template' -and $state.parallel -and !$state.ecs) { 'CAPABILITY_NAMED_IAM' } else { 'CAPABILITY_IAM' }
     $result=Send-Aws cloudformation create-stack @{
         StackName=$name;TemplateBody=(ConvertTo-Json $template -Depth 60 -Compress)
         Tags=(Tags $name);Capabilities=@($capability);OnFailure='ROLLBACK'
@@ -170,6 +170,39 @@ function Clear-Work {
         Remove-Item -LiteralPath $work -Recurse -Force
     }
 }
+function Remove-LabAmis {
+    foreach ($field in 'feAmiId','beAmiId') {
+        $amiId=$state.$field
+        if (!$amiId) { continue }
+        $imgs=(Aws @('ec2','describe-images','--image-ids',$amiId) 'InvalidAMIID').Images
+        $snaps=@()
+        if ($imgs) {
+            $snaps=@($imgs[0].BlockDeviceMappings | Where-Object { $_.Ebs -and $_.Ebs.SnapshotId } | ForEach-Object { $_.Ebs.SnapshotId })
+            Write-Stage "Gỡ AMI $amiId"
+            $null=Aws @('ec2','deregister-image','--image-id',$amiId) 'InvalidAMIID'
+        }
+        foreach ($snap in $snaps) {
+            $null=Aws @('ec2','delete-snapshot','--snapshot-id',$snap) 'InvalidSnapshot'
+        }
+        $state.$field=''
+        Save-State
+    }
+}
+function Remove-KeyPairs {
+    foreach ($tier in 'fe','be') {
+        $keyName=$state."${tier}KeyName"
+        if ($keyName) {
+            Write-Stage "Xóa Key Pair $keyName"
+            $null=Aws @('ec2','delete-key-pair','--key-name',$keyName) 'InvalidKeyPair'
+            $state."${tier}KeyName"=''
+            Save-State
+        }
+        $keyFile=$state."${tier}KeyFile"
+        if ($keyFile -and (Test-Path -LiteralPath $keyFile)) {
+            Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 function Remove-Lab {
     if ($state.account -ne (Aws @('sts','get-caller-identity')).Account -or $state.region -ne $region) { throw 'Sai tài khoản hoặc Region.' }
     Write-Warning "XÓA VĨNH VIỄN toàn bộ tài nguyên, RDS và ảnh của lab $($state.runId) · $account · $region"
@@ -184,21 +217,26 @@ function Remove-Lab {
     Save-State
     $errors=@()
     $parts=@('link','compute','build')
+    if ($state.feAmiId -or $state.beAmiId) { $parts+='amis' }
+    if ($state.stacks.template -or (Get-Stack template)) { $parts+='template' }
     if ($state.parallel) { $parts+=@('edge','database') }
     $parts+=@('base','registry')
+    if ($state.feKeyName -or $state.beKeyName) { $parts+='keys' }
     foreach ($part in $parts+@('images','local')) {
         try {
             Write-Stage "Kiểm tra $part"
             switch ($part) {
+                'amis' { Remove-LabAmis }
+                'keys' { Remove-KeyPairs }
                 'base' {
                     if ($state.managedBucket) {
-                        if (!(Get-Stack compute)) { Clear-LabImages -AllInManaged } else { throw 'Chờ compute dừng.' }
+                        if (!(Get-Stack compute) -and !(Get-Stack template)) { Clear-LabImages -AllInManaged } else { throw 'Chờ compute dừng.' }
                     }
                     Remove-Stack base
                 }
                 'images' {
                     if ($state.managedBucket) { continue }
-                    if (!(Get-Stack compute)) { Clear-LabImages } else { throw 'Chờ compute dừng.' }
+                    if (!(Get-Stack compute) -and !(Get-Stack template)) { Clear-LabImages } else { throw 'Chờ compute dừng.' }
                 }
                 'build' { Remove-Build }
                 'local' { Clear-Work }
@@ -207,6 +245,7 @@ function Remove-Lab {
         } catch { $errors+="$part · $_" }
     }
     foreach ($part in $parts) {
+        if ($part -in 'amis','keys') { continue }
         if (Get-Stack $part) { $errors+="Còn stack $part" }
     }
     if ($errors.Count) { throw "Chưa dọn hoàn tất. Chọn dọn lại. `n$($errors -join "`n")" }

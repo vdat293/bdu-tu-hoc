@@ -76,13 +76,264 @@ function Test-Link($link,$compute) {
     } while ((Get-Date) -lt $deadline)
     throw "Kiểm tra mạng thất bại $($result.StandardErrorContent)"
 }
+function Resolve-Topology($raw,$existingNets) {
+    $mainName=$state.config.Vpc
+    $mainCidr=$state.config.Cidr
+    $nets=[Collections.Generic.List[string]]::new()
+    foreach ($n in $existingNets) { if ($n) { $nets.Add($n) } }
+    if (!$nets.Contains($mainCidr)) { $nets.Add($mainCidr) }
+    $vpcs=@()
+    $seen=@{$mainName.ToLowerInvariant()=$mainName}
+    foreach ($v in @($raw.vpcs)) {
+        if (!$v -or !$v.name) { continue }
+        $name=([string]$v.name).Trim()
+        if ($name -notmatch '^[a-zA-Z0-9][a-zA-Z0-9-]{1,23}$') { throw "Tên VPC không hợp lệ: $name" }
+        $key=$name.ToLowerInvariant()
+        if ($seen.ContainsKey($key)) { continue }
+        $cidr=if ($v.cidr) { ([string]$v.cidr).Trim() } else { '' }
+        if ($cidr) {
+            Assert-Setting Cidr $cidr
+            if (Test-Overlap $cidr $nets) { throw "CIDR $cidr của $name bị trùng với VPC hiện có." }
+        } else {
+            $cidr=200..0 | ForEach-Object { "10.$_.0.0/16" } | Where-Object { !(Test-Overlap $_ $nets) } | Select-Object -First 1
+            if (!$cidr) { throw 'Không còn dải private /16 trống.' }
+        }
+        $nets.Add($cidr)
+        $seen[$key]=$name
+        $vpcs+=[pscustomobject]@{name=$name;cidr=$cidr}
+    }
+    if (!$vpcs.Count -or $vpcs.Count -gt 5) { throw 'Cần từ 1 đến 5 VPC mới.' }
+    $links=@()
+    $pairSet=@{}
+    foreach ($pair in @($raw.links)) {
+        if (@($pair).Count -ne 2) { continue }
+        $a=$seen[([string]$pair[0]).Trim().ToLowerInvariant()]
+        $b=$seen[([string]$pair[1]).Trim().ToLowerInvariant()]
+        if (!$a -or !$b -or $a -ceq $b) { continue }
+        $sig=(@($a,$b) | Sort-Object) -join '|'
+        if (!$pairSet.ContainsKey($sig)) { $pairSet[$sig]=$true; $links+=,@($a,$b) }
+    }
+    if (!$links.Count) { throw 'Chưa xác định được cặp VPC cần nối.' }
+    $blocked=@()
+    foreach ($pair in @($raw.blocked)) {
+        if (@($pair).Count -ne 2) { continue }
+        $a=$seen[([string]$pair[0]).Trim().ToLowerInvariant()]
+        $b=$seen[([string]$pair[1]).Trim().ToLowerInvariant()]
+        if (!$a -or !$b -or $a -ceq $b) { continue }
+        $sig=(@($a,$b) | Sort-Object) -join '|'
+        if (!$pairSet.ContainsKey($sig)) { $blocked+=,@($a,$b) }
+    }
+    return [pscustomobject]@{summary=[string]$raw.summary;vpcs=$vpcs;links=$links;blocked=$blocked}
+}
+function New-Topology($base,$mode,$topo) {
+    $t=New-Template "INF1003 custom multi-VPC $mode topology"
+    $mainName=$state.config.Vpc
+    $mainCidr=$state.config.Cidr
+    $nodes=@{}
+    $nodes[$mainName]=@{
+        isMain=$true;name=$mainName;cidr=$mainCidr;vpcId=$base.Vpc
+        tables=@($base.AppTable)+@(if ($base.AppTableB) { $base.AppTableB })
+        subnets=@($base.BeA,$base.BeB)
+    }
+    Add-Role ProbeRole ec2 @() @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
+    Resource ProbeProfile IAM::InstanceProfile @{Roles=@((Ref ProbeRole))}
+    for ($i=0; $i -lt $topo.vpcs.Count; $i++) {
+        $v=$topo.vpcs[$i]
+        $id="Vpc$i"
+        Resource $id EC2::VPC @{CidrBlock=$v.cidr;EnableDnsSupport=$true;EnableDnsHostnames=$true;Tags=(Tags $v.name)}
+        Resource "${id}Rt" EC2::RouteTable @{VpcId=(Ref $id);Tags=(Tags "$($v.name)-rt")}
+        Resource "${id}Igw" EC2::InternetGateway @{Tags=(Tags "$($v.name)-igw")}
+        Resource "${id}IgwAttach" EC2::VPCGatewayAttachment @{VpcId=(Ref $id);InternetGatewayId=(Ref "${id}Igw")}
+        Resource "${id}Inet" EC2::Route @{RouteTableId=(Ref "${id}Rt");DestinationCidrBlock='0.0.0.0/0';GatewayId=(Ref "${id}Igw")} "${id}IgwAttach"
+        foreach ($z in 'A','B') {
+            Resource "${id}Sub$z" EC2::Subnet @{VpcId=(Ref $id);AvailabilityZone=$state.zones[[int]($z -eq 'B')];CidrBlock=(Get-Subnet $v.cidr Public $z);Tags=(Tags "$($v.name)-$($z.ToLowerInvariant())")}
+            Resource "${id}Assoc$z" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref "${id}Sub$z");RouteTableId=(Ref "${id}Rt")}
+        }
+        Resource "${id}Sg" EC2::SecurityGroup @{VpcId=(Ref $id);GroupDescription="ICMP and probe for $($v.name)";Tags=(Tags "$($v.name)-sg")}
+        $ec2Props=@{
+            ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref ProbeProfile);Tags=(Tags "$($v.name)-ec2")
+            NetworkInterfaces=@(@{DeviceIndex='0';AssociatePublicIpAddress=$true;SubnetId=(Ref "${id}SubA");GroupSet=@((Ref "${id}Sg"))})
+        }
+        Resource "${id}Probe" EC2::Instance $ec2Props @("${id}Inet","${id}AssocA")
+        Output "Probe${i}Name" $v.name
+        Output "Probe${i}Id" (Ref "${id}Probe")
+        Output "Probe${i}Ip" (Attr "${id}Probe" PrivateIp)
+        $nodes[$v.name]=@{
+            isMain=$false;index=$i;id=$id;name=$v.name;cidr=$v.cidr;vpcId=(Ref $id)
+            tables=@((Ref "${id}Rt"));subnets=@((Ref "${id}SubA"),(Ref "${id}SubB"));sg=(Ref "${id}Sg");probe="${id}Probe"
+        }
+    }
+    if ($mode -eq 'transit') {
+        Resource Transit EC2::TransitGateway @{DefaultRouteTableAssociation='enable';DefaultRouteTablePropagation='enable';Tags=(Tags 'bdu-tgw')}
+        foreach ($key in $nodes.Keys) {
+            $n=$nodes[$key]
+            $att=if ($n.isMain) { 'MainAttach' } else { "$($n.id)Attach" }
+            Resource $att EC2::TransitGatewayAttachment @{TransitGatewayId=(Ref Transit);VpcId=$n.vpcId;SubnetIds=$n.subnets}
+            $n.attach=$att
+        }
+    }
+    $mainIcmpAdded=@{}
+    for ($k=0; $k -lt $topo.links.Count; $k++) {
+        $a=$nodes[$topo.links[$k][0]]
+        $b=$nodes[$topo.links[$k][1]]
+        $deps=@()
+        if ($mode -eq 'peer') {
+            $peerId="Peer$k"
+            Resource $peerId EC2::VPCPeeringConnection @{VpcId=$a.vpcId;PeerVpcId=$b.vpcId;Tags=(Tags "$($a.name)-$($b.name)")}
+            $target=@{VpcPeeringConnectionId=(Ref $peerId)}
+        } else {
+            $deps=@($a.attach,$b.attach)
+            $target=@{TransitGatewayId=(Ref Transit)}
+        }
+        $rIdx=0
+        foreach ($rt in $a.tables) {
+            Resource "Rt${k}A${rIdx}" EC2::Route ($target+@{RouteTableId=$rt;DestinationCidrBlock=$b.cidr}) $deps
+            $rIdx++
+        }
+        $rIdx=0
+        foreach ($rt in $b.tables) {
+            Resource "Rt${k}B${rIdx}" EC2::Route ($target+@{RouteTableId=$rt;DestinationCidrBlock=$a.cidr}) $deps
+            $rIdx++
+        }
+        foreach ($pair in @(@($a,$b),@($b,$a))) {
+            $dst=$pair[0]; $src=$pair[1]
+            if ($dst.isMain) {
+                if (!$mainIcmpAdded.ContainsKey($src.cidr)) {
+                    $mainIcmpAdded[$src.cidr]=$true
+                    Resource "MainIcmp$($src.index)" EC2::SecurityGroupIngress @{GroupId=$base.BeSg;IpProtocol='icmp';FromPort=-1;ToPort=-1;CidrIp=$src.cidr}
+                    Resource "MainApp$($src.index)" EC2::SecurityGroupIngress @{
+                        GroupId=$base.BeSg;IpProtocol='tcp';FromPort=$state.plan.port;ToPort=$state.plan.port
+                        CidrIp=@{'Fn::Join'=@('',@((Attr $src.probe PrivateIp),'/32'))}
+                    }
+                }
+            } else {
+                Resource "Icmp${k}$($dst.id)$($src.name -replace '[^a-zA-Z0-9]','')" EC2::SecurityGroupIngress @{
+                    GroupId=$dst.sg;IpProtocol='icmp';FromPort=-1;ToPort=-1;CidrIp=$src.cidr
+                }
+            }
+        }
+    }
+    Output ProbeCount ([string]$topo.vpcs.Count)
+    Output Method $mode
+    return $t
+}
+function Invoke-SsmCheck($instanceId,$commands) {
+    $deadline=(Get-Date).AddMinutes(5)
+    do {
+        $online=Aws @('ssm','describe-instance-information','--filters',"Key=InstanceIds,Values=$instanceId")
+        if ($online.InstanceInformationList.PingStatus -contains 'Online') { break }
+        Wait-Refresh 5 "Chờ SSM trên $instanceId"
+    } while ((Get-Date) -lt $deadline)
+    $cmd=Send-Aws ssm send-command @{InstanceIds=@($instanceId);DocumentName='AWS-RunShellScript';Parameters=@{commands=$commands}}
+    do {
+        Wait-Refresh 3 "Kiểm tra ping từ $instanceId"
+        $res=Aws @('ssm','get-command-invocation','--instance-id',$instanceId,'--command-id',$cmd.Command.CommandId) 'InvocationDoesNotExist'
+        if ($res.Status -in 'Success','Failed','TimedOut','Cancelled') { return $res }
+    } while ((Get-Date) -lt $deadline)
+    throw "SSM timeout trên $instanceId"
+}
+function Test-Topology($link,$compute) {
+    $topo=$state.linkTopo
+    $mainName=$state.config.Vpc
+    $byName=@{}
+    $count=[int]$link.ProbeCount
+    for ($i=0; $i -lt $count; $i++) {
+        $name=$link."Probe${i}Name"
+        $byName[$name]=@{id=$link."Probe${i}Id";ip=$link."Probe${i}Ip"}
+    }
+    $beIp=Get-Addresses $compute Be | Select-Object -First 1
+    if ($beIp) { $byName[$mainName]=@{id=$null;ip=$beIp} }
+    $cmdsByNode=@{}
+    foreach ($pair in @($topo.links)) {
+        foreach ($dir in @(@($pair[0],$pair[1]),@($pair[1],$pair[0]))) {
+            $src=$byName[$dir[0]]; $dst=$byName[$dir[1]]
+            if (!$src -or !$src.id -or !$dst -or !$dst.ip) { continue }
+            if (!$cmdsByNode.ContainsKey($dir[0])) { $cmdsByNode[$dir[0]]=@('set -eu') }
+            $cmdsByNode[$dir[0]]+="ping -c 2 -W 2 $($dst.ip) >/dev/null && echo 'OK:$($dir[0])->$($dir[1])' || { echo 'FAIL:$($dir[0])->$($dir[1])'; exit 1; }"
+        }
+    }
+    foreach ($pair in @($topo.blocked)) {
+        foreach ($dir in @(@($pair[0],$pair[1]),@($pair[1],$pair[0]))) {
+            $src=$byName[$dir[0]]; $dst=$byName[$dir[1]]
+            if (!$src -or !$src.id -or !$dst -or !$dst.ip) { continue }
+            if (!$cmdsByNode.ContainsKey($dir[0])) { $cmdsByNode[$dir[0]]=@('set -eu') }
+            $cmdsByNode[$dir[0]]+="if ping -c 2 -W 2 $($dst.ip) >/dev/null 2>&1; then echo 'UNEXPECTED_REACH:$($dir[0])->$($dir[1])'; exit 1; else echo 'BLOCKED_OK:$($dir[0])->$($dir[1])'; fi"
+        }
+    }
+    foreach ($name in $cmdsByNode.Keys) {
+        $res=Invoke-SsmCheck $byName[$name].id $cmdsByNode[$name]
+        if ($res.Status -ne 'Success') { throw "Kiểm tra mạng từ $name thất bại:`n$($res.StandardOutputContent)`n$($res.StandardErrorContent)" }
+        foreach ($line in ($res.StandardOutputContent -split '\r?\n' | Where-Object { $_ })) { Write-Stage $line }
+    }
+    Write-Stage "Kiểm tra toàn bộ ma trận ping ($($link.Method)) thành công!"
+}
+function Read-NetworkPlan($mode) {
+    $mainName=$state.config.Vpc
+    $mainCidr=$state.config.Cidr
+    $nets=@(Get-Networks)
+    Write-Host ''
+    Write-Host "  Mô tả yêu cầu $mode bằng tiếng Việt (Enter = tạo mặc định 1 VPC BDU-Admin · 0 = hủy):" -ForegroundColor Cyan
+    Write-Host "  Ví dụ: tạo thêm 3 vpc phcm-vpc (10.10.0.0/16), admin-vpc (10.20.0.0/16), phbt-vpc (10.30.0.0/16);" -ForegroundColor DarkGray
+    Write-Host "         admin-vpc ping được $mainName, phcm-vpc, phbt-vpc nhưng các nhánh không ping nhau." -ForegroundColor DarkGray
+    $first=(Read-Host '  Yêu cầu của bạn').Trim()
+    if ($first -eq '0') { return @{cancel=$true} }
+    if (!$first) { return @{default=$true} }
+    $history="Mode: $mode`nMain existing VPC: $mainName ($mainCidr)`nExisting CIDRs in account: $($nets -join ', ')`nStudent request: $first"
+    for ($turn=0; $turn -lt 5; $turn++) {
+        Write-Stage 'DeepSeek đang phân tích mô hình mạng…'
+        $resp=Get-Advice $history 'network'
+        if (!$resp) { throw 'Không kết nối được DeepSeek để lập kế hoạch mạng.' }
+        if ($resp.ready -eq $true) {
+            try {
+                $topo=Resolve-Topology $resp $nets
+            } catch {
+                Write-Warning $_.Exception.Message
+                $fix=(Read-Host '  Nhập bổ sung để sửa (0 = hủy)').Trim()
+                if (!$fix -or $fix -eq '0') { return @{cancel=$true} }
+                $history+="`nValidation error: $($_.Exception.Message)`nStudent clarification: $fix"
+                continue
+            }
+            Write-Host ''
+            Write-Host "  Kế hoạch DeepSeek: $($topo.summary)" -ForegroundColor Green
+            foreach ($v in $topo.vpcs) { Write-Host "   + VPC $($v.name) · $($v.cidr)" }
+            foreach ($p in $topo.links) { Write-Host "   ↔ Cho phép ping: $($p[0]) <-> $($p[1])" -ForegroundColor Cyan }
+            foreach ($p in $topo.blocked) { Write-Host "   ✕ Chặn ping:     $($p[0]) X $($p[1])" -ForegroundColor Yellow }
+            $ok=(Read-Host '  Nhập YES để tạo theo kế hoạch này (hoặc gõ góp ý chỉnh sửa, 0 = hủy)').Trim()
+            if ($ok -eq '0') { return @{cancel=$true} }
+            if ($ok -ceq 'YES') { return @{topo=$topo} }
+            $history+="`nAI proposed: $(ConvertTo-Json $resp -Depth 6 -Compress)`nStudent feedback: $ok"
+            continue
+        }
+        $q=if ($resp.question) { $resp.question } else { 'Vui lòng nêu rõ tên các VPC, CIDR (nếu muốn chỉ định) và cặp nào được ping nhau.' }
+        Write-Host "  DeepSeek hỏi: $q" -ForegroundColor Yellow
+        $ans=(Read-Host '  Trả lời (0 = hủy)').Trim()
+        if (!$ans -or $ans -eq '0') { return @{cancel=$true} }
+        $history+="`nAI question: $q`nStudent answer: $ans"
+    }
+    throw 'Chưa chốt được kế hoạch mạng sau 5 lượt trao đổi.'
+}
 function Connect-Lab($mode,$base,$compute) {
     $current=Get-Outputs (Get-Stack link)
-    if ($current.Method -ne $mode) {
+    $plan=Read-NetworkPlan $mode
+    if ($plan.cancel) { return }
+    if ($plan.topo) {
+        Write-Warning "Các VPC mới, EC2 probe và $mode có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
+        Start-Board "Kết nối VPC · $mode"
+        Remove-Stack link
+        $state | Add-Member -Force -NotePropertyName linkTopo -NotePropertyValue $plan.topo
+        Save-State
+        Start-Stack link (New-Topology $base $mode $plan.topo)
+        $current=Wait-Stack link
+        Test-Topology $current $compute
+        return
+    }
+    if ($current.Method -ne $mode -or $current.ProbeCount) {
         Write-Warning "Máy kiểm thử, IPv4 và Transit Gateway có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
         if ((Read-Host "Nhập $mode để tiếp tục") -ne $mode) { return }
         Start-Board "Kết nối VPC · $mode"
         Remove-Stack link
+        $state | Add-Member -Force -NotePropertyName linkTopo -NotePropertyValue $null
+        Save-State
         $nets=@(Get-Networks)
         $cidr=200..0 | ForEach-Object { "10.$_.0.0/16" } | Where-Object { !(Test-Overlap $_ $nets) } | Select-Object -First 1
         if (!$cidr) { throw 'Không có dải private /16 trống.' }

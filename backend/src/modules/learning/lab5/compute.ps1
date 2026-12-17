@@ -98,22 +98,34 @@ function Add-Fargate($base,$repos) {
         if ($state.alb) { Add-Scaling $tier "${tier}Service" }
     }
 }
-function Add-Instances($base,$repos) {
-    $p=$state.plan
+function Add-Ec2Roles($base,$repos) {
     foreach ($tier in 'Be','Fe') {
         $fe=$tier -eq 'Fe'
-        $port=if ($fe) { $p.frontendPort } else { $p.port }
         $statements=@(
             (Allow ecr:GetAuthorizationToken '*')
             (Allow 'ecr:BatchGetImage','ecr:GetDownloadUrlForLayer','ecr:BatchCheckLayerAvailability' $repos."${tier}Arn")
         )
-        $password=''
-        $endpoint=''
         if (!$fe) {
             $statements+=@(Get-StorageRules)
             if ($state.parallel) {
                 $statements+=(Allow cloudformation:DescribeStacks $state.stacks.database)
-                $endpoint=@'
+            }
+            $statements+=(Allow secretsmanager:GetSecretValue $base.Password)
+        }
+        Add-Role "${tier}Role" ec2 $statements @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
+        if ($state.parallel) { $t.Resources["${tier}Role"].Properties.RoleName=Get-Name "bdu-$tier-role" }
+        Resource "${tier}Profile" IAM::InstanceProfile @{Roles=@((Ref "${tier}Role"))}
+    }
+}
+function New-BootstrapUserData($tier,$base,$repos) {
+    $p=$state.plan
+    $fe=$tier -eq 'Fe'
+    $port=if ($fe) { $p.frontendPort } else { $p.port }
+    $password=''
+    $endpoint=''
+    if (!$fe) {
+        if ($state.parallel) {
+            $endpoint=@'
 # This stack exposes only the database endpoint. Never log credentials.
 for i in {1..240}; do
     host=$(aws cloudformation describe-stacks --stack-name '__STACK__' --query 'Stacks[0].Outputs[?OutputKey==`Database`].OutputValue | [0]' --output text) || host=''
@@ -122,29 +134,25 @@ for i in {1..240}; do
 done
 [[ -n "$host" && "$host" != None ]] || exit 1
 '@
-                $endpoint=$endpoint.Replace('__STACK__',$state.stacks.database)
-            }
-            $statements+=(Allow secretsmanager:GetSecretValue $base.Password)
-            $password='pw=$(aws secretsmanager get-secret-value --secret-id '+$base.Password+' --query SecretString --output text)'
-            $password+='; echo "DB_PASSWORD=$pw" >> /etc/bdu.env'
-            if ($p.env.DB_PASSWORD -and $p.env.DB_PASSWORD -ne 'DB_PASSWORD') {
-                $password+='; echo "'+$p.env.DB_PASSWORD+'=$pw" >> /etc/bdu.env'
-            }
+            $endpoint=$endpoint.Replace('__STACK__',$state.stacks.database)
         }
-        Add-Role "${tier}Role" ec2 $statements @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
-        if ($state.parallel) { $t.Resources["${tier}Role"].Properties.RoleName=Get-Name "bdu-$tier-role" }
-        Resource "${tier}Profile" IAM::InstanceProfile @{Roles=@((Ref "${tier}Role"))}
-        $values=Get-AppEnv $tier $base
-        if ($endpoint) {
-            foreach ($k in @('DB_HOST',$p.env.DB_HOST) | Select-Object -Unique) {
-                if (!$k) { continue }
-                $values.Remove($k)
-                $endpoint+="`n"+'echo "'+$k+'=$host" >> /etc/bdu.env'
-            }
+        $password='pw=$(aws secretsmanager get-secret-value --secret-id '+$base.Password+' --query SecretString --output text)'
+        $password+='; echo "DB_PASSWORD=$pw" >> /etc/bdu.env'
+        if ($p.env.DB_PASSWORD -and $p.env.DB_PASSWORD -ne 'DB_PASSWORD') {
+            $password+='; echo "'+$p.env.DB_PASSWORD+'=$pw" >> /etc/bdu.env'
         }
-        $lines=foreach ($k in $values.Keys) { "$k=$($values[$k])" }
-        $repo=$repos.$tier
-        $script=@"
+    }
+    $values=Get-AppEnv $tier $base
+    if ($endpoint) {
+        foreach ($k in @('DB_HOST',$p.env.DB_HOST) | Select-Object -Unique) {
+            if (!$k) { continue }
+            $values.Remove($k)
+            $endpoint+="`n"+'echo "'+$k+'=$host" >> /etc/bdu.env'
+        }
+    }
+    $lines=foreach ($k in $values.Keys) { "$k=$($values[$k])" }
+    $repo=$repos.$tier
+    $script=@"
 #!/bin/bash
 set -euo pipefail
 export AWS_DEFAULT_REGION=$region
@@ -165,6 +173,37 @@ $endpoint
 $password
 docker run -d --restart always --name app --env-file /etc/bdu.env -p ${port}:$port ${repo}:$($state.revision)
 "@
+    [Convert]::ToBase64String($utf8.GetBytes($script.Replace("`r",'')))
+}
+function New-TemplateInstances($base,$repos) {
+    $t=New-Template 'INF1003 persistent FE and BE template EC2 instances for SSH, SSM, and AMI creation'
+    Add-Ec2Roles $base $repos
+    foreach ($tier in 'Be','Fe') {
+        $fe=$tier -eq 'Fe'
+        $keyName=if ($fe) { $state.feKeyName } else { $state.beKeyName }
+        $nic=@{DeviceIndex='0';AssociatePublicIpAddress=$fe;SubnetId=$(if ($fe) { $base.PublicA } else { $base.BeA });GroupSet=@($base."${tier}Sg")}
+        $props=@{
+            ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref "${tier}Profile")
+            NetworkInterfaces=@($nic);UserData=(New-BootstrapUserData $tier $base $repos)
+            Tags=(Tags "bdu-$($tier.ToLowerInvariant())-ec2")
+        }
+        if ($keyName) { $props.KeyName=$keyName }
+        Resource "${tier}Template" EC2::Instance $props
+        Output "${tier}Template" (Ref "${tier}Template")
+        Output "${tier}Profile" (Ref "${tier}Profile")
+        if ($fe) { Output FePublicIp (Attr "${tier}Template" PublicIp) }
+        else { Output BePrivateIp (Attr "${tier}Template" PrivateIp) }
+    }
+    return $t
+}
+function Add-Instances($base,$repos,$tpl=$null) {
+    $useAmi=$state.alb -and $tpl -and $state.feAmiId -and $state.beAmiId
+    if (!$useAmi) { Add-Ec2Roles $base $repos }
+    foreach ($tier in 'Be','Fe') {
+        $fe=$tier -eq 'Fe'
+        $keyName=if ($fe) { $state.feKeyName } else { $state.beKeyName }
+        $profileRef=if ($useAmi) { $tpl."${tier}Profile" } else { Ref "${tier}Profile" }
+        $imageId=if ($useAmi) { if ($fe) { $state.feAmiId } else { $state.beAmiId } } else { $state.ami }
         $nic=@{DeviceIndex=0;AssociatePublicIpAddress=($fe -and !$state.alb);Groups=@($base."${tier}Sg")}
         if (!$state.alb) {
             if ($fe) { $nic.SubnetId=$base.PublicA }
@@ -174,15 +213,17 @@ docker run -d --restart always --name app --env-file /etc/bdu.env -p ${port}:$po
             }
         }
         $instanceName=if ($state.parallel) { $state.config."${tier}Ec2" } else { "$($state.config.Ec2)-$tier" }
-        $data=@{ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=@{Name=(Ref "${tier}Profile")}
+        $data=@{ImageId=$imageId;InstanceType='t3.micro';IamInstanceProfile=@{Name=$profileRef}
             MetadataOptions=@{HttpTokens='required';HttpPutResponseHopLimit=2}
-            NetworkInterfaces=@($nic);UserData=[Convert]::ToBase64String($utf8.GetBytes($script.Replace("`r",'')))
+            NetworkInterfaces=@($nic)
             TagSpecifications=@(@{ResourceType='instance';Tags=(Tags $instanceName)})}
+        if ($keyName) { $data.KeyName=$keyName }
+        if (!$useAmi) { $data.UserData=New-BootstrapUserData $tier $base $repos }
         Resource "${tier}Launch" EC2::LaunchTemplate @{LaunchTemplateData=$data}
         if ($state.parallel) {
             $t.Resources["${tier}Launch"].Properties.LaunchTemplateName=Get-Name "$($state.config.Launch)-$tier"
             $t.Resources["${tier}Launch"].Metadata=@{'com.aws.cloudformation.Context'=@{
-                why='Bootstrap EC2 during CodeBuild and RDS creation';must=@('Only the backend can read the database stack and secret')
+                why='Bootstrap EC2 from baked AMI or during CodeBuild and RDS creation';must=@('Only the backend can read the database stack and secret')
             }}
         }
         $lt=@{LaunchTemplateId=(Ref "${tier}Launch");Version=(Attr "${tier}Launch" LatestVersionNumber)}
@@ -201,8 +242,8 @@ docker run -d --restart always --name app --env-file /etc/bdu.env -p ${port}:$po
         }
     }
 }
-function New-Compute($base,$repos) {
+function New-Compute($base,$repos,$tpl=$null) {
     $t=New-Template 'INF1003 frontend and backend using private images from the lab registry'
-    if ($state.ecs) { Add-Fargate $base $repos } else { Add-Instances $base $repos }
+    if ($state.ecs) { Add-Fargate $base $repos } else { Add-Instances $base $repos $tpl }
     return $t
 }

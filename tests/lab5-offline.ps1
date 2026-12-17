@@ -107,12 +107,34 @@ foreach ($ai in '1','2','3') {
             Assert-True ($compute.Resources.BeLaunch.Properties.LaunchTemplateName -ceq 'bdu-lt-be') 'Launch'
         }
         if ($mode -eq 2) {
+            Assert-True ($network.Resources.FeSg.Properties.SecurityGroupIngress.Count -eq 2 -and $network.Resources.FeSg.Properties.SecurityGroupIngress[1].FromPort -eq 22 -and $network.Resources.FeSg.Properties.SecurityGroupIngress[1].CidrIp -eq '0.0.0.0/0') 'FE SSH from internet'
+            Assert-True ($network.Resources.BeSg.Properties.SecurityGroupIngress.Count -eq 2 -and $network.Resources.BeSg.Properties.SecurityGroupIngress[1].FromPort -eq 22 -and $network.Resources.BeSg.Properties.SecurityGroupIngress[1].SourceSecurityGroupId.'Fn::GetAtt'[0] -eq 'FeSg') 'BE SSH from FE SG only'
+            $state | Add-Member -Force -NotePropertyMembers @{feKeyName='bdu-fe-key';beKeyName='bdu-be-key';feAmiId='ami-fe';beAmiId='ami-be'}
+            $tplSpec=New-TemplateInstances $base $repos
+            Assert-True ($tplSpec.Resources.FeTemplate.Properties.KeyName -eq 'bdu-fe-key' -and $tplSpec.Resources.BeTemplate.Properties.KeyName -eq 'bdu-be-key') 'Template EC2 key pairs'
+            Assert-True ($tplSpec.Resources.FeTemplate.Properties.NetworkInterfaces[0].AssociatePublicIpAddress -eq $true -and $tplSpec.Resources.BeTemplate.Properties.NetworkInterfaces[0].AssociatePublicIpAddress -eq $false) 'Template EC2 subnets'
+            $amiCompute=New-Compute $base $repos @{FeProfile='FeProf';BeProfile='BeProf'}
+            Assert-True ($amiCompute.Resources.FeLaunch.Properties.LaunchTemplateData.ImageId -eq 'ami-fe' -and $amiCompute.Resources.BeLaunch.Properties.LaunchTemplateData.ImageId -eq 'ami-be') 'ASG uses baked AMIs'
+            Assert-True ($amiCompute.Resources.FeLaunch.Properties.LaunchTemplateData.KeyName -eq 'bdu-fe-key' -and $amiCompute.Resources.BeLaunch.Properties.LaunchTemplateData.KeyName -eq 'bdu-be-key') 'ASG uses key pairs'
             Assert-True ($compute.Resources.FeGroup.Properties.AutoScalingGroupName -ceq 'bdu-asg-fe') 'ASG'
             Assert-True ($compute.Resources.FeGroup.Properties.Tags[0].Value -ceq 'bdu-fe') 'ASG tag'
+            $state.feAmiId=''; $state.beAmiId=''
         }
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('ToAdminB')) 'Route B'
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('Peer')) 'Peering'
         Assert-True ((New-Link $base transit '10.200.0.0/16').Resources.Contains('AppAttach')) 'TGW'
+        if ($mode -eq 2) {
+            $topo=Resolve-Topology @{
+                ready=$true;summary='Hub admin-vpc'
+                vpcs=@(@{name='phcm-vpc';cidr='10.10.0.0/16'},@{name='admin-vpc';cidr='10.20.0.0/16'},@{name='phbt-vpc';cidr='10.30.0.0/16'})
+                links=@(@('admin-vpc','bdu-vpc'),@('admin-vpc','phcm-vpc'),@('admin-vpc','phbt-vpc'))
+                blocked=@(@('bdu-vpc','phcm-vpc'),@('phcm-vpc','phbt-vpc'))
+            } @('172.31.0.0/16')
+            $multi=New-Topology $base peer $topo
+            Assert-True ($multi.Resources.Contains('Vpc0') -and $multi.Resources.Contains('Vpc1') -and $multi.Resources.Contains('Vpc2')) '3 extra VPCs'
+            Assert-True ($multi.Resources.Contains('Peer0') -and $multi.Resources.Contains('Peer1') -and $multi.Resources.Contains('Peer2') -and !$multi.Resources.Contains('Peer3')) 'Exactly 3 hub-spoke peerings'
+            Assert-True ($multi.Outputs.ProbeCount.Value -eq '3') '3 probe outputs'
+        }
     }
     Clear-Work
 }
@@ -226,20 +248,30 @@ Assert-True ((Get-Name 'bdu-db') -ceq "bdu-db-$($state.runId)") 'Suffix protecti
 $state.suffix=$false
 $savedId=$state.runId
 $script:created=@{}
+function Initialize-KeyPairs { $state.feKeyName='bdu-fe-key'; $state.beKeyName='bdu-be-key' }
+function Wait-TemplateReady {}
+function New-LabAmis { $state.feAmiId='ami-fe'; $state.beAmiId='ami-be' }
 function Start-Stack($part,$template) {
     Assert-True ($template.Resources.Count -gt 0) 'Missing resources'
     if ($script:created[$part]) { return }
     $script:created[$part]=1
     if ($part -eq 'database') { $state.stacks.database='db-stack' }
+    if ($part -eq 'template') {
+        Assert-True $script:edgeReady 'Missing listener'
+        Assert-True (!$script:dbReady) 'Template EC2 must launch before DB'
+        $script:launched=$true
+    }
     if ($part -eq 'compute') {
         Assert-True $script:edgeReady 'Missing listener'
-        Assert-True ($script:dbReady -eq $state.ecs) 'EC2 must launch before DB, ECS requires the endpoint'
+        if ($state.ecs) { Assert-True $script:dbReady 'ECS requires the endpoint' }
+        elseif (!$state.alb) { Assert-True (!$script:dbReady) 'Mode 1 EC2 must launch before DB' }
         $script:launched=$true
     }
 }
 function Wait-Stack($part) {
     if ($part -eq 'registry') { return $repos }
     if ($part -eq 'base') { return $script:base }
+    if ($part -eq 'template') { return @{FeTemplate='i-fe';BeTemplate='i-be';FeProfile='FeP';BeProfile='BeP';FePublicIp='1.2.3.4';BePrivateIp='10.0.20.5'} }
     if ($part -eq 'edge') {
         Assert-True $script:created.database 'Database not started alongside ALB'
         $script:edgeReady=$true
@@ -281,7 +313,10 @@ function Aws { return @{Account=$account} }
 function Read-Host { return 'DELETE' }
 function Get-Stack { return $null }
 function Clear-LabImages {}
+function Remove-LabAmis {}
+function Remove-KeyPairs {}
 function Remove-Stack($part) { $script:removed+=$part }
+$state.feAmiId=''; $state.beAmiId=''; $state.feKeyName=''; $state.beKeyName=''; $state.stacks.template=''
 foreach ($parallel in $true,$false) {
     $state.parallel=$parallel
     $script:removed=@()

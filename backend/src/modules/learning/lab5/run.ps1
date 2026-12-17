@@ -163,16 +163,21 @@ function Test-NameConflict($config,$mode) {
         if ($mode -in 1,2) {
             $launch=Aws @('ec2','describe-launch-templates','--query','LaunchTemplates[].LaunchTemplateName')
             $roles=Aws @('iam','list-roles','--query','Roles[].RoleName')
+            $keys=Aws @('ec2','describe-key-pairs','--query','KeyPairs[].KeyName')
         }
         if ($mode -in 2,4) {
             $balancers=Aws @('elbv2','describe-load-balancers','--query','LoadBalancers[].LoadBalancerName')
             $targets=Aws @('elbv2','describe-target-groups','--query','TargetGroups[].TargetGroupName')
         }
-        if ($mode -eq 2) { $groups=Aws @('autoscaling','describe-auto-scaling-groups','--query','AutoScalingGroups[].AutoScalingGroupName') }
+        if ($mode -eq 2) {
+            $groups=Aws @('autoscaling','describe-auto-scaling-groups','--query','AutoScalingGroups[].AutoScalingGroupName')
+            $amis=Aws @('ec2','describe-images','--owners','self','--query','Images[].Name')
+        }
         foreach ($tier in 'fe','be') {
-            if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch)) { return $true }
+            $cap=if ($tier -eq 'fe') { 'Fe' } else { 'Be' }
+            if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch -or $config."${cap}Key" -in $keys)) { return $true }
             if ($mode -in 2,4 -and ("$($config.Alb)-$tier" -in $balancers -or "$($config.Target)-$tier" -in $targets)) { return $true }
-            if ($mode -eq 2 -and "$($config.Asg)-$tier" -in $groups) { return $true }
+            if ($mode -eq 2 -and ("$($config.Asg)-$tier" -in $groups -or $config."${cap}Ami" -in $amis)) { return $true }
         }
         return $false
     } catch {
@@ -261,7 +266,8 @@ function Start-Lab($mode) {
         parallel=$true;suffix=$suffix
         mode=$mode;alb=($mode -in 2,4);ecs=($mode -gt 2);phase='prepare';plan=$null;ami=$placement.ami
         dbClass=$placement.db;zones=$placement.zones;revision='r0';retries=0;feBuild='';beBuild='';built=$false
-        stacks=[pscustomobject]@{registry='';build='';base='';database='';edge='';compute='';link=''};url='';elapsed='';started=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        feKeyName='';beKeyName='';feKeyFile='';beKeyFile='';feAmiId='';beAmiId='';feTemplateIp='';beTemplateIp=''
+        stacks=[pscustomobject]@{registry='';build='';base='';database='';edge='';template='';compute='';link=''};url='';elapsed='';started=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     }
     Save-State
     return $true
@@ -312,11 +318,96 @@ function Get-Ec2FailureLogs($compute) {
     if ($out) { return Hide-Secrets $out }
     return ''
 }
+function Initialize-KeyPairs {
+    if ($state.ecs) { return }
+    $dir=if ($env:BDU_BATCH_FILE -and (Test-Path -LiteralPath $env:BDU_BATCH_FILE)) { Split-Path -Parent $env:BDU_BATCH_FILE } else { Split-Path -Parent $stateFile }
+    foreach ($tier in 'Fe','Be') {
+        $lower=$tier.ToLowerInvariant()
+        if ($state."${lower}KeyName") { continue }
+        $baseName=if ($state.config."${tier}Key") { $state.config."${tier}Key" } else { "bdu-$lower-key" }
+        $keyName=Get-Name $baseName
+        $pem=Join-Path $dir "$keyName.pem"
+        Write-Stage "Tạo Key Pair $keyName -> $pem"
+        $resp=Aws @('ec2','create-key-pair','--key-name',$keyName,'--key-type','rsa','--key-format','pem')
+        [IO.File]::WriteAllText($pem,$resp.KeyMaterial.Replace("`r",''),$utf8)
+        try {
+            $null=Invoke-Native icacls.exe @($pem,'/inheritance:r')
+            $null=Invoke-Native icacls.exe @($pem,'/grant:r',"$($env:USERNAME):(R)")
+        } catch {}
+        $state | Add-Member -Force -NotePropertyName "${lower}KeyName" -NotePropertyValue $keyName
+        $state | Add-Member -Force -NotePropertyName "${lower}KeyFile" -NotePropertyValue $pem
+        Save-State
+    }
+}
+function Wait-TemplateReady($tpl) {
+    Set-Job 'EC2 mẫu (FE/BE)' 'Khởi chạy container'
+    $deadline=(Get-Date).AddMinutes(8)
+    $ready=@{Fe=$false;Be=$false}
+    do {
+        foreach ($tier in 'Fe','Be') {
+            if ($ready[$tier]) { continue }
+            $id=$tpl."${tier}Template"
+            $online=(Aws @('ssm','describe-instance-information','--filters',"Key=InstanceIds,Values=$id")).InstanceInformationList
+            if ($online.PingStatus -notcontains 'Online') { continue }
+            $port=if ($tier -eq 'Fe') { $state.plan.frontendPort } else { $state.plan.port }
+            $path=if ($tier -eq 'Fe') { '/' } else { $state.plan.health }
+            $check="docker inspect -f '{{.State.Running}}' app 2>/dev/null | grep -qx true && curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:${port}${path} && echo READY"
+            $cmd=Send-Aws ssm send-command @{InstanceIds=@($id);DocumentName='AWS-RunShellScript';Parameters=@{commands=@($check)}}
+            for ($i=0;$i -lt 5;$i++) {
+                Start-Sleep -Seconds 2
+                $res=Aws @('ssm','get-command-invocation','--instance-id',$id,'--command-id',$cmd.Command.CommandId) 'InvocationDoesNotExist'
+                if ($res.Status -in 'Success','Failed','TimedOut') {
+                    if ($res.Status -eq 'Success' -and $res.StandardOutputContent -match 'READY') {
+                        $ready[$tier]=$true
+                        Write-Stage "EC2 mẫu $tier ($id) đã chạy ứng dụng sẵn sàng"
+                    }
+                    break
+                }
+            }
+        }
+        if ($ready.Fe -and $ready.Be) { Set-Job 'EC2 mẫu (FE/BE)' 'Xong'; return }
+        Write-Stage "Chờ container trên EC2 mẫu (FE:$($ready.Fe) · BE:$($ready.Be))"
+        Wait-Refresh 8 'Chờ EC2 mẫu khởi động Docker'
+    } while ((Get-Date) -lt $deadline)
+    throw "Frontend / Backend · EC2 mẫu chưa chạy được container."
+}
+function New-LabAmis($tpl) {
+    Set-Job 'Đóng gói AMI' 'Đang tạo'
+    foreach ($tier in 'Fe','Be') {
+        $lower=$tier.ToLowerInvariant()
+        if ($state."${lower}AmiId") { continue }
+        $baseName=if ($state.config."${tier}Ami") { $state.config."${tier}Ami" } else { "bdu-ami-$lower" }
+        $amiName=if ($state.retries -gt 0) { "$(Get-Name $baseName)-$($state.revision)" } else { Get-Name $baseName }
+        $id=$tpl."${tier}Template"
+        Write-Stage "Tạo AMI $amiName từ $id"
+        $tagSpec="ResourceType=image,Tags=[{Key=Name,Value=$amiName},{Key=Project,Value=$project},{Key=Deployment,Value=$($state.runId)}]"
+        $resp=Aws @('ec2','create-image','--instance-id',$id,'--name',$amiName,'--no-reboot','--tag-specifications',$tagSpec)
+        $state | Add-Member -Force -NotePropertyName "${lower}AmiId" -NotePropertyValue $resp.ImageId
+        Save-State
+    }
+    $deadline=(Get-Date).AddMinutes(15)
+    do {
+        $imgs=(Aws @('ec2','describe-images','--image-ids',$state.feAmiId,$state.beAmiId)).Images
+        $states=@($imgs | ForEach-Object { "$($_.Name):$($_.State)" })
+        Write-Stage "AMI · $($states -join ' / ')"
+        if (@($imgs | Where-Object State -eq 'failed').Count) { throw 'Tạo AMI thất bại.' }
+        if (@($imgs | Where-Object State -eq 'available').Count -eq 2) {
+            Set-Job 'Đóng gói AMI' 'Xong'
+            Write-Stage "Đã tạo xong 2 AMI · $($state.feAmiId) / $($state.beAmiId)"
+            return
+        }
+        Wait-Refresh 10 'Chờ AWS đóng gói AMI'
+    } while ((Get-Date) -lt $deadline)
+    throw 'Chờ tạo AMI quá lâu.'
+}
 function Invoke-Deployment {
     Start-Board 'Triển khai trên AWS'
     Set-Job 'Mã nguồn' 'Đang phân tích'
     if ($state.parallel) {
-        foreach ($key in 'base','registry','build','database','edge','compute') { Set-StackJob $key 'Chờ' }
+        $boardKeys=@('base','registry','build','database','edge')
+        if (!$state.ecs -and $state.alb) { $boardKeys+='template' }
+        $boardKeys+='compute'
+        foreach ($key in $boardKeys) { Set-StackJob $key 'Chờ' }
     }
     Write-Stage "Chuẩn bị lượt lab $($state.runId)"
     if (!$state.plan) {
@@ -330,17 +421,19 @@ function Invoke-Deployment {
     # Never replace an existing combined stack when resuming a previous launcher.
     if (!$state.parallel -and !(Get-Stack base)) {
         $state | Add-Member -NotePropertyMembers @{parallel=$true;suffix=$true}
-        $state.stacks | Add-Member -NotePropertyMembers @{database='';edge=''}
+        $state.stacks | Add-Member -NotePropertyMembers @{database='';edge='';template=''}
         $defaults=Get-Defaults $state.mode
         foreach ($key in $defaults.Keys) {
             if (!$state.config.$key) { $state.config | Add-Member -NotePropertyName $key -NotePropertyValue $defaults[$key] }
         }
         Save-State
     }
+    if (!$state.ecs) { Initialize-KeyPairs }
     if ($state.parallel) { Start-Stack base (New-Base) }
     Start-Stack registry (New-Registry)
     $repos=Wait-Stack registry
     $base=$null
+    $tpl=$null
     $compute=$null
     while ($true) {
         if (!$state.built) { Start-Stack build (New-Build $repos) }
@@ -360,7 +453,10 @@ function Invoke-Deployment {
                 Send-Samples
             }
             if ($state.parallel -and !$base.Nat) { $base+=(Wait-Stack edge) }
-            if (!$state.ecs) {
+            if (!$state.ecs -and $state.alb) {
+                Write-Stage 'Khởi tạo 2 EC2 mẫu (bdu-fe-ec2, bdu-be-ec2) · giữ lại để SSH/SSM và tạo AMI'
+                Start-Stack template (New-TemplateInstances $base $repos)
+            } elseif (!$state.ecs) {
                 Write-Stage 'Khởi tạo EC2 · máy backend tự nhận endpoint khi RDS sẵn sàng'
                 Start-Stack compute (New-Compute $base $repos)
             }
@@ -369,9 +465,23 @@ function Invoke-Deployment {
                 $state.built=$true
                 Save-State
             }
-            if (!$state.ecs) { $compute=Wait-Stack compute }
+            if (!$state.ecs -and $state.alb) {
+                $tpl=Wait-Stack template
+                $state | Add-Member -Force -NotePropertyName feTemplateIp -NotePropertyValue $tpl.FePublicIp
+                $state | Add-Member -Force -NotePropertyName beTemplateIp -NotePropertyValue $tpl.BePrivateIp
+                Save-State
+            }
+            if (!$state.ecs -and !$state.alb) { $compute=Wait-Stack compute }
             if ($state.parallel) { $base.Database=(Wait-Stack database).Database }
-            if ($state.ecs) {
+            if (!$state.ecs -and $state.alb) {
+                if (!$state.feAmiId -or !$state.beAmiId) {
+                    Wait-TemplateReady $tpl
+                    New-LabAmis $tpl
+                }
+                Write-Stage 'Dựng Launch Template và ASG từ 2 AMI đã đóng gói'
+                Start-Stack compute (New-Compute $base $repos $tpl)
+                $compute=Wait-Stack compute
+            } elseif ($state.ecs) {
                 Start-Stack compute (New-Compute $base $repos)
                 $compute=Wait-Stack compute
             }
@@ -390,6 +500,10 @@ function Invoke-Deployment {
                 $failure+=Get-Ec2FailureLogs $compute
             }
             Remove-Stack compute
+            if (!$state.ecs -and $state.alb) {
+                Remove-LabAmis
+                Remove-Stack template
+            }
             $state.built=$false
             $state.feBuild='';$state.beBuild=''
             $state.revision="r$($state.retries)"
@@ -426,6 +540,22 @@ function Show-Lab {
         catch { $state.url=''; Write-Warning 'Chưa lấy được địa chỉ frontend. Thử kiểm tra lại hệ thống.' }
         Save-State
         $title="✓ Đã triển khai · $($state.runId) · $regionLabel · $($state.elapsed)`n  $($state.url)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)"
+        if (!$state.ecs -and $state.feKeyFile) {
+            $feIp=$state.feTemplateIp
+            $beIp=$state.beTemplateIp
+            if (!$feIp) { $feIp=Get-Addresses $compute Fe | Select-Object -First 1 }
+            if (!$beIp) { $beIp=Get-Addresses $compute Be | Select-Object -First 1 }
+            if ($feIp) {
+                $title+="`n  SSH FE:       ssh -i `"$($state.feKeyFile)`" ec2-user@$feIp"
+                if ($beIp) {
+                    $title+="`n  Chép key BE:  scp -i `"$($state.feKeyFile)`" `"$($state.beKeyFile)`" ec2-user@${feIp}:~/"
+                    $title+="`n  SSH BE (từ FE): chmod 400 ~/$($state.beKeyName).pem && ssh -i ~/$($state.beKeyName).pem ec2-user@$beIp"
+                }
+            } else {
+                $title+="`n  Key Pair: $($state.feKeyFile) | $($state.beKeyFile)"
+            }
+            $title+="`n  SSM Session Manager: Đã bật sẵn trên mọi EC2"
+        }
         $choice=Read-Choice $title ([ordered]@{
             '1'='1. Mở website';'2'='2. Thêm VPC Peering';'3'='3. Thêm Transit Gateway'
             '4'='4. Kiểm tra hệ thống';'5'='5. Dọn dẹp toàn bộ tài nguyên';'0'='0. Thoát và giữ tài nguyên'
@@ -439,7 +569,8 @@ function Show-Lab {
                 $url=Test-App $base $compute
                 Write-Stage "Kiểm tra thành công · $url"
                 $link=Get-Outputs (Get-Stack link)
-                if ($link.Probe) { Test-Link $link $compute }
+                if ($link.ProbeCount) { Test-Topology $link $compute }
+                elseif ($link.Probe) { Test-Link $link $compute }
             }
             '5' { Remove-Lab; return }
             default { return }

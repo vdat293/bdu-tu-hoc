@@ -2,7 +2,7 @@ $script:interactive=$Host.Name -eq 'ConsoleHost' -and ![Console]::IsOutputRedire
 $script:screen=''
 $script:jobs=[ordered]@{}
 $script:history=@()
-$script:stackLabels=@{base='VPC và mạng';database='RDS MySQL';registry='Kho ảnh ECR';build='S3 và CodeBuild';edge='NAT và ALB';compute='Máy chủ';link='Kết nối VPC'}
+$script:stackLabels=@{base='VPC và mạng';database='RDS MySQL';registry='Kho ảnh ECR';build='S3 và CodeBuild';edge='NAT và ALB';template='EC2 mẫu (FE/BE)';compute='Máy chủ';link='Kết nối VPC'}
 $script:models=@('','EC2 · Trực tiếp','EC2 · ALB + ASG','ECS · Fargate','ECS · Fargate + ALB')
 function Set-View($step,$heading) {
     $script:step=$step

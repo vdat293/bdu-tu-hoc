@@ -42,7 +42,7 @@ export function registerLab5(router, admin) {
   router.post(root + '/device', endpoint(lab.startDevice));
   router.post(root + '/approve', endpoint(async req => lab.approve(await student(req), req.body?.code)));
   router.post(root + '/token', endpoint(req => lab.poll(bearer(req))));
-  router.post(root + '/analyze', endpoint(req => lab.analyze(bearer(req),req.body?.evidence)));
+  router.post(root + '/analyze', endpoint(req => lab.analyze(bearer(req),req.body?.evidence,req.body?.task)));
   const path = '/admin/inf1003/ai';
   router.get(path, admin, endpoint(lab.overview));
   router.put(path, admin, endpoint(req => lab.saveSettings(req.body || {})));

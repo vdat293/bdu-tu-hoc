@@ -65,10 +65,11 @@ function Invoke-JsonPost($uri,$body,$key='') {
     $data=$utf8.GetBytes((ConvertTo-Json $body -Depth 10 -Compress))
     Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $data -MaximumRedirection 0 -TimeoutSec 65
 }
-function Get-Advice($text) {
-    if ($state.ai -eq '3') { return }
+function Get-Advice($text,$task='source') {
+    if ($state.ai -eq '3' -and $task -eq 'source') { return }
+    $modeAi=if ($state.ai -in '1','2') { $state.ai } else { '1' }
     try {
-        if ($state.ai -eq '1') {
+        if ($modeAi -eq '1') {
             if (!$script:access) {
                 $pair=(Invoke-JsonPost "$remoteApi/device" @{}).data
                 if ($pair.code -cnotmatch '^[A-F0-9]{10}$') { throw 'Mã thiết bị không hợp lệ' }
@@ -81,13 +82,15 @@ function Get-Advice($text) {
                 }
                 if (!$script:access) { throw 'Chưa xác nhận.' }
             }
-            return (Invoke-JsonPost "$remoteApi/analyze" @{evidence=$text} $script:access).data
+            $payload=if ($task -eq 'network') { @{evidence=$text;task='network'} } else { @{evidence=$text} }
+            return (Invoke-JsonPost "$remoteApi/analyze" $payload $script:access).data
         }
         if (!$script:personal) { $script:personal=Read-Host 'API key DeepSeek cá nhân' -AsSecureString }
         $key=[Net.NetworkCredential]::new('',$script:personal).Password
         if (!$key) { throw 'Thiếu key.' }
+        $sys=if ($task -eq 'network') { $networkPromptText } else { $promptText }
         $body=@{model='deepseek-flash';max_tokens=1200;thinking=@{type='disabled'};response_format=@{type='json_object'}
-            messages=@(@{role='system';content=$promptText},@{role='user';content=$text})}
+            messages=@(@{role='system';content=$sys},@{role='user';content=$text})}
         $resp=Invoke-JsonPost 'https://api.deepseek.com/chat/completions' $body $key
         return ConvertFrom-Json -InputObject $resp.choices[0].message.content
     } catch {
