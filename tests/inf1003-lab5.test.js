@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -17,6 +17,9 @@ test('single download has CRLF, all modules, no server secrets or external launc
   assert.match(file, /^@echo off\r\n/);
   assert.doesNotMatch(file, /(?<!\r)\n|__BDU_ORIGIN__|__PROMPT__|INF1003_AI_ENCRYPTION_KEY|deploy\.py|bdu_network\.py/);
   assert.match(file, /function New-Link/);
+  assert.match(file, /function Get-AppPatch/);
+  assert.doesNotMatch(file, /__MODULUS__|__TICKET__|__VERSION__/);
+  await assert.rejects(lab.patch('0'.repeat(64), 1), {status:401});
   await assert.rejects(lab.launcher("https://bad';exit"), { status: 503 });
 });
 
@@ -25,6 +28,8 @@ test('Windows PowerShell runs offline deployment fixtures', {skip: process.platf
   try {
     const bat = path.join(work,'BDU-Deploy.bat');
     await writeFile(bat,await lab.launcher('https://example.com'));
+    const {version,signature}=JSON.parse(await readFile(new URL('../backend/src/modules/learning/lab5/release.json',import.meta.url),'utf8'));
+    await writeFile(path.join(work,'patch.json'),JSON.stringify({version, signature,body:Buffer.from(await lab.appSource()).toString('base64')}));
     const result = spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',
       path.resolve(import.meta.dirname,'lab5-offline.ps1'),bat],{encoding:'utf8',timeout:60000,
       env: { ...process.env, PSModulePath: path.join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/Modules') }});
@@ -63,6 +68,7 @@ test('device, access control, encrypted secrets, concurrent reservations and rev
   const router=express.Router();
   registerLab5(router,(_req,res)=>res.sendStatus(403));
   const app=express();
+  app.use(express.json());
   app.use('/api',router);
   const server=app.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -75,7 +81,15 @@ test('device, access control, encrypted secrets, concurrent reservations and rev
   const response=await fetch(download,{headers:{authorization:'Bearer allowed'}});
   assert.equal(response.status,200);
   assert.match(response.headers.get('content-disposition'),/BDU-Deploy\.bat/);
-  assert.equal(await response.text(),await lab.launcher(origin));
+  const installed=await response.text();
+  assert.equal(installed,await lab.launcher(origin));
+  const ticket=installed.match(/\$updateTicket='([a-f0-9]{64})'/)[1];
+  const updates=download.replace(/download$/,'updates');
+  const post=(version,token)=>fetch(updates,{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify({version})});
+  assert.equal((await post(1,'0'.repeat(64))).status,401);
+  const update=(await (await post(1,ticket)).json()).data;
+  assert.equal(Buffer.from(update.body,'base64').toString(),await lab.appSource());
+  assert.deepEqual((await (await post(update.version,ticket)).json()).data,{version:update.version});
   await assert.rejects(lab.startDevice(),{status:503});
   const settings=await lab.saveSettings({apiKey:key,model:'deepseek-flash',enabled:true,student_limit:1,daily_limit:2});
   assert.ok(settings.configured && !settings.secret);

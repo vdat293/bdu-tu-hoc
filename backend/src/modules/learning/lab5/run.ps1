@@ -56,6 +56,8 @@ function Get-Website($base,$compute) {
     return "http://${ip}:$($state.plan.frontendPort)"
 }
 function Test-App($base,$compute) {
+    Set-Job 'Kiểm tra dịch vụ' 'MySQL'
+    Write-Stage 'Kiểm tra kết nối RDS'
     $db=Aws @('rds','describe-db-instances','--db-instance-identifier',(Get-Name $state.config.Db))
     if ($db.DBInstances[0].DBInstanceStatus -ne 'available' -or $db.DBInstances[0].Endpoint.Address -ne $base.Database) {
         throw 'RDS chưa sẵn sàng hoặc endpoint không trùng với lab.'
@@ -72,6 +74,8 @@ function Test-App($base,$compute) {
                 }
             }
             foreach ($path in @('/',$p.health,$p.dbProbe,$p.s3Probe) | Where-Object { $_ } | Select-Object -Unique) {
+                Set-Job 'Kiểm tra dịch vụ' "GET $path"
+                Write-Stage "Kiểm tra GET $path"
                 $result=Invoke-WebRequest -UseBasicParsing -Uri "$url$path" -TimeoutSec 10 -MaximumRedirection 0
                 if ($result.StatusCode -ne 200 -or !$result.Content) { throw "HTTP $path chưa sẵn sàng." }
                 if ($path -ne '/' -and $result.Headers['Content-Type'] -match 'text/html') { throw "$path trả trang HTML. Kiểm tra proxy." }
@@ -81,11 +85,13 @@ function Test-App($base,$compute) {
                 }
             }
             $null=Aws @('s3api','list-objects-v2','--bucket',$state.bucket,'--prefix',(Get-Prefix),'--max-keys','1','--no-paginate','--expected-bucket-owner',$account)
+            Set-Job 'Kiểm tra dịch vụ' 'Xong'
+            Write-Stage 'Đã kiểm tra web, API, MySQL và S3'
             return $url
         } catch {
             $reason=$_.Exception.Message
             Write-Stage "Chờ ứng dụng · $reason"
-            Start-Sleep 8
+            Wait-Refresh 8 'Chờ ứng dụng khởi động'
         }
     } while ((Get-Date) -lt $until)
     throw "Frontend / Backend · $reason"
@@ -131,34 +137,63 @@ function Test-NameConflict($config,$mode) {
     }
 }
 function Start-Lab($mode) {
-    $choice=Read-Choice 'Cách triển khai' ([ordered]@{'1'='1. Chạy tự động';'2'='2. Cấu hình lại'})
-    if (!$choice) { return }
-    $config=if ($choice -eq '2') { Edit-Settings $mode } else { Get-Defaults $mode }
-    if (!$config) { return }
-    if (Test-Overlap $config.Cidr @(Get-Networks)) {
-        Write-Warning "Mạng $($config.Cidr) đã trùng VPC hiện có. Chọn dải khác."
-        do {
-            $config=Edit-Settings $mode
-            if (!$config) { return }
-        } while (Test-Overlap $config.Cidr @(Get-Networks))
+    $page='config'
+    $source=''
+    while ($page -ne 'review') {
+        switch ($page) {
+            'config' {
+                Set-View 3 $models[$mode]
+                $choice=Read-Choice 'Cách triển khai' ([ordered]@{'1'='1. Chạy tự động';'2'='2. Cấu hình lại'})
+                if (!$choice) { return }
+                $config=if ($choice -eq '2') { Edit-Settings $mode } else { Get-Defaults $mode }
+                if (!$config) { continue }
+                Write-Stage 'Đối chiếu mạng hiện có'
+                $networks=@(Get-Networks)
+                while (Test-Overlap $config.Cidr $networks) {
+                    [void](Read-Host "Mạng $($config.Cidr) trùng VPC hiện có. Enter để chọn dải khác")
+                    $config=Edit-Settings $mode
+                    if (!$config) { break }
+                }
+                if ($config) { $page='bucket' }
+            }
+            'bucket' {
+                Show-Panel 3 'Bucket lưu ảnh' @("Đang tìm bucket S3 tại $regionLabel")
+                $bucket=Select-Bucket
+                $page=if ($bucket) { 'source' } else { 'config' }
+            }
+            'source' {
+                Show-Panel 4 'Mã nguồn ứng dụng' @("S3  /  $bucket",'Thư mục hoặc ZIP có frontend và backend. Bản gốc sẽ được giữ nguyên.','Nhập 0 để quay lại cấu hình.')
+                if ($source) { Write-Host "   Enter để giữ $source" }
+                $path=(Read-Host 'Kéo thả thư mục hoặc ZIP của bạn vào đây').Trim().Trim('"')
+                if ($path -eq '0' -or (!$path -and !$source)) { $page='config'; continue }
+                if ($path) {
+                    $item=Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+                    if (!$item -or (!$item.PSIsContainer -and $item.Extension -ne '.zip')) {
+                        [void](Read-Host 'Cần thư mục hoặc file ZIP có thật. Enter để chọn lại')
+                        continue
+                    }
+                    $source=$item.FullName
+                }
+                $page='ai'
+            }
+            'ai' {
+                Set-View 4 'Phân tích ứng dụng'
+                $ai=Read-Choice "AI sẽ nhận cấu hình, đoạn mã và log đã lọc.`nChỉ dùng mã tin cậy. Không cung cấp thông tin bí mật." ([ordered]@{
+                    '1'='1. AI của BDU Tự Học';'2'='2. API key DeepSeek cá nhân';'3'='3. Không sử dụng AI'
+                })
+                $page=if ($ai) { 'review' } else { 'source' }
+            }
+        }
     }
-    $bucket=Select-Bucket
-    if (!$bucket) { return }
-    $path=(Read-Host 'Kéo thả thư mục hoặc ZIP của bạn vào đây').Trim().Trim('"')
-    if (!$path) { return }
-    $source=(Get-Item -LiteralPath $path).FullName
-    $ai=Read-Choice "Phân tích source · AI sẽ nhận cấu hình, đoạn mã và log đã lọc.`n  Chỉ dùng mã tin cậy. Không cung cấp thông tin bí mật." ([ordered]@{
-        '1'='1. AI của BDU Tự Học';'2'='2. API key DeepSeek cá nhân';'3'='3. Không sử dụng AI'
-    })
-    if (!$ai) { return }
+    Show-Panel 5 'Kiểm tra điều kiện triển khai' @("AWS $account  /  $regionLabel",'Đang kiểm tra vùng sẵn sàng, RDS và AMI…')
     $placement=Get-Placement
     $id=[guid]::NewGuid().ToString('N').Substring(0,10)
     $prefixCheck=Aws @('s3api','list-object-versions','--bucket',$bucket,'--prefix',"bdu-lab/$id/images/",'--expected-bucket-owner',$account,'--max-keys','1','--no-paginate')
     if ($prefixCheck.Versions -or $prefixCheck.DeleteMarkers) { throw 'Prefix của lượt lab đã có dữ liệu. Hãy tạo lượt khác.' }
     Write-Stage 'Kiểm tra tên tài nguyên Bài 3'
     $suffix=Test-NameConflict $config $mode
+    Show-Panel 5 'Xác nhận triển khai' @($models[$mode],"AWS  /  $account  ·  $regionLabel","Mạng  /  $($config.Vpc)  ·  $($config.Cidr)","S3  /  $bucket","Nguồn  /  $source","Lab  /  $id")
     if ($suffix) { Write-Warning "Tên đã dùng hoặc không đủ quyền kiểm tra. Thêm hậu tố -$id cho tên cần duy nhất." }
-    Write-Host "AWS $account · $regionLabel · $id · $($config.Cidr) · S3 $bucket"
     Write-Warning 'Website HTTP công khai. RDS, NAT, IPv4, CodeBuild, ECR, máy chủ và ALB có thể phát sinh phí cho tới khi dọn.'
     if ((Read-Host 'Nhập YES để triển khai') -cne 'YES') { return }
     Set-RunPaths $id
@@ -185,6 +220,7 @@ function Select-Lab {
         }
     }
     if (!$choices.Count) { Write-Host "Không có lab được lưu trên máy này tại $region."; return }
+    Set-View 0 'Quản lý lab'
     $id=Read-Choice "Chọn lượt lab · $account · $region" $choices
     if (!$id) { return }
     Set-RunPaths $id
@@ -193,12 +229,18 @@ function Select-Lab {
     return $true
 }
 function Invoke-Deployment {
-    $timer=[Diagnostics.Stopwatch]::StartNew()
+    Start-Board 'Triển khai trên AWS'
+    Set-Job 'Mã nguồn' 'Đang phân tích'
+    if ($state.parallel) {
+        foreach ($key in 'base','registry','build','database','edge','compute') { Set-StackJob $key 'Chờ' }
+    }
+    Write-Stage "Chuẩn bị lượt lab $($state.runId)"
     if (!$state.plan) {
         Clear-Work
         [void][IO.Directory]::CreateDirectory($work)
         Prepare-Source
     }
+    Set-Job 'Mã nguồn' 'Xong'
     $state.phase='deploy'
     Save-State
     # Never replace an existing combined stack when resuming a previous launcher.
@@ -277,6 +319,7 @@ function Invoke-Deployment {
     }
     Remove-Build
     Clear-Work
+    Stop-Board
     $state.phase='complete'
     $state.elapsed=[timespan]::FromSeconds([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$state.started).ToString('hh\:mm\:ss')
     Save-State
@@ -291,6 +334,8 @@ function Show-Lab {
     }
     $compute=Wait-Stack compute
     while ($true) {
+        Stop-Board
+        Set-View 7 'Triển khai thành công'
         try { $state.url=Get-Website $base $compute }
         catch { $state.url=''; Write-Warning 'Chưa lấy được địa chỉ frontend. Thử kiểm tra lại hệ thống.' }
         Save-State
@@ -304,6 +349,7 @@ function Show-Lab {
             '2' { Connect-Lab peer $base $compute }
             '3' { Connect-Lab transit $base $compute }
             '4' {
+                Start-Board 'Kiểm tra hệ thống'
                 $url=Test-App $base $compute
                 Write-Stage "Kiểm tra thành công · $url"
                 $link=Get-Outputs (Get-Stack link)
@@ -315,28 +361,36 @@ function Show-Lab {
         [void](Read-Host 'Enter để quay lại')
     }
 }
-# ENTRYPOINT
-try {
-    [void][IO.Directory]::CreateDirectory($homeLab)
-    Initialize-Cli
-    if (!(Select-Account)) { return }
-    while ($true) {
-        $choice=Read-Choice "AWS $account · $regionLabel" ([ordered]@{
-            '1'='1. EC2                 Không ALB';'2'='2. EC2                 Có ALB'
-            '3'='3. ECR + ECS           Không ALB';'4'='4. ECR + ECS           Có ALB'
-            '5'='5. Quản lý hoặc tiếp tục lab';'6'='6. Dọn dẹp tài nguyên';'7'='7. Đổi tài khoản hoặc Region';'0'='0. Thoát'
-        })
-        if (!$choice -or $choice -eq '0') { break }
-        try {
-            $script:state=$null
-            if ($choice -eq '7') { if (!(Select-Account)) { break }; continue }
-            if ($choice -in '5','6') {
-                if (Select-Lab) { if ($choice -eq '6') { Remove-Lab } else { Show-Lab } }
-            } elseif (Start-Lab ([int]$choice)) { Show-Lab }
-        } catch {
-            Write-Warning (Hide-Secrets $_.Exception.Message)
-            Write-Host 'Chọn 5 để tiếp tục hoặc 6 để dọn. Nếu AWS hết phiên, chọn 7 và đăng nhập lại.'
-        } finally { $script:personal=$null; $script:access=$null }
-        [void](Read-Host 'Enter để quay lại menu chính')
-    }
-} catch { Write-Warning $_.Exception.Message; exit 1 }
+function Invoke-LabMain {
+    try {
+        Show-Panel 0 'Khởi động' @('Kiểm tra kết nối và AWS CLI…')
+        [void][IO.Directory]::CreateDirectory($homeLab)
+        Initialize-Cli
+        if (!(Select-Account)) { return }
+        $selection=0
+        while ($true) {
+            Set-View 2 'Chọn mô hình'
+            $choice=Read-Choice "AWS $account · $regionLabel" ([ordered]@{
+                '1'='1. EC2                 Không ALB';'2'='2. EC2                 Có ALB'
+                '3'='3. ECR + ECS           Không ALB';'4'='4. ECR + ECS           Có ALB'
+                '5'='5. Quản lý hoặc tiếp tục lab';'6'='6. Dọn dẹp tài nguyên';'7'='7. Đổi tài khoản hoặc Region';'0'='0. Thoát'
+            }) $selection
+            if (!$choice -or $choice -eq '0') { break }
+            $selection=[int]$choice-1
+            try {
+                $script:state=$null
+                if ($choice -eq '7') { if (!(Select-Account)) { break }; continue }
+                if ($choice -in '5','6') {
+                    if (Select-Lab) { if ($choice -eq '6') { Remove-Lab } else { Show-Lab } }
+                } elseif (Start-Lab ([int]$choice)) { Show-Lab }
+                else { continue }
+                if (!$state -or $state.phase -eq 'complete') { continue }
+            } catch {
+                Stop-Board
+                Write-Warning (Hide-Secrets $_.Exception.Message)
+                Write-Host 'Chọn 5 để tiếp tục hoặc 6 để dọn. Nếu AWS hết phiên, chọn 7 và đăng nhập lại.'
+            } finally { Stop-Board; $script:personal=$null; $script:access=$null }
+            [void](Read-Host 'Enter để quay lại menu chính')
+        }
+    } catch { Write-Warning $_.Exception.Message; exit 1 }
+}

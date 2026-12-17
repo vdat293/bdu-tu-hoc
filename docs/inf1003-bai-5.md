@@ -7,6 +7,18 @@
 3. Mở `/admin-tool.html#lab-ai` bằng tài khoản quản trị. Lưu key DeepSeek, kiểm tra kết nối rồi bật AI BDU. Kiểm tra kết nối gửi một yêu cầu thật tới DeepSeek. Hạn mức mặc định là 10 lượt mỗi MSSV và 200 lượt toàn hệ thống mỗi ngày theo giờ Việt Nam. Lượt lỗi cũng được tính. Tắt AI, thay key hoặc thu hồi sẽ kết thúc các phiên AI hiện tại.
 4. Tại `/learning/INF1003/guides/bai-5`, đăng nhập bằng sinh viên có môn INF1003 để tải file. Hai chế độ cá nhân và cục bộ vẫn dùng được khi AI chung tắt. Bài 2 tiếp tục dùng kho script và cơ chế cấp key độc lập.
 
+## Bản vá Windows
+
+Khi mở, tệp có số phiên bản gửi số bản hiện tại đến `POST /api/learning/courses/INF1003/guides/bai-5/updates` trước khi chọn tài khoản AWS. Tệp được cấp qua endpoint tải có kiểm tra quyền môn. Mã dùng chung cho bản cài chỉ cho phép lấy bản vá khi Bài 5 đang mở, không cấp quyền AI, quyền quản trị hay phiên đăng nhập. Mã này được dẫn xuất từ `INF1003_AI_ENCRYPTION_KEY` trên máy chủ. Khi đổi khóa, cần cấp lại tệp để tiếp tục nhận bản vá.
+
+Trình cập nhật xác minh chữ ký RSA-3072/SHA-256 của cả số phiên bản và mã PowerShell, chỉ áp dụng phiên bản cao hơn. Gói đã kiểm tra nằm tại `%LOCALAPPDATA%\BDU\INF1003\lab5\release-v1.json`. Bản trước có đuôi `.previous`. Nếu máy chủ không phản hồi, dùng bản hợp lệ mới nhất trên máy. Bản cài gốc và thư mục trạng thái từng lab được giữ riêng. Bản cũ chưa có trình cập nhật cần thay một lần.
+
+### Phát hành bản vá
+
+1. Sửa các module trong `appSource()` hoặc prompt. Giữ nguyên giao diện `Invoke-LabMain` để bản cài cũ gọi được. Phần khởi động `start.cmd` và `update.ps1` nằm ngoài gói vá.
+2. Trên đúng tài khoản Windows giữ khóa CNG `BDU-INF1003-Update-v1`, chạy `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/sign-inf1003-update.ps1 -Version N` với N là số nguyên lớn hơn phiên bản hiện tại trong `release.json`. Khóa riêng nằm trong kho khóa của tài khoản Windows, không đưa lên Git hoặc VPS. Mất khóa hoặc thay khóa công khai yêu cầu cấp lại tệp.
+3. Chạy kiểm thử, commit `release.json` cùng thay đổi và triển khai backend. Backend kiểm chữ ký trước khi cấp file hoặc bản vá. Mở lại file cũ để xác minh phiên bản trên thanh tiêu đề. Nếu phải hoàn tác ứng dụng, ký lại mã ổn định với số phiên bản lớn hơn.
+
 ## Chuẩn bị ứng dụng
 
 - Dùng thư mục hoặc ZIP tin cậy với hai thư mục frontend và backend, mỗi thư mục là một Docker build context độc lập. Không đưa thông tin đăng nhập vào source. Công cụ bỏ qua file ẩn, .env, PEM, node_modules và môi trường Python ảo.

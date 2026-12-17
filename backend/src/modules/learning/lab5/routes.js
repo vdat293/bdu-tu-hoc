@@ -38,6 +38,7 @@ export function registerLab5(router, admin) {
     res.attachment('BDU-Deploy.bat').type('application/octet-stream')
       .set('X-Content-Type-Options','nosniff').send(Buffer.from(file));
   }));
+  router.post(root + '/updates', endpoint(req => lab.patch(bearer(req),req.body?.version)));
   router.post(root + '/device', endpoint(lab.startDevice));
   router.post(root + '/approve', endpoint(async req => lab.approve(await student(req), req.body?.code)));
   router.post(root + '/token', endpoint(req => lab.poll(bearer(req))));

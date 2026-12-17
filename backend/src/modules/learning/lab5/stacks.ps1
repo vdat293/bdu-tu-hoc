@@ -25,6 +25,7 @@ function Start-Stack($part,$template) {
     $state.stacks.$part=''
     Save-State
     $name=Stack-Name $part
+    Set-StackJob $part 'CREATE_IN_PROGRESS'
     Write-Stage "Tạo $name"
     $capability=if ($part -eq 'compute' -and $state.parallel -and !$state.ecs) { 'CAPABILITY_NAMED_IAM' } else { 'CAPABILITY_IAM' }
     $result=Send-Aws cloudformation create-stack @{
@@ -74,11 +75,17 @@ function Update-AppPorts {
 function Wait-Stack($part,[switch]$Deleting) {
     $deadline=(Get-Date).AddMinutes(40)
     $last=''
+    $eventId=''
     do {
         $stack=Get-Stack $part
-        if (!$stack -and $Deleting) { return }
+        if (!$stack -and $Deleting) {
+            Set-StackJob $part 'DELETE_COMPLETE'
+            Write-Stage "Đã xóa $part"
+            return
+        }
         if (!$stack) { throw "Chưa tìm thấy stack $part." }
         $status=$stack.StackStatus
+        Set-StackJob $part $status
         if ($status -ne $last) { Write-Stage "$part · $status"; $last=$status }
         if (!$Deleting -and $status -in 'CREATE_COMPLETE','UPDATE_COMPLETE') {
             $state.stacks.$part=$stack.StackId
@@ -90,7 +97,17 @@ function Wait-Stack($part,[switch]$Deleting) {
             $why=$events | Where-Object { $_.ResourceStatus -like '*FAILED' -and $_.ResourceStatusReason -notlike '*cancel*' } | Select-Object -First 1
             throw "$part · $status · $($why.LogicalResourceId) · $($why.ResourceStatusReason)"
         }
-        Start-Sleep 8
+        if ($interactive -and $board) {
+            try {
+                $events=(Aws @('cloudformation','describe-stack-events','--stack-name',$stack.StackId,'--no-paginate')).StackEvents
+                $event=$events | Where-Object ResourceType -ne 'AWS::CloudFormation::Stack' | Select-Object -First 1
+                if ($event.EventId -and $event.EventId -ne $eventId) {
+                    $eventId=$event.EventId
+                    Write-Stage "$($event.LogicalResourceId) · $($event.ResourceStatus)"
+                } else { Show-Board }
+            } catch { Show-Board }
+        }
+        Wait-Refresh 8 "Chờ $($stackLabels[$part])"
     } while ((Get-Date) -lt $deadline)
     throw "$part đang chờ AWS quá lâu, có thể mở lại để kiểm tra."
 }
@@ -157,6 +174,7 @@ function Remove-Lab {
     Write-Warning "XÓA VĨNH VIỄN toàn bộ tài nguyên, RDS và ảnh của lab $($state.runId) · $account · $region"
     Write-Host "Giữ bucket $($state.bucket) và dữ liệu ngoài $(Get-Prefix). Không tạo bản sao RDS."
     if ((Read-Host 'Nhập DELETE để xác nhận') -cne 'DELETE') { return }
+    Start-Board 'Dọn tài nguyên'
     $state.phase='cleanup'
     Save-State
     $errors=@()
@@ -165,6 +183,7 @@ function Remove-Lab {
     $parts+=@('base','registry')
     foreach ($part in $parts+@('images','local')) {
         try {
+            Write-Stage "Kiểm tra $part"
             switch ($part) {
                 'images' { if (!(Get-Stack compute)) { Clear-LabImages } else { throw 'Chờ compute dừng.' } }
                 'build' { Remove-Build }
@@ -180,6 +199,7 @@ function Remove-Lab {
     $state.phase='cleaned'
     Save-State
     Write-Stage 'Đã kiểm tra và dọn xong tài nguyên của lab.'
+    Stop-Board
 }
 function Start-Builds($build,$repos) {
     $file=Join-Path $work "$($state.revision).zip"
@@ -193,16 +213,23 @@ function Start-Builds($build,$repos) {
             environmentVariablesOverride=@(
                 @{name='TIER';value=$tier},@{name='REPO';value=$repos.$tier},@{name='REVISION';value=$state.revision}
             )}
+        Set-Job "Build $tier" 'Đã gửi'
+        Write-Stage "Gửi $tier tới CodeBuild"
         $state.$field=(Send-Aws codebuild start-build $params).build.id
         Save-State
     }
 }
 function Wait-Builds($build) {
     do {
-        $jobs=(Aws @('codebuild','batch-get-builds','--ids',$state.feBuild,$state.beBuild)).builds
-        if ($jobs.Count -ne 2) { throw 'Không xác định được hai lượt build.' }
-        Write-Stage "CodeBuild · $($jobs.currentPhase -join ' / ')"
-        foreach ($job in $jobs) {
+        $buildJobs=(Aws @('codebuild','batch-get-builds','--ids',$state.feBuild,$state.beBuild)).builds
+        if ($buildJobs.Count -ne 2) { throw 'Không xác định được hai lượt build.' }
+        foreach ($job in $buildJobs) {
+            $name=if ($job.id -eq $state.feBuild) { 'Build fe' } else { 'Build be' }
+            $progress=if ($job.buildStatus -eq 'SUCCEEDED') { 'Xong' } else { $job.currentPhase }
+            Set-Job $name $progress
+        }
+        Write-Stage "CodeBuild · $($buildJobs.currentPhase -join ' / ')"
+        foreach ($job in $buildJobs) {
             if ($job.buildStatus -notin 'SUCCEEDED','IN_PROGRESS') {
                 $tier=if ($job.id -eq $state.feBuild) { 'fe' } else { 'be' }
                 $reason=$job.buildStatus
@@ -213,7 +240,7 @@ function Wait-Builds($build) {
                 throw "Build ${tier}: $($reason.Substring(0,[Math]::Min($reason.Length,5000)))"
             }
         }
-        if ($jobs.buildStatus -notcontains 'IN_PROGRESS') { return }
-        Start-Sleep 8
+        if ($buildJobs.buildStatus -notcontains 'IN_PROGRESS') { return }
+        Wait-Refresh 8 'Chờ CodeBuild'
     } while ($true)
 }

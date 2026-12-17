@@ -1,4 +1,4 @@
-import { randomBytes, createCipheriv, createDecipheriv, createHash } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv, createHash, createPublicKey, verify, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { query, transaction } from '../../../db/database.js';
 import { findAccessibleCourse } from '../../../services/learning.service.js';
@@ -149,11 +149,44 @@ export async function analyze(token, evidence) {
   }
 }
 
+const read = file => readFile(new URL(file, import.meta.url), 'utf8');
+const crlf = text => text.replace(/\r?\n/g,'\r\n');
+export async function appSource() {
+  const parts = ['ui.ps1','common.ps1','source.ps1','infra.ps1','compute.ps1','network.ps1','stacks.ps1','run.ps1'];
+  const files = await Promise.all(parts.map(read));
+  return crlf(["$promptText='" + instructions.replaceAll("'","''") + "'", ...files].join('\n'));
+}
+
+// Permit installed launchers to fetch patches only. This is not a user or AI access token.
+const devKey = randomBytes(32);
+function updateTicket() {
+  const key = process.env.INF1003_AI_ENCRYPTION_KEY || process.env.NODE_ENV === 'production' ? master() : devKey;
+  return createHmac('sha256',key).update('INF1003/bai-5/update-only/v1').digest('hex');
+}
+async function release() {
+  const [source, manifest] = await Promise.all([appSource(),read('release.json')]);
+  const { version, modulus, signature } = JSON.parse(manifest);
+  const key = createPublicKey({ format:'jwk', key:{kty:'RSA',n:Buffer.from(modulus,'base64').toString('base64url'),e:'AQAB'} });
+  if (!Number.isSafeInteger(version) || version < 1 ||
+      !verify('sha256',Buffer.from('BDU-INF1003-v1/'+version+'/'+source),key,Buffer.from(signature,'base64'))) {
+    fail(503,'Bản BDU-Deploy chưa được ký hợp lệ.');
+  }
+  return { source, version, modulus, signature };
+}
+export async function patch(ticket, current) {
+  if (!/^[a-f0-9]{64}$/.test(ticket) || !timingSafeEqual(Buffer.from(ticket),Buffer.from(updateTicket()))) fail(401,'Bản cài không hợp lệ.');
+  if (!Number.isSafeInteger(current) || current < 1) fail(400,'Phiên bản không hợp lệ.');
+  await checkLesson();
+  const {source,version,signature}=await release();
+  if (current >= version) return {version};
+  return {version,signature,body:Buffer.from(source).toString('base64')};
+}
 export async function launcher(origin) {
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
     fail(503,'Cần cấu hình PUBLIC_APP_URL hợp lệ.');
   }
-  const parts = ['start.cmd','common.ps1','source.ps1','infra.ps1','compute.ps1','network.ps1','stacks.ps1','run.ps1'];
-  const files = await Promise.all(parts.map(file => readFile(new URL(file,import.meta.url),'utf8')));
-  return files.join('\n').replace('__BDU_ORIGIN__',origin).replace('__PROMPT__', instructions.replaceAll("'","''")).replace(/\r?\n/g,'\r\n');
+  const [start, updater, app] = await Promise.all([read('start.cmd'),read('update.ps1'),release()]);
+  const header = crlf([start,updater].join('\n')).replace('__BDU_ORIGIN__',origin)
+    .replace('__TICKET__',updateTicket()).replace('__MODULUS__',app.modulus).replace('__VERSION__',String(app.version));
+  return [header,app.source,'# ENTRYPOINT','Start-Launcher',''].join('\r\n');
 }

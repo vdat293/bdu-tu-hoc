@@ -112,10 +112,6 @@ function Format-Region($code) {
     return "$label · $code"
 }
 
-function Write-Stage($text) {
-    $elapsed = if ($timer) { $timer.Elapsed.ToString('mm\:ss') } else { Get-Date -Format 'HH:mm:ss' }
-    Write-Host "[$elapsed] $text" -ForegroundColor Cyan
-}
 function Initialize-Cli {
     if ($PSVersionTable.PSVersion -lt [version]'5.1') { throw 'Cần Windows PowerShell 5.1.' }
     [void][Net.Dns]::GetHostAddresses('sts.ap-southeast-1.amazonaws.com')
@@ -155,21 +151,15 @@ function Read-Choice($title,$choices,$selected=0,[switch]$Edit) {
     $keys=@($choices.Keys)
     if (!$keys.Count) { throw 'Chưa có lựa chọn.' }
     while ($true) {
-        Clear-Host
-        Write-Host '  BDU CLOUD DEPLOY   /   INF1003   /   Bài 5' -ForegroundColor Cyan
-        Write-Host "  $title`n"
-        $height=[math]::Max(3,[Console]::WindowHeight-9-($title -split "`n").Length)
-        $first=[math]::Max(0,$selected-$height+1)
-        for ($i=$first; $i -lt [math]::Min($keys.Count,$first+$height);$i++) {
-            $line=$choices[$keys[$i]]
-            if ($selected -eq $i) { Write-Host "  ▶ $line" -ForegroundColor Green }
-            else { Write-Host "    $line" }
-        }
-        Write-Host "`n  ↑ ↓ Di chuyển    Enter Chọn    Esc Quay lại    $($selected+1)/$($keys.Count)" -ForegroundColor DarkCyan
-        if ($Edit) { Write-Host '  F10 Lưu và tiếp tục    R Mặc định' }
-        $key=[Console]::ReadKey($true)
+        try {
+            [Console]::CursorVisible=$false
+            Show-Options $title $choices $selected $Edit
+            $key=[Console]::ReadKey($true)
+        } finally { [Console]::CursorVisible=$true }
         switch ($key.Key) {
             'Escape' { return }
+            'Home' { $selected=0 }
+            'End' { $selected=$keys.Count-1 }
             'UpArrow' { $selected=($selected+$keys.Count-1)%$keys.Count }
             'DownArrow' { $selected=($selected+1)%$keys.Count }
             'Enter' { return $keys[$selected] }
@@ -180,6 +170,7 @@ function Read-Choice($title,$choices,$selected=0,[switch]$Edit) {
     }
 }
 function Select-Account {
+    Set-View 1 'Tài khoản AWS'
     $choices=[ordered]@{}
     foreach ($p in (Invoke-Native $awsExe @('configure','list-profiles')).Text -split '\r?\n') {
         if ($p) { $choices[$p]="AWS profile · $p" }
@@ -209,6 +200,7 @@ function Select-Account {
     foreach ($r in (Aws @('ec2','describe-regions')).Regions.RegionName | Sort-Object) {
         if (!$choices.Contains($r)) { $choices[$r]=Format-Region $r }
     }
+    Set-View 1 'Khu vực triển khai'
     $selected=Read-Choice "AWS $account · Region" $choices
     if (!$selected) { return $false }
     $script:region=$selected

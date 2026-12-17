@@ -14,6 +14,24 @@ function Invoke-JsonPost($uri,$body,$key) {
     return @{choices=@(@{message=@{content='{"port":8080}'}})}
 }
 $homeLab=Split-Path -Parent $bat
+$script:fixture=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Join-Path $homeLab 'patch.json')))
+$embeddedVersion=$fixture.version-1
+function Request-Patch { return $script:fixture }
+$update=Get-AppPatch
+Assert-True ($update -is [scriptblock] -and $appVersion -eq $fixture.version) 'Signed update'
+$cachePath=Join-Path $homeLab 'release-v1.json'
+Assert-True ([IO.File]::Exists($cachePath)) 'Cache missing'
+$fixture.version++
+Assert-Throws { Read-Patch $fixture }
+$fixture.version--
+$fixture.body=[Convert]::ToBase64String($utf8.GetBytes('throw "invalid"'))
+Assert-Throws { Read-Patch $fixture }
+function Request-Patch { throw 'offline' }
+Assert-True ((Get-AppPatch) -is [scriptblock]) 'Offline cache'
+[IO.File]::WriteAllText($cachePath,'corrupted')
+Assert-True (!(Get-AppPatch) -and $appVersion -eq $embeddedVersion) 'Corrupt fallback'
+function Request-Patch { return $script:fixture }
+Assert-True (!(Get-AppPatch)) 'Modified patch accepted'
 $env:AWS_EC2_METADATA_DISABLED='true'
 $source=Join-Path $homeLab 'web'
 [void][IO.Directory]::CreateDirectory("$source\frontend")
@@ -154,7 +172,7 @@ function Get-Placement { @{db='db.t3.micro';ami='ami-test';zones=@('ap-southeast
 function Select-Bucket { 'existing' }
 function Read-Host($message) {
     if ($message -match 'YES') { return 'YES' }
-    if ($message -match 'ZIP') { return $source }
+    if ($message -match 'ZIP') { return $script:source }
     throw 'Unexpected prompt'
 }
 Assert-True (!(Test-NameConflict (Get-Defaults 2) 2)) 'Unexpected collision'

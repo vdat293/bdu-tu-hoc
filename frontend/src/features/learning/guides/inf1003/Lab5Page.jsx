@@ -6,6 +6,39 @@ import { getCourseGuide } from '../../../../api/guides.js';
 import { request } from '../../../../api/http.js';
 import GuideLayout from '../GuideLayout.jsx';
 
+import styles from './Lab5Page.module.css';
+
+const models = [
+  ['EC2', 'IP công khai', 'EC2 frontend', 'EC2 backend', 'IP riêng'],
+  ['EC2 + ALB', 'ALB public', 'EC2 · ASG', 'EC2 · ASG', 'ALB nội bộ'],
+  ['ECR + ECS', 'IP công khai', 'Fargate', 'Fargate', 'Service Connect'],
+  ['ECS + ALB', 'ALB public', 'Fargate', 'Fargate', 'ALB nội bộ']
+];
+
+function ModelPreview() {
+  const [selected, setSelected] = useState(1);
+  const [, entry, fe, be, route] = models[selected];
+  return (
+    <section className={styles.preview} aria-label="Xem trước kiến trúc">
+      <div className={styles.models} role="group" aria-label="Mô hình triển khai">
+        {models.map(([name], i) => (
+          <button key={name} type="button" aria-pressed={selected === i} onClick={() => setSelected(i)}>
+            {name}
+          </button>
+        ))}
+      </div>
+      <div aria-live="polite">
+        <div key={selected} className={styles.flow}>
+          <div><small>01 / Frontend</small><strong>{fe}</strong><span>{entry}</span></div>
+          <div><small>02 / Backend</small><strong>{be}</strong><span>{route}</span></div>
+          <div><small>03 / Dữ liệu</small><strong>RDS MySQL</strong><span>S3 lưu ảnh</span></div>
+        </div>
+        <p>Để dựng mô hình này, chọn mục <strong>{selected + 1}</strong> trong BDU-Deploy.</p>
+      </div>
+    </section>
+  );
+}
+
 const root = '/api/learning/courses/INF1003/guides/bai-5';
 export default function Lab5Page() {
   const { token, user } = useAuth();
@@ -52,18 +85,24 @@ export default function Lab5Page() {
               <p>Trong 30 phút, thiết bị được dùng hạn mức của bạn để gửi cấu hình, đoạn mã và log đã lọc tới DeepSeek qua BDU.</p>
               <button type="button" className="btn btn-primary" disabled={busy || !/^[A-F0-9]{10}$/.test(code)} onClick={submit}>Xác nhận mã trên máy của tôi</button>
             </> : <>
-              <p>Trên Windows, chọn EC2 hoặc ECS Fargate và quyết định có dùng hai bộ cân bằng tải ALB hay không. Cả bốn mô hình dùng RDS MySQL.</p>
-              <h2>Chuẩn bị trước khi chạy</h2>
-              <ol>
+              <div className={styles.download}>
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? 'Đang tải…' : 'Tải BDU-Deploy.bat'}</button>
+                <span>Windows · Một tệp duy nhất · Tự kiểm tra bản vá khi mở</span>
+              </div>
+              <ModelPreview />
+              <h2 className={styles.heading}>Chuẩn bị trước khi chạy</h2>
+              <ol className={styles.steps}>
                 <li>Dùng tài khoản AWS có quyền tạo mạng, IAM, CloudFormation, RDS, EC2, ECR, ECS, CodeBuild và S3.</li>
                 <li>Tạo sẵn bucket S3 lưu ảnh trong vùng triển khai. Mặc định là Singapore.</li>
                 <li>Chuẩn bị thư mục hoặc ZIP chứa frontend và backend của bạn. Chỉ dùng mã nguồn tin cậy và dữ liệu mẫu.</li>
               </ol>
-              <div className="guide-step-actions">
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={submit}>{busy ? 'Đang tải…' : 'Tải BDU-Deploy.bat'}</button>
-              </div>
               <p>Nhấp đúp file, đăng nhập AWS rồi dùng ↑ ↓ và Enter để chọn. Bạn có thể dùng AI BDU, key DeepSeek cá nhân hoặc phân tích cục bộ. Khi dùng AI, các đoạn mã và log đã lọc được gửi tới DeepSeek.</p>
-              <p><strong>Chi phí AWS</strong> phát sinh từ lúc tạo tài nguyên, kể cả khi đóng cửa sổ. Website lab dùng HTTP công khai. Mục tiêu dựng trong 10 phút phụ thuộc thời gian cấp RDS và build ứng dụng.</p>
+              <details className={styles.help}>
+                <summary>Cập nhật và tiếp tục lab</summary>
+                <p>Mở lại cùng tệp để nhận bản vá đã ký. Nếu không kết nối được máy chủ cập nhật, chương trình dùng phiên bản đã lưu. Chọn mục 5 trên cùng máy, tài khoản và khu vực để tiếp tục lab.</p>
+                <p>Nếu menu chưa có số phiên bản, hãy tải bản mới một lần để bật cập nhật tự động.</p>
+              </details>
+              <p className={styles.warning}><strong>Chi phí AWS</strong> phát sinh từ lúc tạo tài nguyên, kể cả khi đóng cửa sổ. Website lab dùng HTTP công khai. Mục tiêu dựng trong 10 phút phụ thuộc thời gian cấp RDS và build ứng dụng.</p>
               <p>Khi kết thúc, mở lại file trên cùng máy, chọn <strong>Dọn dẹp tài nguyên</strong> và kiểm tra mã lab trước khi nhập DELETE. Dữ liệu RDS và ảnh của lượt lab sẽ bị xóa vĩnh viễn. Bucket có sẵn và dữ liệu cũ được giữ lại.</p>
             </>}
           {error && <p role="alert">{error}</p>}

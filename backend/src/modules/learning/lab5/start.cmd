@@ -19,7 +19,6 @@ $env:AWS_RETRY_MODE='standard'
 $env:AWS_MAX_ATTEMPTS='4'
 $env:PYTHONUTF8='1'
 $origin='__BDU_ORIGIN__'
-$promptText='__PROMPT__'
 $remoteApi="$origin/api/learning/courses/INF1003/guides/bai-5"
 $homeLab=Join-Path $env:LOCALAPPDATA 'BDU\INF1003\lab5'
 $region='ap-southeast-1'

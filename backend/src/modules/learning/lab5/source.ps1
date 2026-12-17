@@ -72,7 +72,7 @@ function Get-Advice($text) {
                 Write-Host "Xác nhận mã $($pair.code) trên trình duyệt · $origin"
                 Start-Process "$origin/learning/INF1003/guides/bai-5?device=$($pair.code)"
                 for ($i=0;$i -lt 58;$i++) {
-                    Start-Sleep 5
+                    Wait-Refresh 5 'Chờ xác nhận trên trình duyệt'
                     $script:access=(Invoke-JsonPost "$remoteApi/token" @{} $pair.device).data.token
                     if ($script:access) { break }
                 }
@@ -215,8 +215,10 @@ function Compress-Source($root) {
 function Prepare-Source($failure='') {
     $raw=Join-Path $work 'raw'
     if (!(Test-Path -LiteralPath $raw)) { Expand-Source $state.source $raw }
+    Write-Stage 'Đọc cấu trúc và lọc dữ liệu nhạy cảm'
     $ev=Read-Evidence $raw
     $advice=Get-Advice ($ev+"`n"+(Hide-Secrets $failure))
+    Write-Stage 'Xác định frontend và backend'
     $fe=Find-Tier $raw fe $advice.frontend
     $be=Find-Tier $raw be $advice.backend
     if ($fe -eq $be) { throw 'Cần tách thư mục frontend và backend.' }
@@ -243,6 +245,7 @@ function Prepare-Source($failure='') {
         $s3=Get-Probe $advice.s3Probe '(/api/(?:images|photos|files))\b' $info 'đọc ảnh S3'
     }
     $state.plan=@{port=$port;frontendPort=$fp;health=$health;dbProbe=$db;s3Probe=$s3;env=$aliases}
+    Write-Stage 'Đóng gói bản sao cho CodeBuild'
     Compress-Source $root
     Write-Stage "Đã đóng gói FE $fp · BE $port · $health · DB $db · S3 $s3"
     Save-State

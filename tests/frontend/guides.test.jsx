@@ -1075,6 +1075,10 @@ describe('GuideIndexPage resume', () => {
     expect(screen.getAllByRole('listitem').at(-1)).toContainElement(link);
     fireEvent.click(link);
     expect(await screen.findByRole('button', { name: 'Tải BDU-Deploy.bat' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'EC2 + ALB' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'ECR + ECS' }));
+    expect(screen.getByText('Service Connect')).toBeVisible();
+    expect(screen.queryByText('ALB nội bộ')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tạo key' })).not.toBeInTheDocument();
   });
 

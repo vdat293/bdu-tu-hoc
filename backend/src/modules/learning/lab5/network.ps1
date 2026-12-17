@@ -65,11 +65,11 @@ function Test-Link($link,$compute) {
     do {
         $online=Aws @('ssm','describe-instance-information','--filters',"Key=InstanceIds,Values=$($link.Probe)")
         if ($online.InstanceInformationList.PingStatus -contains 'Online') { break }
-        Start-Sleep 5
+        Wait-Refresh 5 'Chờ máy kiểm thử kết nối SSM'
     } while ((Get-Date) -lt $deadline)
     $cmd=Send-Aws ssm send-command @{InstanceIds=@($link.Probe);DocumentName='AWS-RunShellScript';Parameters=@{commands=$commands}}
     do {
-        Start-Sleep 4
+        Wait-Refresh 4 'Kiểm tra kết nối private'
         $result=Aws @('ssm','get-command-invocation','--instance-id',$link.Probe,'--command-id',$cmd.Command.CommandId) 'InvocationDoesNotExist'
         if ($result.Status -eq 'Success') { Write-Stage "Kết nối private $($link.Method) thành công · $($targets -join ', ')"; return }
         if ($result.Status -in 'Failed','TimedOut','Cancelled') { break }
@@ -81,6 +81,7 @@ function Connect-Lab($mode,$base,$compute) {
     if ($current.Method -ne $mode) {
         Write-Warning "Máy kiểm thử, IPv4 và Transit Gateway có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
         if ((Read-Host "Nhập $mode để tiếp tục") -ne $mode) { return }
+        Start-Board "Kết nối VPC · $mode"
         Remove-Stack link
         $nets=@(Get-Networks)
         $cidr=200..0 | ForEach-Object { "10.$_.0.0/16" } | Where-Object { !(Test-Overlap $_ $nets) } | Select-Object -First 1
