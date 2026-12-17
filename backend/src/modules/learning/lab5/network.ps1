@@ -184,27 +184,25 @@ function New-Topology($base,$mode,$topo) {
         Resource "${id}Igw" EC2::InternetGateway @{Tags=(Tags "$short-igw")}
         Resource "${id}IgwAttach" EC2::VPCGatewayAttachment @{VpcId=(Ref $id);InternetGatewayId=(Ref "${id}Igw")}
         Resource "${id}Inet" EC2::Route @{RouteTableId=(Ref "${id}Rt");DestinationCidrBlock='0.0.0.0/0';GatewayId=(Ref "${id}Igw")} "${id}IgwAttach"
-        foreach ($z in 'A','B') {
-            Resource "${id}Sub$z" EC2::Subnet @{VpcId=(Ref $id);AvailabilityZone=$state.zones[[int]($z -eq 'B')];CidrBlock=(Get-Subnet $v.cidr Public $z);Tags=(Tags "$short-$($z.ToLowerInvariant())")}
-            Resource "${id}Assoc$z" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref "${id}Sub$z");RouteTableId=(Ref "${id}Rt")}
-        }
+        Resource "${id}Sub" EC2::Subnet @{VpcId=(Ref $id);AvailabilityZone=$state.zones[0];CidrBlock=(Get-Subnet $v.cidr Public A);Tags=(Tags "$short-subnet")}
+        Resource "${id}Assoc" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref "${id}Sub");RouteTableId=(Ref "${id}Rt")}
         Resource "${id}Sg" EC2::SecurityGroup @{
             VpcId=(Ref $id);GroupDescription="ICMP, SSH and probe for $($v.name)";Tags=(Tags "$short-sg")
             SecurityGroupIngress=@(@{IpProtocol='tcp';FromPort=22;ToPort=22;CidrIp='0.0.0.0/0'})
         }
         $ec2Props=@{
             ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref ProbeProfile);Tags=(Tags "$short-ec2")
-            NetworkInterfaces=@(@{DeviceIndex='0';AssociatePublicIpAddress=$true;SubnetId=(Ref "${id}SubA");GroupSet=@((Ref "${id}Sg"))})
+            NetworkInterfaces=@(@{DeviceIndex='0';AssociatePublicIpAddress=$true;SubnetId=(Ref "${id}Sub");GroupSet=@((Ref "${id}Sg"))})
         }
         if ($v.keyName) { $ec2Props.KeyName=$v.keyName }
-        Resource "${id}Probe" EC2::Instance $ec2Props @("${id}Inet","${id}AssocA")
+        Resource "${id}Probe" EC2::Instance $ec2Props @("${id}Inet","${id}Assoc")
         Output "Probe${i}Name" $v.name
         Output "Probe${i}Id" (Ref "${id}Probe")
         Output "Probe${i}Ip" (Attr "${id}Probe" PrivateIp)
         Output "Probe${i}PubIp" (Attr "${id}Probe" PublicIp)
         $nodes[$v.name]=@{
             isMain=$false;index=$i;id=$id;name=$v.name;cidr=$v.cidr;vpcId=(Ref $id)
-            tables=@((Ref "${id}Rt"));subnets=@((Ref "${id}SubA"),(Ref "${id}SubB"));sg=(Ref "${id}Sg");probe="${id}Probe"
+            tables=@((Ref "${id}Rt"));subnets=@((Ref "${id}Sub"));sg=(Ref "${id}Sg");probe="${id}Probe"
         }
     }
     if ($mode -eq 'transit') {
