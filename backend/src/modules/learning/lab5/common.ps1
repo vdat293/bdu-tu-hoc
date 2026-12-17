@@ -170,6 +170,10 @@ function Read-Choice($title,$choices,$selected=0,[switch]$Edit) {
         }
     }
 }
+function Invoke-AwsLogin($profileName) {
+    $proc=Start-Process -FilePath $awsExe -ArgumentList @('login','--profile',$profileName,'--region',$region) -Wait -PassThru
+    return $proc.ExitCode
+}
 function Select-Account {
     Set-View 1 'Tài khoản AWS'
     $choices=[ordered]@{}
@@ -186,10 +190,8 @@ function Select-Account {
     if (!$p) { return }
     if ($p -eq '@login') {
         $p='bdu-inf1003'
-        Show-Panel 1 'Đăng nhập AWS' @("Profile: $p  ·  Region: $region",'Trình duyệt sẽ mở để đăng nhập AWS. Nếu không tự mở, hãy copy đường link bên dưới.')
-        $prev=$ErrorActionPreference; $ErrorActionPreference='Continue'
-        try { & $awsExe login --profile $p --region $region; $loginCode=$LASTEXITCODE }
-        finally { $ErrorActionPreference=$prev }
+        Show-Panel 1 'Đăng nhập AWS' @("Profile: $p  ·  Region: $region",'Đang mở cửa sổ aws login và trình duyệt để đăng nhập AWS…')
+        $loginCode=Invoke-AwsLogin $p
         if ($loginCode) {
             [void](Read-Host 'Đăng nhập qua trình duyệt chưa thành công. Enter để thử lại hoặc chọn Access Key')
             return Select-Account
@@ -213,10 +215,8 @@ function Select-Account {
     try { $script:account=(Aws @('sts','get-caller-identity')).Account }
     catch {
         if ($p -eq 'bdu-inf1003') {
-            Show-Panel 1 'Đăng nhập lại AWS' @("Phiên $p đã hết hạn. Đang mở trình duyệt đăng nhập lại…")
-            $prev=$ErrorActionPreference; $ErrorActionPreference='Continue'
-            try { & $awsExe login --profile $p --region $region; $loginCode=$LASTEXITCODE }
-            finally { $ErrorActionPreference=$prev }
+            Show-Panel 1 'Đăng nhập lại AWS' @("Phiên $p đã hết hạn. Đang mở cửa sổ aws login để đăng nhập lại…")
+            $loginCode=Invoke-AwsLogin $p
             if ($loginCode) {
                 [void](Read-Host 'Không thể đăng nhập lại AWS. Enter để chọn lại')
                 return Select-Account
