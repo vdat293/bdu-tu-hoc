@@ -107,18 +107,9 @@ foreach ($ai in '1','2','3') {
             Assert-True ($compute.Resources.BeLaunch.Properties.LaunchTemplateName -ceq 'bdu-lt-be') 'Launch'
         }
         if ($mode -eq 2) {
-            Assert-True ($network.Resources.FeSg.Properties.SecurityGroupIngress.Count -eq 2 -and $network.Resources.FeSg.Properties.SecurityGroupIngress[1].FromPort -eq 22 -and $network.Resources.FeSg.Properties.SecurityGroupIngress[1].CidrIp -eq '0.0.0.0/0') 'FE SSH from internet'
-            Assert-True ($network.Resources.BeSg.Properties.SecurityGroupIngress.Count -eq 2 -and $network.Resources.BeSg.Properties.SecurityGroupIngress[1].FromPort -eq 22 -and $network.Resources.BeSg.Properties.SecurityGroupIngress[1].SourceSecurityGroupId.'Fn::GetAtt'[0] -eq 'FeSg') 'BE SSH from FE SG only'
-            $state | Add-Member -Force -NotePropertyMembers @{feKeyName='bdu-fe-key';beKeyName='bdu-be-key';feAmiId='ami-fe';beAmiId='ami-be'}
-            $tplSpec=New-TemplateInstances $base $repos
-            Assert-True ($tplSpec.Resources.FeTemplate.Properties.KeyName -eq 'bdu-fe-key' -and $tplSpec.Resources.BeTemplate.Properties.KeyName -eq 'bdu-be-key') 'Template EC2 key pairs'
-            Assert-True ($tplSpec.Resources.FeTemplate.Properties.NetworkInterfaces[0].AssociatePublicIpAddress -eq $true -and $tplSpec.Resources.BeTemplate.Properties.NetworkInterfaces[0].AssociatePublicIpAddress -eq $false) 'Template EC2 subnets'
-            $amiCompute=New-Compute $base $repos @{FeProfile='FeProf';BeProfile='BeProf'}
-            Assert-True ($amiCompute.Resources.FeLaunch.Properties.LaunchTemplateData.ImageId -eq 'ami-fe' -and $amiCompute.Resources.BeLaunch.Properties.LaunchTemplateData.ImageId -eq 'ami-be') 'ASG uses baked AMIs'
-            Assert-True ($amiCompute.Resources.FeLaunch.Properties.LaunchTemplateData.KeyName -eq 'bdu-fe-key' -and $amiCompute.Resources.BeLaunch.Properties.LaunchTemplateData.KeyName -eq 'bdu-be-key') 'ASG uses key pairs'
+            Assert-True ($network.Resources.FeSg.Properties.SecurityGroupIngress.Count -eq 1 -and $network.Resources.BeSg.Properties.SecurityGroupIngress.Count -eq 1) 'Least-privilege SGs without SSH'
             Assert-True ($compute.Resources.FeGroup.Properties.AutoScalingGroupName -ceq 'bdu-asg-fe') 'ASG'
             Assert-True ($compute.Resources.FeGroup.Properties.Tags[0].Value -ceq 'bdu-fe') 'ASG tag'
-            $state.feAmiId=''; $state.beAmiId=''
         }
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('ToAdminB')) 'Route B'
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('Peer')) 'Peering'

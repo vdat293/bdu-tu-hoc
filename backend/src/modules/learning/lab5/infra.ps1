@@ -83,14 +83,8 @@ function New-Base {
     foreach ($sg in $ports.Keys) {
         $rule=@{IpProtocol='tcp';FromPort=$ports[$sg];ToPort=$ports[$sg]}
         if ($previous) { $rule.SourceSecurityGroupId=Attr $previous GroupId } else { $rule.CidrIp='0.0.0.0/0' }
-        $ingress=@($rule)
-        if (!$state.ecs -and $sg -eq 'FeSg') {
-            $ingress+=@{IpProtocol='tcp';FromPort=22;ToPort=22;CidrIp='0.0.0.0/0'}
-        } elseif (!$state.ecs -and $sg -eq 'BeSg') {
-            $ingress+=@{IpProtocol='tcp';FromPort=22;ToPort=22;SourceSecurityGroupId=(Attr FeSg GroupId)}
-        }
         $name="$($c.Security)-$($names[$sg])"
-        Resource $sg EC2::SecurityGroup @{GroupName=$name;GroupDescription=$name;VpcId=(Ref Vpc);SecurityGroupIngress=$ingress;Tags=(Tags $name)}
+        Resource $sg EC2::SecurityGroup @{GroupName=$name;GroupDescription=$name;VpcId=(Ref Vpc);SecurityGroupIngress=@($rule);Tags=(Tags $name)}
         Output $sg (Ref $sg)
         $previous=$sg
     }

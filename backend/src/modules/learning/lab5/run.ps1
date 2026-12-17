@@ -163,7 +163,6 @@ function Test-NameConflict($config,$mode) {
         if ($mode -in 1,2) {
             $launch=Aws @('ec2','describe-launch-templates','--query','LaunchTemplates[].LaunchTemplateName')
             $roles=Aws @('iam','list-roles','--query','Roles[].RoleName')
-            $keys=Aws @('ec2','describe-key-pairs','--query','KeyPairs[].KeyName')
         }
         if ($mode -in 2,4) {
             $balancers=Aws @('elbv2','describe-load-balancers','--query','LoadBalancers[].LoadBalancerName')
@@ -173,8 +172,7 @@ function Test-NameConflict($config,$mode) {
             $groups=Aws @('autoscaling','describe-auto-scaling-groups','--query','AutoScalingGroups[].AutoScalingGroupName')
         }
         foreach ($tier in 'fe','be') {
-            $cap=if ($tier -eq 'fe') { 'Fe' } else { 'Be' }
-            if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch -or $config."${cap}Key" -in $keys)) { return $true }
+            if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch)) { return $true }
             if ($mode -in 2,4 -and ("$($config.Alb)-$tier" -in $balancers -or "$($config.Target)-$tier" -in $targets)) { return $true }
             if ($mode -eq 2 -and "$($config.Asg)-$tier" -in $groups) { return $true }
         }
@@ -424,7 +422,6 @@ function Invoke-Deployment {
         }
         Save-State
     }
-    if (!$state.ecs) { Initialize-KeyPairs }
     if ($state.parallel) { Start-Stack base (New-Base) }
     Start-Stack registry (New-Registry)
     $repos=Wait-Stack registry
@@ -519,22 +516,7 @@ function Show-Lab {
         catch { $state.url=''; Write-Warning 'Chưa lấy được địa chỉ frontend. Thử kiểm tra lại hệ thống.' }
         Save-State
         $title="✓ Đã triển khai · $($state.runId) · $regionLabel · $($state.elapsed)`n  $($state.url)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)"
-        if (!$state.ecs -and $state.feKeyFile) {
-            $feIp=$state.feTemplateIp
-            $beIp=$state.beTemplateIp
-            if (!$feIp) { $feIp=Get-Addresses $compute Fe | Select-Object -First 1 }
-            if (!$beIp) { $beIp=Get-Addresses $compute Be | Select-Object -First 1 }
-            if ($feIp) {
-                $title+="`n  SSH FE:       ssh -i `"$($state.feKeyFile)`" ubuntu@$feIp"
-                if ($beIp) {
-                    $title+="`n  Chép key BE:  scp -i `"$($state.feKeyFile)`" `"$($state.beKeyFile)`" ubuntu@${feIp}:~/"
-                    $title+="`n  SSH BE (từ FE): chmod 400 ~/$($state.beKeyName).pem && ssh -i ~/$($state.beKeyName).pem ubuntu@$beIp"
-                }
-            } else {
-                $title+="`n  Key Pair: $($state.feKeyFile) | $($state.beKeyFile)"
-            }
-            $title+="`n  SSM Session Manager: Đã bật sẵn trên mọi EC2"
-        }
+        if (!$state.ecs) { $title+="`n  SSM Session Manager: Đã bật sẵn trên mọi EC2 (chạy docker ps trực tiếp)" }
         $choice=Read-Choice $title ([ordered]@{
             '1'='1. Mở website';'2'='2. Thêm VPC Peering';'3'='3. Thêm Transit Gateway'
             '4'='4. Kiểm tra hệ thống';'5'='5. Dọn dẹp toàn bộ tài nguyên';'0'='0. Thoát và giữ tài nguyên'

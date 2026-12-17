@@ -217,8 +217,6 @@ function Get-Defaults($mode) {
         $c.FeEc2=if ($mode -eq 2) { 'bdu-fe' } else { 'bdu-fe-ec2' }
         $c.BeEc2=if ($mode -eq 2) { 'bdu-be' } else { 'bdu-be-ec2' }
         $c.Launch='bdu-lt'
-        $c.FeKey='bdu-fe-key'
-        $c.BeKey='bdu-be-key'
     } else { $c.Cluster='bdu-ecs' }
     if ($mode -in 2,4) { $c.Alb='bdu-alb'; $c.Target='bdu-tg' }
     if ($mode -eq 2) { $c.Asg='bdu-asg' }
