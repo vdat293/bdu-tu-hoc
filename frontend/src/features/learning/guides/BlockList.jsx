@@ -18,7 +18,7 @@ export default function BlockList({ block }) {
         </p>
       )}
       {items.length > 0 && (
-        <ListTag className="guide-block-list-items">
+        <ListTag className="guide-block-list-items" start={block.ordered ? block.start : undefined}>
           {items.map((item, index) => {
             const isObject = item && typeof item === 'object' && !Array.isArray(item);
             const text = isObject ? item.text : item;

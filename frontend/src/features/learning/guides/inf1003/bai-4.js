@@ -55,7 +55,7 @@ export const BAI_4_LESSON = {
         {
           type: "code",
           lang: "powershell",
-          text: "$Region = \"ap-southeast-1\"\n$Account = aws sts get-caller-identity --query Account --output text\n$Account\ndocker info --format '{{.OSType}}'\nTest-Path .\\ecs-alb-asg\\backend\\Dockerfile\nTest-Path .\\ecs-alb-asg\\frontend\\Dockerfile"
+          text: "aws sts get-caller-identity --query Account --output text\ndocker info --format '{{.OSType}}'\nTest-Path .\\ecs-alb-asg\\backend\\Dockerfile\nTest-Path .\\ecs-alb-asg\\frontend\\Dockerfile"
         },
         {
           type: "note",
@@ -66,159 +66,410 @@ export const BAI_4_LESSON = {
     },
     {
       id: "buoc-2",
-      title: "Đưa hai image lên ECR",
+      title: "Đưa hai image lên ECR bằng View push commands",
       where: "browser",
       whereLabel: "AWS Console · PowerShell",
       blocks: [
         {
           type: "note",
           rich: true,
-          text: "Tài liệu AWS · [Đẩy image lên ECR](https://docs.aws.amazon.com/AmazonECR/latest/userguide/docker-push-ecr-image.html)"
+          text: "Bạn sẽ chuyển qua lại giữa **Chrome** để lấy lệnh do AWS tạo cho tài khoản của bạn và **PowerShell** để chạy từng lệnh. Docker đọc mã nguồn trên máy, đóng gói thành image rồi tải lên kho riêng của AWS. Hoàn thành backend trước để dễ phát hiện sai thư mục."
         },
         {
-          type: "note",
-          rich: true,
-          text: "ECR lưu bản đóng gói của ứng dụng. ECS sẽ lấy đúng bản có nhãn `v1` để chạy."
+          type: "table",
+          headers: [
+            "Lượt",
+            "Kho trên ECR",
+            "Thư mục phải mở khi build",
+            "Dấu hiệu đúng thư mục"
+          ],
+          rows: [
+            [
+              "1",
+              "`bdu-ecs-be`",
+              "`ecs-alb-asg\\backend`",
+              "Có `Dockerfile`, `main.py` và `requirements.txt`"
+            ],
+            [
+              "2",
+              "`bdu-ecs-fe`",
+              "`ecs-alb-asg\\frontend`",
+              "Có `Dockerfile`, `index.html` và `nginx.conf`"
+            ]
+          ]
         },
         {
           type: "list",
           ordered: true,
           items: [
-            "Vào [ECR → Private registry → Repositories](https://ap-southeast-1.console.aws.amazon.com/ecr/private-registry/repositories?region=ap-southeast-1) → **Create repository**.",
-            "Ở **Repository name**, nhập `bdu-ecs-be`. Chọn **Immutable** để tránh ghi đè phiên bản, giữ **AES-256** → **Create repository**.",
-            "Lặp lại với `bdu-ecs-fe`. Quay về PowerShell ở bước 1. Đây là phần cần chạy trên máy vì hai Dockerfile nằm trên máy bạn."
-          ]
+            "Trên Chrome, kiểm tra Region là **Asia Pacific (Singapore)**. Tìm **Elastic Container Registry** hoặc mở [danh sách kho ECR tại Singapore](https://ap-southeast-1.console.aws.amazon.com/ecr/private-registry/repositories?region=ap-southeast-1).",
+            "Trong menu bên trái, chọn **Private registry → Repositories**. Nếu đang ở trang giới thiệu, bấm **Get started** hoặc **Create repository** để mở biểu mẫu **Create private repository**.",
+            "Tại **Repository name**, nhập đúng `bdu-ecs-be`. AWS đã hiển thị địa chỉ registry ở bên trái. Không nhập lại địa chỉ đó, đường dẫn máy tính hay đuôi `:v1`.",
+            "Ở **Image tag mutability**, chọn **Immutable** và để trống phần ngoại lệ. Khi đã có tag `v1`, ECR sẽ từ chối ghi đè tag đó. Bản tiếp theo sẽ dùng `v2`.",
+            "Ở **Encryption settings**, giữ **AES-256**. Cuộn xuống bấm **Create repository**.",
+            "Quay về **Repositories**, kiểm tra có dòng `bdu-ecs-be`. Nếu vừa tạo xong, danh sách **Images** trong kho trống là bình thường."
+          ],
+          title: "2.1. Tạo kho riêng cho backend"
         },
         {
-          type: "code",
-          lang: "powershell",
-          text: "$Registry = \"$Account.dkr.ecr.$Region.amazonaws.com\"\n$BeImage = \"$Registry/bdu-ecs-be:v1\"\n$FeImage = \"$Registry/bdu-ecs-fe:v1\"\naws ecr get-login-password --region $Region | docker login --username AWS --password-stdin $Registry\nif ($LASTEXITCODE) { throw \"Lỗi đăng nhập ECR\" }\ndocker build --platform linux/amd64 -t $BeImage .\\ecs-alb-asg\\backend\nif ($LASTEXITCODE) { throw \"Lỗi build BE\" }\ndocker push $BeImage\nif ($LASTEXITCODE) { throw \"Lỗi push BE\" }\ndocker build --platform linux/amd64 -t $FeImage .\\ecs-alb-asg\\frontend\nif ($LASTEXITCODE) { throw \"Lỗi build FE\" }\ndocker push $FeImage\nif ($LASTEXITCODE) { throw \"Lỗi push FE\" }\n$BeImage\n$FeImage"
+          type: "list",
+          ordered: true,
+          items: [
+            "Bấm tên **bdu-ecs-be** để vào kho. Ở góc trên bên phải, bấm **View push commands**. Nếu đang ở danh sách kho, bạn cũng có thể chọn nút tròn bên cạnh tên kho rồi bấm **View push commands** khi nút sáng lên.",
+            "Kiểm tra tiêu đề cửa sổ có `bdu-ecs-be`. Bạn sẽ thấy bốn mục được đánh số. Mỗi mục có biểu tượng sao chép bên cạnh lệnh.",
+            "**Chọn lệnh đăng nhập theo công cụ đã cài.** Bước 1 chuẩn bị AWS CLI v2. Nếu thẻ **Windows** hiện `Get-ECRLoginCommand`, lệnh đó cần thêm AWS Tools for PowerShell. Hãy chuyển sang **macOS / Linux** để lấy dòng bắt đầu bằng `aws ecr get-login-password`. Dòng AWS CLI này dùng được trong PowerShell trên Windows khi viết trên một dòng. Nếu AWS hiển thị dấu `\\` để nối dòng, bỏ dấu đó và ghép các phần bằng khoảng trắng.",
+            "Kiểm tra lệnh có `ap-southeast-1` và số tài khoản trùng bước 1. Giữ cửa sổ **View push commands** mở để lần lượt sao chép từng lệnh."
+          ],
+          title: "2.2. Mở đúng cửa sổ lệnh của AWS"
         },
         {
           type: "note",
           rich: true,
-          text: "**Kiểm tra** bằng cách mở từng repository → **Images**. Mỗi kho phải có dòng tag `v1`. Lưu hai dòng URI cuối cùng để dán vào bước 8. Nếu mở lại PowerShell, chạy lại bước 1 để khôi phục biến. Nếu một kho đã có `v1`, chỉ chạy lại phần bị lỗi hoặc dùng tag mới cho bản đã sửa.",
-          tone: "info"
+          text: "Trong PowerShell đang mở từ bước 1, gõ `Set-Location .\\ecs-alb-asg\\backend` rồi Enter. Gõ `Get-ChildItem -Name` để kiểm tra có đủ ba file ở dòng backend trong bảng trên. Dấu chấm cuối lệnh build của AWS có nghĩa là **lấy thư mục hiện tại làm nguồn**. Nếu đứng ở thư mục cha của `ecs-alb-asg`, Docker sẽ không tìm thấy Dockerfile.",
+          title: "2.3. Chạy bốn lệnh cho backend"
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Lệnh 1 · Đăng nhập Docker vào ECR**"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Sao chép **toàn bộ** lệnh số 1 trên AWS, kể cả phần sau dấu `|`. Dán vào PowerShell rồi Enter.",
+            "Chờ thông báo `Login Succeeded`. Nếu chỉ thấy một chuỗi ký tự dài, bạn đã chạy thiếu phần `docker login`. Không chia sẻ chuỗi đó. Sao chép lại toàn bộ dòng.",
+            "Nếu báo `Unable to locate credentials` hoặc `ExpiredToken`, kiểm tra lại profile hoặc đăng nhập lại SSO ở bước 1 rồi chạy lại lệnh số 1."
+          ]
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Lệnh 2 · Đóng gói backend trên máy**"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Sao chép dòng bắt đầu bằng `docker build`. Kiểm tra tên sau `-t` là `bdu-ecs-be` và cuối dòng có dấu chấm.",
+            "Dán vào PowerShell rồi Enter. Lần đầu Docker cần tải image Python và cài các thư viện trong `requirements.txt`. Chờ quá trình hoàn thành.",
+            "Mở **Docker Desktop → Images → Local**. Tìm `bdu-ecs-be` với tag `latest` nếu lệnh AWS không ghi tag riêng. Lúc này chưa có image trên ECR."
+          ]
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Bước 8 dùng Linux/X86_64. Nếu Docker chạy trên máy ARM, thêm `--platform linux/amd64` ngay sau `docker build` ở cả hai lượt. Với Docker Linux x86_64, giữ lệnh build AWS cung cấp.",
+          tone: "warn"
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Lệnh 3 · Gắn địa chỉ kho cho image**"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Sao chép dòng `docker tag`. Dòng này có hai tên image. Tên ngắn đầu tiên chỉ image trên máy. Tên dài thứ hai chứa số tài khoản, Region và tên kho AWS.",
+            "Dán vào PowerShell, **chưa nhấn Enter**. Giữ nguyên tên nguồn `bdu-ecs-be:latest`. Chỉ đổi đuôi `:latest` **cuối dòng** của tên đích thành `:v1` để khớp với bước 8.",
+            "Nhấn Enter. Lệnh thành công thường không in gì. Trong Docker Desktop, bạn có thể thấy cùng một Image ID có thêm tên dài kết thúc bằng `/bdu-ecs-be:v1`."
+          ]
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Lệnh 4 · Tải image lên ECR**"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Sao chép dòng `docker push`, dán vào PowerShell rồi đổi đuôi `:latest` thành `:v1`. Phần sau `docker push` phải trùng hoàn toàn với tên đích của lệnh 3.",
+            "Nhấn Enter. Chờ các lớp image báo `Pushed` hoặc `Layer already exists` và cuối cùng có `digest: sha256:…`.",
+            "Quay lại Chrome, đóng **View push commands**, mở **Images** rồi bấm nút làm mới. Tìm dòng có **Image tag = v1**. Chọn dòng đó → **Copy URI** hoặc mở chi tiết image để sao chép **Image URI**.",
+            "Lưu URI vào ghi chú với nhãn **BE**. Kiểm tra đuôi `/bdu-ecs-be:v1`. Nút **Copy URI** ở danh sách **repository** có thể chỉ cho địa chỉ kho thiếu tag. Nếu dùng địa chỉ đó, thêm `:v1`."
+          ]
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Quay về **Private registry → Repositories → Create repository**. Làm lại mục 2.1 với tên `bdu-ecs-fe`.",
+            "Mở kho **bdu-ecs-fe → View push commands**. Lấy bộ lệnh mới từ kho này. Nếu dòng build hoặc push vẫn có `bdu-ecs-be`, bạn đang mở nhầm kho.",
+            "Trong **cùng cửa sổ PowerShell**, từ thư mục backend gõ `Set-Location ..\\frontend`. Kiểm tra có `Dockerfile`, `index.html` và `nginx.conf` bằng `Get-ChildItem -Name`.",
+            "Chạy lần lượt lệnh 1 và 2 của kho FE. Ở lệnh 3, giữ nguồn `bdu-ecs-fe:latest`, sửa **đích** thành đuôi `/bdu-ecs-fe:v1`. Ở lệnh 4, sửa cùng đuôi đó trước khi Enter.",
+            "Làm mới **Images**, mở dòng `v1` và lưu **Image URI** với nhãn **FE**. Gõ `Set-Location ..\\..` để quay lại thư mục chứa bài hướng dẫn."
+          ],
+          title: "2.4. Lặp lại cho frontend"
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Trước khi sang bước 3**, bạn cần có hai URI khác nhau, cùng tài khoản và Region. Nếu thấy `tag does not exist`, so sánh tên đích ở lệnh 3 với tên ở lệnh 4. Nếu gặp `ImageTagAlreadyExistsException`, kiểm tra bản `v1` đã có. Nếu mã đã thay đổi, dùng tag mới ở cả hai lệnh và ghi lại URI mới cho bước 8."
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Tài liệu AWS · [Tạo kho và quản lý image trên Console](https://docs.aws.amazon.com/AmazonECR/latest/userguide/getting-started-console.html) · [Đăng nhập bằng AWS CLI hoặc PowerShell](https://docs.aws.amazon.com/AmazonECR/latest/userguide/registry_auth.html) · [Build, tag và push image](https://docs.aws.amazon.com/AmazonECR/latest/userguide/docker-push-ecr-image.html)"
         }
       ]
     },
     {
       id: "buoc-3",
-      title: "Tạo mạng cho ba tầng",
+      title: "Tạo mạng cho ba tầng trên VPC Console",
       where: "browser",
       whereLabel: "AWS Console",
       blocks: [
         {
           type: "note",
           rich: true,
-          text: "Tài liệu AWS · [Tạo VPC](https://docs.aws.amazon.com/vpc/latest/userguide/create-vpc.html) · [Mạng Fargate](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html)"
-        },
-        {
-          type: "note",
-          rich: true,
-          text: "Vào **VPC → Your VPCs → Create VPC**. Tại **Resources to create**, bấm **VPC and more** để hiện các ô bên dưới.",
-          title: "3.1. Tạo VPC, đường ra Internet và bốn subnet trong một lần"
+          text: "Bạn sẽ tạo **một VPC có sáu subnet**, chia đều cho hai vùng sẵn sàng (Availability Zone, viết tắt là AZ). Trong mỗi AZ có một subnet nhận truy cập từ Internet, một subnet chạy ứng dụng và một subnet dành cho MySQL."
         },
         {
           type: "table",
           headers: [
-            "Ô trên màn hình",
-            "Chọn hoặc nhập"
+            "Giai đoạn",
+            "Bạn thao tác ở đâu",
+            "Kết quả"
           ],
           rows: [
             [
-              "Name tag auto-generation",
-              "Giữ Auto-generate, thay `project` bằng `bdu-ecs`"
+              "3.1–3.3",
+              "Create VPC → VPC and more",
+              "AWS tạo VPC, 4 subnet, Internet Gateway, NAT Gateway kèm Elastic IP và các bảng định tuyến tương ứng"
             ],
             [
-              "IPv4 CIDR block",
-              "`10.42.0.0/16`"
+              "3.4",
+              "Your VPCs, Internet gateways, NAT gateways",
+              "Kiểm tra mạng vừa tạo, ghi lại VPC ID và Elastic IP"
             ],
             [
-              "IPv6 / Tenancy",
-              "No IPv6 CIDR block / Default"
+              "3.5",
+              "Subnets → Create subnet",
+              "Bạn thêm 2 subnet riêng cho RDS"
             ],
             [
-              "Number of Availability Zones (AZs)",
-              "2, ví dụ `ap-southeast-1a` và `ap-southeast-1b`"
+              "3.6",
+              "Route tables → Create route table",
+              "Bạn tạo 1 bảng chỉ có đường nội bộ, gắn vào 2 subnet DB"
             ],
             [
-              "Number of public subnets / private subnets",
-              "2 / 2"
-            ],
-            [
-              "Customize subnets CIDR blocks",
-              "Public A `10.42.0.0/24`, public B `10.42.1.0/24`"
-            ],
-            [
-              "Cũng trong mục trên",
-              "Private A `10.42.10.0/24`, private B `10.42.11.0/24`"
-            ],
-            [
-              "NAT gateways ($)",
-              "**Zonal → In 1 AZ**"
-            ],
-            [
-              "VPC endpoints",
-              "None để dễ kiểm tra đường đi qua NAT"
-            ],
-            [
-              "DNS options",
-              "Bật cả Enable DNS hostnames và Enable DNS resolution"
+              "3.7",
+              "Subnets → Route table",
+              "Đối chiếu đường đi của cả 6 subnet trước khi tạo Security Group"
             ]
           ]
-        },
-        {
-          type: "note",
-          rich: true,
-          text: "Đối chiếu **Preview** có 2 public, 2 private, 1 Internet Gateway và 1 NAT Gateway. Bấm **Create VPC** → chờ hoàn thành → **View VPC**. Một NAT dùng chung giúp giảm chi phí lab nhưng cả hai AZ phụ thuộc vào AZ đặt NAT để ra Internet."
-        },
-        {
-          type: "note",
-          rich: true,
-          text: "Từ đây, **public A/B** là hai subnet có `public1` và `public2` trong tên. **App A/B** là hai subnet có `private1` và `private2`. Nếu tên khác, đối chiếu CIDR. Không cần đổi tên."
         },
         {
           type: "list",
           ordered: true,
           items: [
-            "**VPC → Subnets → Create subnet** → chọn `bdu-ecs-vpc`.",
-            "Nhập `bdu-ecs-db-a`, chọn AZ của public A, nhập **IPv4 subnet CIDR block** `10.42.20.0/24`.",
-            "Bấm **Add new subnet**, nhập `bdu-ecs-db-b`, chọn AZ của public B và `10.42.21.0/24` → **Create subnet**.",
-            "**Route tables → Create route table** → nhập `bdu-ecs-rt-db`, chọn VPC vừa tạo → **Create route table**. Mở bảng này → **Subnet associations → Edit subnet associations** → chỉ đánh dấu hai subnet DB → **Save associations**. Giữ nguyên route `local`."
+            "Trên thanh tìm kiếm AWS, gõ **VPC** → chọn dịch vụ **VPC**. Kiểm tra góc trên bên phải vẫn là **Singapore**.",
+            "Trong menu bên trái, mở **Your VPCs** → bấm **Create VPC**.",
+            "Ở **Resources to create**, chọn **VPC and more**. Nếu chỉ thấy các ô tên VPC và CIDR, kiểm tra xem bạn có đang chọn **VPC only** không.",
+            "Ở **Name tag auto-generation**, giữ dấu chọn **Auto-generate**. Xóa chữ `project` rồi nhập `bdu-ecs`. Nhìn sang **Preview**, tên VPC dự kiến là `bdu-ecs-vpc`. AWS tự thêm phần `-vpc`.",
+            "Thay toàn bộ **IPv4 CIDR block** bằng `10.42.0.0/16`. Đây là dải địa chỉ bao trùm cả sáu subnet. Giữ **No IPv6 CIDR block** và **Tenancy → Default**."
           ],
-          title: "3.2. Thêm hai subnet cô lập cho MySQL"
+          title: "3.1. Chọn trình tạo VPC và đặt dải mạng"
         },
         {
-          type: "note",
-          rich: true,
-          text: "**Kiểm tra** trong **Subnets** bằng cách chọn lần lượt từng subnet rồi mở tab **Route table**.",
-          tone: "info"
+          type: "list",
+          ordered: true,
+          items: [
+            "Tại **Number of Availability Zones (AZs)**, chọn **2**. Mở **Customize AZs** nếu cần chọn cụ thể `ap-southeast-1a` và `ap-southeast-1b`. Nếu tài khoản hiển thị cặp khác, ghi lại hai AZ đang chọn và dùng nhất quán. Bài gọi AZ thứ nhất là **A**, AZ thứ hai là **B**.",
+            "Chọn **Number of public subnets = 2** và **Number of private subnets = 2**. Đây là tổng số của hai AZ. Hai subnet DB sẽ tạo riêng ở mục 3.5.",
+            "Bấm mũi tên **Customize subnets CIDR blocks**. Xóa giá trị AWS điền sẵn trong từng ô rồi nhập theo **loại subnet và AZ** ở nhãn ô."
+          ],
+          title: "3.2. Chọn hai AZ và nhập bốn dải subnet"
         },
         {
           type: "table",
           headers: [
-            "Hai subnet",
-            "Đích của route `0.0.0.0/0`",
-            "Dùng cho"
+            "Nhãn ô nếu dùng AZ 1a và 1b",
+            "IPv4 CIDR cần nhập",
+            "Tên gọi trong bài",
+            "Tài nguyên sẽ đặt ở đây"
           ],
           rows: [
             [
-              "Public A/B",
-              "`igw-…`",
-              "ALB công khai, NAT ở một AZ"
+              "Public subnet CIDR block in ap-southeast-1a",
+              "`10.42.0.0/24`",
+              "Public A",
+              "ALB công khai và NAT nếu đặt ở A"
             ],
             [
-              "App A/B",
-              "`nat-…` đang Available",
-              "Cả hai service và ALB nội bộ"
+              "Public subnet CIDR block in ap-southeast-1b",
+              "`10.42.1.0/24`",
+              "Public B",
+              "ALB công khai"
             ],
             [
-              "DB A/B",
-              "Không có route này",
-              "RDS"
+              "Private subnet CIDR block in ap-southeast-1a",
+              "`10.42.10.0/24`",
+              "App A",
+              "FE, BE và ALB nội bộ"
+            ],
+            [
+              "Private subnet CIDR block in ap-southeast-1b",
+              "`10.42.11.0/24`",
+              "App B",
+              "FE, BE và ALB nội bộ"
             ]
           ]
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Kiểm tra** cả bốn ô đều kết thúc bằng `/24`. Nếu đổi lại số AZ hoặc CIDR của VPC, mở lại mục này vì Console có thể điền lại các dải mặc định.",
+          tone: "info"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Kéo xuống **NAT gateways ($)**. Chọn **Zonal** rồi **In 1 AZ**. Nếu giao diện chỉ hiện số AZ, chọn **In 1 AZ**. Kiểm tra **Preview** có đúng một NAT Gateway nằm trong subnet public.",
+            "Ở **VPC endpoints**, chọn **None**. Nếu **S3 Gateway** đang được chọn sẵn, chuyển sang **None** để làm đúng mô hình của bài.",
+            "Ở **DNS options**, bật **Enable DNS hostnames** và **Enable DNS resolution** để ứng dụng dùng tên DNS của các dịch vụ trong VPC.",
+            "Kiểm tra **Preview** có tên `bdu-ecs-vpc`, hai AZ, bốn subnet, một Internet Gateway và một NAT Gateway. Các subnet public thường có `public1`, `public2` trong tên. Hai subnet App có `private1`, `private2`.",
+            "Bấm **Create VPC** một lần. Chờ màn hình tiến trình hoàn thành rồi chọn **View VPC**. Nếu một mục báo lỗi, mở chi tiết để xem tài nguyên nào đã tạo thành công trước khi thử lại, tránh tạo thêm NAT tính phí."
+          ],
+          title: "3.3. Chọn cách ra Internet và tạo VPC"
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Vì sao cần hai gateway?** Internet Gateway nối phần mạng public với Internet. Task Fargate ở App A/B không có IP công khai. Khi cần tải image từ ECR hoặc liên hệ dịch vụ AWS qua địa chỉ công khai, task đi qua NAT Gateway rồi ra Internet Gateway. Người dùng vào website qua ALB công khai. Trình tạo VPC đã tạo hai gateway này, bạn không cần tạo thêm bằng tay."
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Một NAT dùng chung là lựa chọn tiết kiệm cho lab. Nếu AZ chứa NAT gặp sự cố, cả hai subnet App có thể mất đường ra Internet. Khi cần khả năng chịu lỗi theo AZ, AWS khuyến nghị bố trí NAT riêng trong từng AZ với mô hình Zonal.",
+          tone: "warn"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "**Your VPCs** → chọn `bdu-ecs-vpc` → sao chép **VPC ID** dạng `vpc-…`. Dùng ID này để lọc nếu tài khoản có nhiều VPC cùng tên.",
+            "Mở **Resource map** của VPC để xem liên kết giữa các subnet và route table. Ở thời điểm này phải có **4 subnet**. Chưa có hai subnet DB.",
+            "Trong menu trái, chọn **Internet gateways** → tìm dòng có **VPC ID** vừa lưu. Kiểm tra **State = Attached**.",
+            "Chọn **NAT gateways** → lọc theo VPC ID → mở NAT vừa tạo. Chờ **State = Available**. Kiểm tra **Connectivity type = Public** và **Subnet ID** thuộc một trong hai subnet public.",
+            "Ghi lại **NAT gateway ID** dạng `nat-…` và địa chỉ **Public IPv4**. Mở **Elastic IPs**, tìm theo địa chỉ đó và lưu **Allocation ID** dạng `eipalloc-…` để giải phóng ở bước 12."
+          ],
+          title: "3.4. Kiểm tra những tài nguyên AWS vừa tạo"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Trong **VPC → Subnets**, bấm **Create subnet**. Ở **VPC ID**, chọn đúng `bdu-ecs-vpc` đã ghi tại mục 3.4. Kiểm tra dải VPC là `10.42.0.0/16`.",
+            "Trong **Subnet settings**, điền cột **DB A** bên dưới. Chọn đích danh AZ, tránh để **No preference**.",
+            "Bấm **Add new subnet** ở cuối khối đầu. Trong khối mới, điền cột **DB B**."
+          ],
+          title: "3.5. Tạo thêm hai subnet dành cho RDS"
+        },
+        {
+          type: "table",
+          headers: [
+            "Trường",
+            "DB A",
+            "DB B"
+          ],
+          rows: [
+            [
+              "Subnet name",
+              "`bdu-ecs-db-a`",
+              "`bdu-ecs-db-b`"
+            ],
+            [
+              "Availability Zone",
+              "Cùng AZ với App A",
+              "Cùng AZ với App B"
+            ],
+            [
+              "IPv4 VPC CIDR block",
+              "`10.42.0.0/16`",
+              "`10.42.0.0/16`"
+            ],
+            [
+              "IPv4 subnet CIDR block",
+              "`10.42.20.0/24`",
+              "`10.42.21.0/24`"
+            ]
+          ]
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Xem lại hai khối, bấm **Create subnet**. Quay về **Subnets**, lọc theo VPC ID. Đếm đủ **6 subnet** ở trạng thái **Available**.",
+            "Ghi lại hai **Subnet ID** của DB A/B để chọn ở mục tiếp theo. Nếu báo trùng dải, đối chiếu CIDR thực tế của bốn subnet trước với bảng 3.2."
+          ],
+          start: 4
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Subnet mới dùng bảng định tuyến chính của VPC cho đến khi được gắn vào bảng riêng. Bạn sẽ tạo một bảng để dễ kiểm soát đường đi của hai subnet DB.",
+          title: "3.6. Tạo bảng định tuyến riêng cho DB và gắn hai subnet"
+        },
+        {
+          type: "list",
+          ordered: true,
+          items: [
+            "Vào **VPC → Route tables → Create route table**. Nhập **Name** là `bdu-ecs-rt-db`, chọn **VPC** là `bdu-ecs-vpc` → **Create route table**.",
+            "Mở bảng vừa tạo → tab **Routes**. Kiểm tra có dòng **Destination** `10.42.0.0/16`, **Target** `local`, **Status** `Active`. Giữ nguyên dòng này để BE kết nối MySQL qua mạng nội bộ. Không thêm `0.0.0.0/0`.",
+            "Chuyển sang **Subnet associations** → tại **Explicit subnet associations**, bấm **Edit subnet associations**.",
+            "Đánh dấu đúng `bdu-ecs-db-a` và `bdu-ecs-db-b` theo ID đã ghi. Kiểm tra chỉ có hai dòng được chọn rồi bấm **Save associations**.",
+            "Quay lại tab **Subnet associations**, kiểm tra **Explicit subnet associations (2)**. Nếu vẫn là 0, kiểm tra bạn đã lưu đúng bảng `bdu-ecs-rt-db`."
+          ]
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Vào **VPC → Subnets**, lọc theo VPC ID. Chọn **một** subnet, mở tab **Route table** ở khung dưới. Xem cột **Destination** và **Target**. Bỏ chọn dòng hiện tại rồi kiểm tra lần lượt năm subnet còn lại.",
+          title: "3.7. Kiểm tra đường đi của cả sáu subnet"
+        },
+        {
+          type: "table",
+          headers: [
+            "Subnet",
+            "Route nội bộ",
+            "Route `0.0.0.0/0` cần thấy"
+          ],
+          rows: [
+            [
+              "Public A và Public B",
+              "`10.42.0.0/16 → local`",
+              "Trỏ đến `igw-…` đã gắn vào VPC"
+            ],
+            [
+              "App A và App B",
+              "`10.42.0.0/16 → local`",
+              "Cả hai trỏ đến cùng `nat-…` ở mục 3.4"
+            ],
+            [
+              "DB A và DB B",
+              "`10.42.0.0/16 → local`",
+              "Không có dòng này"
+            ]
+          ]
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Nếu sai, kiểm tra **Subnet associations** trước khi sửa route. Một route table có thể dùng chung cho nhiều subnet. Nếu chỉ một subnet bị gắn nhầm, vào **Subnets → chọn subnet → Route table → Edit route table association**, chọn bảng đúng rồi lưu. Không đổi route của cả bảng để sửa một subnet."
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "**Hoàn thành bước 3** khi cả sáu subnet khớp bảng trên. Bước 5 chọn **DB A/B** cho RDS, bước 7 chọn **Public A/B** cho ALB công khai và **App A/B** cho ALB nội bộ, bước 9 chọn **App A/B** cho cả hai service."
+        },
+        {
+          type: "note",
+          rich: true,
+          text: "Tài liệu AWS · [Tạo VPC và tài nguyên mạng](https://docs.aws.amazon.com/vpc/latest/userguide/create-vpc.html) · [Tạo subnet](https://docs.aws.amazon.com/vpc/latest/userguide/create-subnets.html) · [Quản lý route table](https://docs.aws.amazon.com/vpc/latest/userguide/WorkWithRouteTables.html) · [Mạng cho Fargate](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/fargate-task-networking.html)"
         }
       ]
     },
@@ -346,7 +597,8 @@ export const BAI_4_LESSON = {
             "Xem chi phí dự kiến → **Create database**. Tên instance `bdu-ecs-db` dùng tìm trên AWS. Tên `todo_db` dùng trong ứng dụng. Mã `backend/main.py` ghép mật khẩu vào URL kết nối nên tránh ký tự phân cách như `@` và `/`.",
             "Trong lúc chờ, vào **Systems Manager → Parameter Store → Create parameter**. Name `/bdu-ecs/db-password`, tier **Standard**, type **SecureString**, key mặc định `alias/aws/ssm`. Dán đúng mật khẩu vào **Value** → **Create parameter**. Mở tham số, sao chép **ARN**.",
             "Khi RDS **Available**, mở **Databases → bdu-ecs-db → Connectivity & security → Endpoint & port**. Lưu **Endpoint** kết thúc bằng `.rds.amazonaws.com`, bỏ giao thức và cổng."
-          ]
+          ],
+          start: 3
         }
       ]
     },
@@ -971,7 +1223,7 @@ export const BAI_4_LESSON = {
           rows: [
             [
               "Docker báo no basic auth credentials",
-              "Chạy lại dòng đăng nhập ECR ở bước 2. Token có hiệu lực 12 giờ"
+              "Mở View push commands và chạy lại lệnh 1 ở mục 2.3. Token có hiệu lực 12 giờ"
             ],
             [
               "Task dừng với CannotPullContainerError",
