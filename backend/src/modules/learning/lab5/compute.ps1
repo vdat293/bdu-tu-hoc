@@ -225,6 +225,10 @@ function Add-Instances($base,$repos,$tpl=$null) {
             TagSpecifications=@(@{ResourceType='instance';Tags=(Tags $instanceName)})}
         if ($keyName) { $data.KeyName=$keyName }
         if (!$useAmi) { $data.UserData=New-BootstrapUserData $tier $base $repos }
+        else {
+            $bootScript="#!/bin/bash`nset -eu`nsystemctl enable --now docker`ndocker start app || true`n"
+            $data.UserData=[Convert]::ToBase64String($utf8.GetBytes($bootScript))
+        }
         Resource "${tier}Launch" EC2::LaunchTemplate @{LaunchTemplateData=$data}
         if ($state.parallel) {
             $t.Resources["${tier}Launch"].Properties.LaunchTemplateName=Get-Name "$($state.config.Launch)-$tier"

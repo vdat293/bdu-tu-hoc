@@ -351,7 +351,7 @@ function Wait-TemplateReady($tpl) {
             if ($online.PingStatus -notcontains 'Online') { continue }
             $port=if ($tier -eq 'Fe') { $state.plan.frontendPort } else { $state.plan.port }
             $path=if ($tier -eq 'Fe') { '/' } else { $state.plan.health }
-            $check="docker inspect -f '{{.State.Running}}' app 2>/dev/null | grep -qx true && curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:${port}${path} && echo READY"
+            $check="docker inspect -f '{{.State.Running}}' app 2>/dev/null | grep -qx true && curl -fsS --max-time 5 -o /dev/null http://127.0.0.1:${port}${path} && sync && echo READY"
             $cmd=Send-Aws ssm send-command @{InstanceIds=@($id);DocumentName='AWS-RunShellScript';Parameters=@{commands=@($check)}}
             for ($i=0;$i -lt 5;$i++) {
                 Start-Sleep -Seconds 2
