@@ -171,13 +171,12 @@ function Test-NameConflict($config,$mode) {
         }
         if ($mode -eq 2) {
             $groups=Aws @('autoscaling','describe-auto-scaling-groups','--query','AutoScalingGroups[].AutoScalingGroupName')
-            $amis=Aws @('ec2','describe-images','--owners','self','--query','Images[].Name')
         }
         foreach ($tier in 'fe','be') {
             $cap=if ($tier -eq 'fe') { 'Fe' } else { 'Be' }
             if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch -or $config."${cap}Key" -in $keys)) { return $true }
             if ($mode -in 2,4 -and ("$($config.Alb)-$tier" -in $balancers -or "$($config.Target)-$tier" -in $targets)) { return $true }
-            if ($mode -eq 2 -and ("$($config.Asg)-$tier" -in $groups -or $config."${cap}Ami" -in $amis)) { return $true }
+            if ($mode -eq 2 -and "$($config.Asg)-$tier" -in $groups) { return $true }
         }
         return $false
     } catch {
@@ -404,10 +403,7 @@ function Invoke-Deployment {
     Start-Board 'Triển khai trên AWS'
     Set-Job 'Mã nguồn' 'Đang phân tích'
     if ($state.parallel) {
-        $boardKeys=@('base','registry','build','database','edge')
-        if (!$state.ecs -and $state.alb) { $boardKeys+='template' }
-        $boardKeys+='compute'
-        foreach ($key in $boardKeys) { Set-StackJob $key 'Chờ' }
+        foreach ($key in 'base','registry','build','database','edge','compute') { Set-StackJob $key 'Chờ' }
     }
     Write-Stage "Chuẩn bị lượt lab $($state.runId)"
     if (!$state.plan) {
@@ -453,10 +449,7 @@ function Invoke-Deployment {
                 Send-Samples
             }
             if ($state.parallel -and !$base.Nat) { $base+=(Wait-Stack edge) }
-            if (!$state.ecs -and $state.alb) {
-                Write-Stage 'Khởi tạo 2 EC2 mẫu (bdu-fe-ec2, bdu-be-ec2) · giữ lại để SSH/SSM và tạo AMI'
-                Start-Stack template (New-TemplateInstances $base $repos)
-            } elseif (!$state.ecs) {
+            if (!$state.ecs) {
                 Write-Stage 'Khởi tạo EC2 · máy backend tự nhận endpoint khi RDS sẵn sàng'
                 Start-Stack compute (New-Compute $base $repos)
             }
@@ -465,23 +458,9 @@ function Invoke-Deployment {
                 $state.built=$true
                 Save-State
             }
-            if (!$state.ecs -and $state.alb) {
-                $tpl=Wait-Stack template
-                $state | Add-Member -Force -NotePropertyName feTemplateIp -NotePropertyValue $tpl.FePublicIp
-                $state | Add-Member -Force -NotePropertyName beTemplateIp -NotePropertyValue $tpl.BePrivateIp
-                Save-State
-            }
-            if (!$state.ecs -and !$state.alb) { $compute=Wait-Stack compute }
+            if (!$state.ecs) { $compute=Wait-Stack compute }
             if ($state.parallel) { $base.Database=(Wait-Stack database).Database }
-            if (!$state.ecs -and $state.alb) {
-                if (!$state.feAmiId -or !$state.beAmiId) {
-                    Wait-TemplateReady $tpl
-                    New-LabAmis $tpl
-                }
-                Write-Stage 'Dựng Launch Template và ASG từ 2 AMI đã đóng gói'
-                Start-Stack compute (New-Compute $base $repos $tpl)
-                $compute=Wait-Stack compute
-            } elseif ($state.ecs) {
+            if ($state.ecs) {
                 Start-Stack compute (New-Compute $base $repos)
                 $compute=Wait-Stack compute
             }

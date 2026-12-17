@@ -267,8 +267,7 @@ function Start-Stack($part,$template) {
     }
     if ($part -eq 'compute') {
         Assert-True $script:edgeReady 'Missing listener'
-        if ($state.ecs) { Assert-True $script:dbReady 'ECS requires the endpoint' }
-        elseif (!$state.alb) { Assert-True (!$script:dbReady) 'Mode 1 EC2 must launch before DB' }
+        Assert-True ($script:dbReady -eq $state.ecs) 'EC2 must launch before DB, ECS requires the endpoint'
         $script:launched=$true
     }
 }

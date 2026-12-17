@@ -221,7 +221,7 @@ function Get-Defaults($mode) {
         $c.BeKey='bdu-be-key'
     } else { $c.Cluster='bdu-ecs' }
     if ($mode -in 2,4) { $c.Alb='bdu-alb'; $c.Target='bdu-tg' }
-    if ($mode -eq 2) { $c.Asg='bdu-asg'; $c.FeAmi='bdu-ami-fe'; $c.BeAmi='bdu-ami-be' }
+    if ($mode -eq 2) { $c.Asg='bdu-asg' }
     return $c
 }
 function Get-Subnet($cidr,$tier,$zone) {
