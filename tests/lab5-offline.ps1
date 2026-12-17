@@ -34,8 +34,10 @@ Write-Source "$source\backend\private.pem" 'DO_NOT_SEND'
 [IO.Compression.ZipFile]::CreateFromDirectory($source,"$source.zip")
 $account='123456789012'
 $repos=@{fe='fe';be='be';feArn='feArn';beArn='beArn'}
-$base=@{BeAlb='internal';FeTarget='tg1';BeTarget='tg2';Database='database';Password='secret';Vpc='vpc';AppTable='rtb';FeSg='sg1';BeSg='sg2'}
-foreach ($sub in 'PublicA','PublicB','FeA','FeB','BeA','BeB') { $base[$sub]="subnet-$sub" }
+Assert-True ((Format-Region 'ap-southeast-2') -match 'Asia Pacific \(Sydney\).*ap-southeast-2') 'Sydney'
+Assert-True ((Format-Region 'us-west-1') -match 'US West \(N. California\)') 'California'
+$base=@{DbSg='sg-db';AppTableB='rtb-b';FeAlbSg='sg-fe-alb';BeAlbSg='sg-be-alb';BeAlb='internal';FeTarget='tg1';BeTarget='tg2';Database='database';Password='secret';Vpc='vpc';AppTable='rtb';FeSg='sg1';BeSg='sg2'}
+foreach ($sub in 'PublicA','PublicB','FeA','FeB','BeA','BeB','DataA','DataB') { $base[$sub]="subnet-$sub" }
 $script:access='bdu'
 $script:personal=ConvertTo-SecureString 'personal' -AsPlainText -Force
 Assert-Throws { Assert-Setting Cidr '10.256.0.0/16' }
@@ -46,7 +48,7 @@ foreach ($ai in '1','2','3') {
     $id="abcdefabc$ai"
     Set-RunPaths $id
     [void][IO.Directory]::CreateDirectory($work)
-    $state=@{ai=$ai;runId=$id;source="$source.zip";zones=@('ap-southeast-1a','ap-southeast-1b');ami='ami-test';revision='r1';bucket='user-images';dbClass='db.t3.micro'}
+    $state=@{parallel=$true;stacks=@{database='arn:aws:cloudformation:ap-southeast-1:123456789012:stack/lab-db/abcdef'};ai=$ai;runId=$id;source="$source.zip";zones=@('ap-southeast-1a','ap-southeast-1b');ami='ami-test';revision='r1';bucket='user-images';dbClass='db.t3.micro'}
     Prepare-Source
     $archive=[IO.Compression.ZipFile]::OpenRead("$work\r1.zip")
     try { Assert-True ($archive.Entries.FullName -ccontains 'fe/Dockerfile' -and $archive.Entries.FullName -ccontains 'be/Dockerfile') 'Linux ZIP paths' }
@@ -63,12 +65,34 @@ foreach ($ai in '1','2','3') {
         $state.config.Cidr='10.126.0.0/16'
         $network=New-Base
         Assert-True ($network.Resources.BeB.Properties.CidrBlock -eq '10.126.21.0/24') 'Subnet'
-        Assert-True ($network.Resources.Database.DeletionPolicy -eq 'Delete') 'Snapshot'
-        Assert-True ($network.Resources.Contains('FeAlb') -eq $state.alb) 'ALB'
+        $db=New-Database $base
+        $edge=New-Edge $base
+        Assert-True (!$network.Resources.Contains('Database') -and !$edge.Resources.Contains('Database')) 'RDS blocks compute'
+        Assert-True ($db.Resources.Database.DeletionPolicy -eq 'Delete') 'Snapshot'
+        Assert-True ($db.Resources.Database.Properties.DBInstanceIdentifier -ceq 'bdu-db') 'RDS name'
+        Assert-True ($network.Resources.DataA.Properties.Tags[0].Value -ceq 'bdu-db-a') 'Subnet name'
+        Assert-True ($network.Resources.BeSg.Properties.GroupName -ceq 'bdu-sg-be') 'SG name'
+        Assert-True ($edge.Resources.Contains('FeAlb') -eq $state.alb) 'ALB'
+        if ($state.alb) {
+            Assert-True ($edge.Resources.BeAlb.Properties.Name -ceq 'bdu-alb-be') 'ALB name'
+            Assert-True ($edge.Resources.BeAlb.Properties.Subnets[1] -eq $base.BeB) 'Internal subnets'
+            Assert-True ($edge.Resources.FeTarget.Properties.Name -ceq 'bdu-tg-fe') 'TG name'
+        }
         $compute=New-Compute $base $repos
         Assert-True ($compute.Resources.Contains('Cluster') -eq $state.ecs) 'ECS'
         if ($mode -eq 3) { Assert-True ($compute.Resources.BeService.Properties.ServiceConnectConfiguration.Enabled) 'ServiceConnect' }
-        if ($mode -eq 2) { Assert-True ($compute.Resources.Contains('FeGroup')) 'ASG' }
+        if (!$state.ecs) {
+            $be=$utf8.GetString([Convert]::FromBase64String($compute.Resources.BeLaunch.Properties.LaunchTemplateData.UserData))
+            $fe=$utf8.GetString([Convert]::FromBase64String($compute.Resources.FeLaunch.Properties.LaunchTemplateData.UserData))
+            Assert-True ($be.Contains($state.stacks.database) -and $be.Contains('DB_HOST=$host') -and !$be.Contains('DB_HOST=database')) 'Lazy DB'
+            Assert-True (!$fe.Contains('describe-stacks') -and !$fe.Contains('secretsmanager')) 'FE privilege'
+            Assert-True ($compute.Resources.BeLaunch.Properties.LaunchTemplateName -ceq 'bdu-lt-be') 'Launch'
+        }
+        if ($mode -eq 2) {
+            Assert-True ($compute.Resources.FeGroup.Properties.AutoScalingGroupName -ceq 'bdu-asg-fe') 'ASG'
+            Assert-True ($compute.Resources.FeGroup.Properties.Tags[0].Value -ceq 'bdu-fe') 'ASG tag'
+        }
+        Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('ToAdminB')) 'Route B'
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('Peer')) 'Peering'
         Assert-True ((New-Link $base transit '10.200.0.0/16').Resources.Contains('AppAttach')) 'TGW'
     }
@@ -116,6 +140,8 @@ $state | Add-Member -NotePropertyMembers @{account=$account;region=$region}
 Assert-Throws { Remove-Lab }
 function Aws($arguments) {
     if ($arguments[1] -eq 'list-object-versions') { return @{} }
+    if ($arguments[1] -eq 'describe-load-balancers' -and $script:collision) { return 'bdu-alb-fe' }
+    if ($arguments -contains '--query') { return }
     throw 'Unexpected call'
 }
 function Read-Choice($title,$choices) {
@@ -131,22 +157,43 @@ function Read-Host($message) {
     if ($message -match 'ZIP') { return $source }
     throw 'Unexpected prompt'
 }
+Assert-True (!(Test-NameConflict (Get-Defaults 2) 2)) 'Unexpected collision'
+$script:collision=$true
+Assert-True (Test-NameConflict (Get-Defaults 2) 2) 'Existing ALB'
+$script:collision=$false
 Assert-True (Start-Lab 4) 'Start lab'
+$state.suffix=$true
+Assert-True ((Get-Name 'bdu-db') -ceq "bdu-db-$($state.runId)") 'Suffix protection'
+$state.suffix=$false
 $savedId=$state.runId
 $script:created=@{}
 function Start-Stack($part,$template) {
     Assert-True ($template.Resources.Count -gt 0) 'Missing resources'
     if ($script:created[$part]) { return }
     $script:created[$part]=1
+    if ($part -eq 'database') { $state.stacks.database='db-stack' }
+    if ($part -eq 'compute') {
+        Assert-True $script:edgeReady 'Missing listener'
+        Assert-True ($script:dbReady -eq $state.ecs) 'EC2 must launch before DB, ECS requires the endpoint'
+        $script:launched=$true
+    }
 }
 function Wait-Stack($part) {
     if ($part -eq 'registry') { return $repos }
     if ($part -eq 'base') { return $script:base }
+    if ($part -eq 'edge') {
+        Assert-True $script:created.database 'Database not started alongside ALB'
+        $script:edgeReady=$true
+        return @{Nat='nat-abc'}
+    }
+    if ($part -eq 'database') { $script:dbReady=$true; return @{Database='db.example'} }
     return @{}
 }
 function Remove-Stack($part) { $script:created.Remove($part) }
 function Remove-Build { $script:created.Remove('build') }
-function Start-Builds {
+function Start-Builds {}
+function Wait-Builds {
+    if (!$state.ecs) { Assert-True $script:launched 'EC2 waited for image' }
     $script:buildRuns++
     if ($script:buildRuns -eq 1) { throw 'Build be: npm error' }
 }
@@ -162,4 +209,25 @@ Assert-True ($state.runId -eq $savedId) 'Wrong restored run'
 Invoke-Deployment
 Assert-True ($state.phase -eq 'complete' -and $script:buildRuns -eq 2) 'Unexpected rebuild'
 Assert-True (!(Test-Path -LiteralPath $work)) 'Temporary source remains'
+foreach ($mode in 1,2) {
+    Assert-True (Start-Lab $mode) 'EC2 lab'
+    $script:dbReady=$false
+    $script:edgeReady=$false
+    $script:launched=$false
+    $script:created=@{}
+    Invoke-Deployment
+    Assert-True ($script:launched -and $script:dbReady -and $state.phase -eq 'complete') 'EC2 launch order'
+}
+function Aws { return @{Account=$account} }
+function Read-Host { return 'DELETE' }
+function Get-Stack { return $null }
+function Clear-LabImages {}
+function Remove-Stack($part) { $script:removed+=$part }
+foreach ($parallel in $true,$false) {
+    $state.parallel=$parallel
+    $script:removed=@()
+    Remove-Lab
+    $expected=if ($parallel) { 'link compute edge database base registry' } else { 'link compute base registry' }
+    Assert-True (($script:removed -join ' ') -eq $expected) 'Deletion order'
+}
 Write-Output 'Offline checks passed'

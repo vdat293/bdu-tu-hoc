@@ -42,6 +42,9 @@ function New-Link($base,$mode,$cidr) {
     }
     Resource ToApp EC2::Route ($target+@{RouteTableId=(Ref AdminTable);DestinationCidrBlock=$state.config.Cidr}) $deps
     Resource ToAdmin EC2::Route ($target+@{RouteTableId=$base.AppTable;DestinationCidrBlock=$cidr}) $deps
+    if ($base.AppTableB) {
+        Resource ToAdminB EC2::Route ($target+@{RouteTableId=$base.AppTableB;DestinationCidrBlock=$cidr}) $deps
+    }
     Resource ProbeIngress EC2::SecurityGroupIngress @{
         GroupId=$base.BeSg;IpProtocol='tcp';FromPort=$state.plan.port;ToPort=$state.plan.port
         CidrIp=@{'Fn::Join'=@('',@((Attr Probe PrivateIp),'/32'))}

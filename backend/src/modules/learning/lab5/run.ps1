@@ -105,6 +105,31 @@ function Set-RunPaths($id) {
     $script:stateFile=Join-Path $dir 'state.json'
     $script:work=Join-Path $dir 'work'
 }
+function Test-NameConflict($config,$mode) {
+    # Use lesson names when available. A second lab must never reuse the first lab's resources.
+    try {
+        if ($config.Db -in (Aws @('rds','describe-db-instances','--query','DBInstances[].DBInstanceIdentifier'))) { return $true }
+        if ("$($config.Db)-subgr" -in (Aws @('rds','describe-db-subnet-groups','--query','DBSubnetGroups[].DBSubnetGroupName'))) { return $true }
+        if ($mode -in 1,2) {
+            $launch=Aws @('ec2','describe-launch-templates','--query','LaunchTemplates[].LaunchTemplateName')
+            $roles=Aws @('iam','list-roles','--query','Roles[].RoleName')
+        }
+        if ($mode -in 2,4) {
+            $balancers=Aws @('elbv2','describe-load-balancers','--query','LoadBalancers[].LoadBalancerName')
+            $targets=Aws @('elbv2','describe-target-groups','--query','TargetGroups[].TargetGroupName')
+        }
+        if ($mode -eq 2) { $groups=Aws @('autoscaling','describe-auto-scaling-groups','--query','AutoScalingGroups[].AutoScalingGroupName') }
+        foreach ($tier in 'fe','be') {
+            if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch)) { return $true }
+            if ($mode -in 2,4 -and ("$($config.Alb)-$tier" -in $balancers -or "$($config.Target)-$tier" -in $targets)) { return $true }
+            if ($mode -eq 2 -and "$($config.Asg)-$tier" -in $groups) { return $true }
+        }
+        return $false
+    } catch {
+        if ($_.Exception.Message -match 'AccessDenied|UnauthorizedOperation') { return $true }
+        throw
+    }
+}
 function Start-Lab($mode) {
     $choice=Read-Choice 'Cách triển khai' ([ordered]@{'1'='1. Chạy tự động';'2'='2. Cấu hình lại'})
     if (!$choice) { return }
@@ -130,16 +155,20 @@ function Start-Lab($mode) {
     $id=[guid]::NewGuid().ToString('N').Substring(0,10)
     $prefixCheck=Aws @('s3api','list-object-versions','--bucket',$bucket,'--prefix',"bdu-lab/$id/images/",'--expected-bucket-owner',$account,'--max-keys','1','--no-paginate')
     if ($prefixCheck.Versions -or $prefixCheck.DeleteMarkers) { throw 'Prefix của lượt lab đã có dữ liệu. Hãy tạo lượt khác.' }
-    Write-Host "AWS $account · $region · $id · $($config.Cidr) · S3 $bucket"
+    Write-Stage 'Kiểm tra tên tài nguyên Bài 3'
+    $suffix=Test-NameConflict $config $mode
+    if ($suffix) { Write-Warning "Tên đã dùng hoặc không đủ quyền kiểm tra. Thêm hậu tố -$id cho tên cần duy nhất." }
+    Write-Host "AWS $account · $regionLabel · $id · $($config.Cidr) · S3 $bucket"
     Write-Warning 'Website HTTP công khai. RDS, NAT, IPv4, CodeBuild, ECR, máy chủ và ALB có thể phát sinh phí cho tới khi dọn.'
     if ((Read-Host 'Nhập YES để triển khai') -cne 'YES') { return }
     Set-RunPaths $id
     [void][IO.Directory]::CreateDirectory($work)
     $script:state=[pscustomobject]@{
         account=$account;region=$region;runId=$id;config=$config;source=$source;bucket=$bucket;ai=$ai
+        parallel=$true;suffix=$suffix
         mode=$mode;alb=($mode -in 2,4);ecs=($mode -gt 2);phase='prepare';plan=$null;ami=$placement.ami
         dbClass=$placement.db;zones=$placement.zones;revision='r0';retries=0;feBuild='';beBuild='';built=$false
-        stacks=[pscustomobject]@{registry='';build='';base='';compute='';link=''};url='';elapsed='';started=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        stacks=[pscustomobject]@{registry='';build='';base='';database='';edge='';compute='';link=''};url='';elapsed='';started=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     }
     Save-State
     return $true
@@ -172,25 +201,54 @@ function Invoke-Deployment {
     }
     $state.phase='deploy'
     Save-State
-    Start-Stack base (New-Base)
+    # Never replace an existing combined stack when resuming a previous launcher.
+    if (!$state.parallel -and !(Get-Stack base)) {
+        $state | Add-Member -NotePropertyMembers @{parallel=$true;suffix=$true}
+        $state.stacks | Add-Member -NotePropertyMembers @{database='';edge=''}
+        $defaults=Get-Defaults $state.mode
+        foreach ($key in $defaults.Keys) {
+            if (!$state.config.$key) { $state.config | Add-Member -NotePropertyName $key -NotePropertyValue $defaults[$key] }
+        }
+        Save-State
+    }
+    if ($state.parallel) { Start-Stack base (New-Base) }
     Start-Stack registry (New-Registry)
     $repos=Wait-Stack registry
     $base=$null
+    $compute=$null
     while ($true) {
-        if (!$state.built) {
-            Start-Stack build (New-Build $repos)
-            $build=Wait-Stack build
-            Send-Samples
-        }
+        if (!$state.built) { Start-Stack build (New-Build $repos) }
         try {
+            if (!$base) {
+                $base=Wait-Stack base
+                if ($state.parallel) {
+                    Start-Stack database (New-Database $base)
+                    Start-Stack edge (New-Edge $base)
+                    if ($state.alb) { Write-Stage 'RDS chạy song song với NAT, Target Group và ALB' }
+                    else { Write-Stage 'RDS chạy song song với NAT' }
+                }
+            }
             if (!$state.built) {
+                $build=Wait-Stack build
                 Start-Builds $build $repos
+                Send-Samples
+            }
+            if ($state.parallel -and !$base.Nat) { $base+=(Wait-Stack edge) }
+            if (!$state.ecs) {
+                Write-Stage 'Khởi tạo EC2 · máy backend tự nhận endpoint khi RDS sẵn sàng'
+                Start-Stack compute (New-Compute $base $repos)
+            }
+            if (!$state.built) {
+                Wait-Builds $build
                 $state.built=$true
                 Save-State
             }
-            if (!$base) { $base=Wait-Stack base }
-            Start-Stack compute (New-Compute $base $repos)
-            $compute=Wait-Stack compute
+            if (!$state.ecs) { $compute=Wait-Stack compute }
+            if ($state.parallel) { $base.Database=(Wait-Stack database).Database }
+            if ($state.ecs) {
+                Start-Stack compute (New-Compute $base $repos)
+                $compute=Wait-Stack compute
+            }
             $state.url=Test-App $base $compute
             break
         } catch {
@@ -213,7 +271,7 @@ function Invoke-Deployment {
             Prepare-Source $failure.Substring(0,[Math]::Min(6000,$failure.Length))
             if ($original.port -ne $state.plan.port -or $original.frontendPort -ne $state.plan.frontendPort -or $original.health -ne $state.plan.health) {
                 Update-AppPorts
-                $base=Wait-Stack base
+                $base=$null
             }
         }
     }
@@ -227,12 +285,16 @@ function Show-Lab {
     if ($state.phase -eq 'cleanup') { Remove-Lab; return }
     if ($state.phase -ne 'complete') { Invoke-Deployment }
     $base=Wait-Stack base
+    if ($state.parallel) {
+        $base+=(Wait-Stack edge)
+        $base.Database=(Wait-Stack database).Database
+    }
     $compute=Wait-Stack compute
     while ($true) {
         try { $state.url=Get-Website $base $compute }
         catch { $state.url=''; Write-Warning 'Chưa lấy được địa chỉ frontend. Thử kiểm tra lại hệ thống.' }
         Save-State
-        $title="✓ Đã triển khai · $($state.runId) · $region · $($state.elapsed)`n  $($state.url)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)"
+        $title="✓ Đã triển khai · $($state.runId) · $regionLabel · $($state.elapsed)`n  $($state.url)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)"
         $choice=Read-Choice $title ([ordered]@{
             '1'='1. Mở website';'2'='2. Thêm VPC Peering';'3'='3. Thêm Transit Gateway'
             '4'='4. Kiểm tra hệ thống';'5'='5. Dọn dẹp toàn bộ tài nguyên';'0'='0. Thoát và giữ tài nguyên'
@@ -259,7 +321,7 @@ try {
     Initialize-Cli
     if (!(Select-Account)) { return }
     while ($true) {
-        $choice=Read-Choice "AWS $account · $region" ([ordered]@{
+        $choice=Read-Choice "AWS $account · $regionLabel" ([ordered]@{
             '1'='1. EC2                 Không ALB';'2'='2. EC2                 Có ALB'
             '3'='3. ECR + ECS           Không ALB';'4'='4. ECR + ECS           Có ALB'
             '5'='5. Quản lý hoặc tiếp tục lab';'6'='6. Dọn dẹp tài nguyên';'7'='7. Đổi tài khoản hoặc Region';'0'='0. Thoát'

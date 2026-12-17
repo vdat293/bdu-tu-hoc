@@ -15,6 +15,14 @@
 - Chọn bucket cùng Region và thuộc tài khoản AWS hiện tại. Chủ tài khoản phải có quyền liệt kê phiên bản, đọc, ghi và xóa dữ liệu lab. Bucket có Object Lock, chính sách từ chối hoặc khóa KMS riêng có thể cần cấu hình quyền bổ sung. Công cụ không sửa chính sách bucket.
 - Mọi mô hình dùng CodeBuild và ECR riêng của lab để không cần Docker trên Windows. Hai bản EC2 chạy Docker trực tiếp trên máy ảo. Hai bản ECS chạy task Fargate. Mạng dùng một NAT Gateway chung. Không dùng cho dữ liệu thật vì web công khai qua HTTP.
 
+## Khu vực, tên và thứ tự tạo tài nguyên
+
+Menu hiển thị tên AWS kèm mã Region, mặc định là Asia Pacific (Singapore). Lab mới dùng tên ở Bài 3 cho các tài nguyên tương ứng. Khi phát hiện tên đã dùng hoặc thiếu quyền kiểm tra tên, chương trình thêm mã lượt lab vào các tên cần duy nhất. ECR, ECS và tên stack luôn có mã lab. Mỗi AZ có bảng định tuyến private riêng, dùng chung một NAT. ALB nội bộ nằm trong hai subnet BE.
+
+Sau khi có mạng, chương trình tạo stack `database` (RDS) và `edge` (NAT, Target Group, ALB nếu có) song song. CodeBuild đẩy image lên ECR. Khi `edge` sẵn sàng, EC2 có thể khởi động, cài Docker và thử tải image trong lúc RDS còn tạo. Chỉ máy BE được đọc endpoint trong output của stack `database` đúng lượt và lấy mật khẩu từ Secrets Manager. ASG có thời gian chờ kiểm tra sức khỏe ban đầu để tránh thay máy trong lúc khởi tạo. ECS nhận endpoint qua biến môi trường nên vẫn cần RDS trước khi tạo service. Chỉ kiểm tra website sau khi RDS và ứng dụng đã sẵn sàng.
+
+Lượt cũ đã có RDS trong stack `base` giữ nguyên cấu trúc khi tiếp tục. Lượt mới xóa `compute` trước `edge` và `database`, sau đó mới xóa mạng và secret của `base`.
+
 ## Tiếp tục và dọn dẹp
 
 Trạng thái nằm trong `%LOCALAPPDATA%\BDU\INF1003\lab5\<runId>`. Giữ thư mục đến khi dọn xong. Mở lại file, chọn đúng tài khoản và Region. Mục 5 tiếp tục hoặc mở lại lab. Với ECS không ALB, dùng mục mở web để tra lại IP mới nhất sau khi AWS thay task.

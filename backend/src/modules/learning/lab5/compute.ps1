@@ -43,7 +43,7 @@ function Add-Scaling($tier,$svc) {
 }
 function Add-Fargate($base,$repos) {
     $p=$state.plan
-    Resource Cluster ECS::Cluster @{ClusterName=(Get-Name $state.config.Cluster)}
+    Resource Cluster ECS::Cluster @{ClusterName=(Get-Name $state.config.Cluster -Unique)}
     Output Cluster (Ref Cluster)
     Resource Logs Logs::LogGroup @{RetentionInDays=3}
     Output Logs (Ref Logs)
@@ -108,8 +108,22 @@ function Add-Instances($base,$repos) {
             (Allow 'ecr:BatchGetImage','ecr:GetDownloadUrlForLayer','ecr:BatchCheckLayerAvailability' $repos."${tier}Arn")
         )
         $password=''
+        $endpoint=''
         if (!$fe) {
             $statements+=@(Get-StorageRules)
+            if ($state.parallel) {
+                $statements+=(Allow cloudformation:DescribeStacks $state.stacks.database)
+                $endpoint=@'
+# This stack exposes only the database endpoint. Never log credentials.
+for i in {1..240}; do
+    host=$(aws cloudformation describe-stacks --stack-name '__STACK__' --query 'Stacks[0].Outputs[?OutputKey==`Database`].OutputValue | [0]' --output text) || host=''
+    if [[ -n "$host" && "$host" != None ]]; then break; fi
+    sleep 10
+done
+[[ -n "$host" && "$host" != None ]] || exit 1
+'@
+                $endpoint=$endpoint.Replace('__STACK__',$state.stacks.database)
+            }
             $statements+=(Allow secretsmanager:GetSecretValue $base.Password)
             $password='pw=$(aws secretsmanager get-secret-value --secret-id '+$base.Password+' --query SecretString --output text)'
             $password+='; echo "DB_PASSWORD=$pw" >> /etc/bdu.env'
@@ -118,8 +132,16 @@ function Add-Instances($base,$repos) {
             }
         }
         Add-Role "${tier}Role" ec2 $statements @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
+        if ($state.parallel) { $t.Resources["${tier}Role"].Properties.RoleName=Get-Name "bdu-$tier-role" }
         Resource "${tier}Profile" IAM::InstanceProfile @{Roles=@((Ref "${tier}Role"))}
         $values=Get-AppEnv $tier $base
+        if ($endpoint) {
+            foreach ($k in @('DB_HOST',$p.env.DB_HOST) | Select-Object -Unique) {
+                if (!$k) { continue }
+                $values.Remove($k)
+                $endpoint+="`n"+'echo "'+$k+'=$host" >> /etc/bdu.env'
+            }
+        }
         $lines=foreach ($k in $values.Keys) { "$k=$($values[$k])" }
         $repo=$repos.$tier
         $script=@"
@@ -132,10 +154,16 @@ systemctl enable --now docker
 cat >/etc/bdu.env <<'ENV'
 $($lines -join "`n")
 ENV
-$password
 aws ecr get-login-password | docker login --username AWS --password-stdin $($repo.Split('/')[0])
-docker run -d --restart always --name app --env-file /etc/bdu.env -p ${port}:$port ${repo}:$($state.revision)
+for i in {1..120}; do
+    docker pull ${repo}:$($state.revision) && break
+    sleep 10
+done
+docker image inspect ${repo}:$($state.revision) >/dev/null
 docker logout $($repo.Split('/')[0])
+$endpoint
+$password
+docker run -d --restart always --name app --env-file /etc/bdu.env -p ${port}:$port ${repo}:$($state.revision)
 "@
         $nic=@{DeviceIndex=0;AssociatePublicIpAddress=($fe -and !$state.alb);Groups=@($base."${tier}Sg")}
         if (!$state.alb) {
@@ -145,17 +173,25 @@ docker logout $($repo.Split('/')[0])
                 $nic.PrivateIpAddress=($state.config.Cidr -replace '\.0\.0/16$','.20.10')
             }
         }
+        $instanceName=if ($state.parallel) { $state.config."${tier}Ec2" } else { "$($state.config.Ec2)-$tier" }
         $data=@{ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=@{Name=(Ref "${tier}Profile")}
             MetadataOptions=@{HttpTokens='required';HttpPutResponseHopLimit=2}
             NetworkInterfaces=@($nic);UserData=[Convert]::ToBase64String($utf8.GetBytes($script.Replace("`r",'')))
-            TagSpecifications=@(@{ResourceType='instance';Tags=(Tags "$($state.config.Ec2)-$tier")})}
+            TagSpecifications=@(@{ResourceType='instance';Tags=(Tags $instanceName)})}
         Resource "${tier}Launch" EC2::LaunchTemplate @{LaunchTemplateData=$data}
+        if ($state.parallel) {
+            $t.Resources["${tier}Launch"].Properties.LaunchTemplateName=Get-Name "$($state.config.Launch)-$tier"
+            $t.Resources["${tier}Launch"].Metadata=@{'com.aws.cloudformation.Context'=@{
+                why='Bootstrap EC2 during CodeBuild and RDS creation';must=@('Only the backend can read the database stack and secret')
+            }}
+        }
         $lt=@{LaunchTemplateId=(Ref "${tier}Launch");Version=(Attr "${tier}Launch" LatestVersionNumber)}
         if ($state.alb) {
             Resource "${tier}Group" AutoScaling::AutoScalingGroup @{
                 AutoScalingGroupName=(Get-Name "$($state.config.Asg)-$tier");LaunchTemplate=$lt
                 VPCZoneIdentifier=@($base."${tier}A",$base."${tier}B");MinSize='2';MaxSize='4';DesiredCapacity='2'
-                TargetGroupARNs=@($base."${tier}Target");HealthCheckType='ELB';HealthCheckGracePeriod=240
+                TargetGroupARNs=@($base."${tier}Target");HealthCheckType='ELB';HealthCheckGracePeriod=1800
+                Tags=@(@{Key='Name';Value=$instanceName;PropagateAtLaunch=$true})
             }
             Add-Scaling $tier "${tier}Group"
             Output "${tier}Group" (Ref "${tier}Group")
@@ -166,7 +202,7 @@ docker logout $($repo.Split('/')[0])
     }
 }
 function New-Compute($base,$repos) {
-    $t=New-Template
+    $t=New-Template 'INF1003 frontend and backend using private images from the lab registry'
     if ($state.ecs) { Add-Fargate $base $repos } else { Add-Instances $base $repos }
     return $t
 }

@@ -17,23 +17,58 @@ function Get-Outputs($stack) {
     return $values
 }
 function Start-Stack($part,$template) {
-    if (Get-Stack $part) { return }
+    $current=Get-Stack $part
+    if ($current) {
+        if (!$state.stacks.$part) { $state.stacks.$part=$current.StackId; Save-State }
+        return
+    }
     $state.stacks.$part=''
     Save-State
     $name=Stack-Name $part
     Write-Stage "Tạo $name"
+    $capability=if ($part -eq 'compute' -and $state.parallel -and !$state.ecs) { 'CAPABILITY_NAMED_IAM' } else { 'CAPABILITY_IAM' }
     $result=Send-Aws cloudformation create-stack @{
         StackName=$name;TemplateBody=(ConvertTo-Json $template -Depth 60 -Compress)
-        Tags=(Tags $name);Capabilities=@('CAPABILITY_IAM');OnFailure='ROLLBACK'
+        Tags=(Tags $name);Capabilities=@($capability);OnFailure='ROLLBACK'
     }
     $state.stacks.$part=$result.StackId
     Save-State
 }
 function Update-AppPorts {
-    $null=Wait-Stack base
-    $template=New-Base
-    $null=Send-Aws cloudformation update-stack @{
-        StackName=$state.stacks.base;TemplateBody=(ConvertTo-Json $template -Depth 60 -Compress)
+    # Patch only ports on existing resources. Older labs have ALBs and RDS inside base.
+    $parts=@('base')
+    if ($state.parallel -and $state.alb) { $parts+='edge' }
+    foreach ($part in $parts) {
+        $null=Wait-Stack $part
+        $template=(Aws @('cloudformation','get-template','--stack-name',$state.stacks.$part)).TemplateBody
+        if ($template -is [string]) { $template=ConvertFrom-Json -InputObject $template }
+        $changed=$false
+        foreach ($tier in 'Fe','Be') {
+            $port=if ($tier -eq 'Fe') { $state.plan.frontendPort } else { $state.plan.port }
+            $sg=$template.Resources."${tier}Sg"
+            if ($sg -and $sg.Properties.SecurityGroupIngress[0].FromPort -ne $port) {
+                $sg.Properties.SecurityGroupIngress[0].FromPort=$port
+                $sg.Properties.SecurityGroupIngress[0].ToPort=$port
+                $changed=$true
+            }
+            $tg=$template.Resources."${tier}Target"
+            if (!$tg) { continue }
+            if ($tg.Properties.Port -ne $port) {
+                # A named target group cannot be replaced with the same physical name.
+                if ($tg.Properties.Name) { $tg.Properties.Name="bdu-tg-$tier-$($state.runId)-$($state.revision)".ToLowerInvariant() }
+                $tg.Properties.Port=$port
+                $changed=$true
+            }
+            if ($tier -eq 'Be' -and $tg.Properties.HealthCheckPath -ne $state.plan.health) {
+                $tg.Properties.HealthCheckPath=$state.plan.health
+                $changed=$true
+            }
+        }
+        if ($changed) {
+            $null=Send-Aws cloudformation update-stack @{
+                StackName=$state.stacks.$part;TemplateBody=(ConvertTo-Json $template -Depth 60 -Compress)
+            }
+        }
     }
 }
 function Wait-Stack($part,[switch]$Deleting) {
@@ -125,7 +160,10 @@ function Remove-Lab {
     $state.phase='cleanup'
     Save-State
     $errors=@()
-    foreach ($part in 'link','compute','build','base','registry','images','local') {
+    $parts=@('link','compute','build')
+    if ($state.parallel) { $parts+=@('edge','database') }
+    $parts+=@('base','registry')
+    foreach ($part in $parts+@('images','local')) {
         try {
             switch ($part) {
                 'images' { if (!(Get-Stack compute)) { Clear-LabImages } else { throw 'Chờ compute dừng.' } }
@@ -135,7 +173,7 @@ function Remove-Lab {
             }
         } catch { $errors+="$part · $_" }
     }
-    foreach ($part in 'link','compute','build','base','registry') {
+    foreach ($part in $parts) {
         if (Get-Stack $part) { $errors+="Còn stack $part" }
     }
     if ($errors.Count) { throw "Chưa dọn hoàn tất. Chọn dọn lại. `n$($errors -join "`n")" }
@@ -158,10 +196,12 @@ function Start-Builds($build,$repos) {
         $state.$field=(Send-Aws codebuild start-build $params).build.id
         Save-State
     }
+}
+function Wait-Builds($build) {
     do {
         $jobs=(Aws @('codebuild','batch-get-builds','--ids',$state.feBuild,$state.beBuild)).builds
         if ($jobs.Count -ne 2) { throw 'Không xác định được hai lượt build.' }
-        Write-Stage "CodeBuild · $($jobs.currentPhase -join ' / ') · mạng và RDS đang được cấp song song"
+        Write-Stage "CodeBuild · $($jobs.currentPhase -join ' / ')"
         foreach ($job in $jobs) {
             if ($job.buildStatus -notin 'SUCCEEDED','IN_PROGRESS') {
                 $tier=if ($job.id -eq $state.feBuild) { 'fe' } else { 'be' }

@@ -42,7 +42,12 @@ function Attr($name, $attribute) { @{ 'Fn::GetAtt' = @($name, $attribute) } }
 function Tags($name) {
     @(@{ Key='Name'; Value=$name }, @{ Key='Project'; Value=$project }, @{ Key='Deployment'; Value=$state.runId })
 }
-function New-Template { @{Resources=[ordered]@{};Outputs=@{}} }
+function New-Template($purpose='Temporary INF1003 lab resources scoped to one deployment') {
+    @{Description=$purpose;Resources=[ordered]@{};Outputs=@{};Metadata=@{
+        AWSToolsMetrics=@{AWSAgentToolkit='aws-cloudformation@3'}
+        'com.aws.cloudformation.Context'=@{ref=@('docs/inf1003-bai-5.md')}
+    }}
+}
 function Resource($id,$type,$properties,$depends=@()) {
     $entry=@{Type="AWS::$type";Properties=$properties}
     if ($depends.Count) { $entry.DependsOn=@($depends) }
@@ -57,7 +62,55 @@ function Add-Role($name,$service,$statements,$managed=@()) {
     Resource $name IAM::Role $p
 }
 function Get-Prefix { "bdu-lab/$($state.runId)/images/" }
-function Get-Name($name) { "$name-$($state.runId)".ToLowerInvariant() }
+function Get-Name($name,[switch]$Unique) {
+    if (!$Unique -and $state.parallel -and !$state.suffix) { return $name.ToLowerInvariant() }
+    "$name-$($state.runId)".ToLowerInvariant()
+}
+function Format-Region($code) {
+    $names=@{
+        'us-east-1'='US East (N. Virginia)'
+        'us-east-2'='US East (Ohio)'
+        'us-west-1'='US West (N. California)'
+        'us-west-2'='US West (Oregon)'
+        'af-south-1'='Africa (Cape Town)'
+        'ap-east-1'='Asia Pacific (Hong Kong)'
+        'ap-south-2'='Asia Pacific (Hyderabad)'
+        'ap-southeast-3'='Asia Pacific (Jakarta)'
+        'ap-southeast-5'='Asia Pacific (Malaysia)'
+        'ap-southeast-4'='Asia Pacific (Melbourne)'
+        'ap-south-1'='Asia Pacific (Mumbai)'
+        'ap-southeast-6'='Asia Pacific (New Zealand)'
+        'ap-northeast-3'='Asia Pacific (Osaka)'
+        'ap-northeast-2'='Asia Pacific (Seoul)'
+        'ap-southeast-1'='Asia Pacific (Singapore)'
+        'ap-southeast-2'='Asia Pacific (Sydney)'
+        'ap-east-2'='Asia Pacific (Taipei)'
+        'ap-southeast-7'='Asia Pacific (Thailand)'
+        'ap-northeast-1'='Asia Pacific (Tokyo)'
+        'ca-central-1'='Canada (Central)'
+        'ca-west-1'='Canada West (Calgary)'
+        'eu-central-1'='Europe (Frankfurt)'
+        'eu-west-1'='Europe (Ireland)'
+        'eu-west-2'='Europe (London)'
+        'eu-south-1'='Europe (Milan)'
+        'eu-west-3'='Europe (Paris)'
+        'eu-south-2'='Europe (Spain)'
+        'eu-north-1'='Europe (Stockholm)'
+        'eu-central-2'='Europe (Zurich)'
+        'il-central-1'='Israel (Tel Aviv)'
+        'mx-central-1'='Mexico (Central)'
+        'me-south-1'='Middle East (Bahrain)'
+        'me-central-1'='Middle East (UAE)'
+        'sa-east-1'='South America (São Paulo)'
+    }
+    $label=$names[$code]
+    if (!$label) {
+        try { $label=(Aws @('ssm','get-parameter','--name',"/aws/service/global-infrastructure/regions/$code/longName")).Parameter.Value }
+        catch { $label=$null }
+    }
+    if (!$label) { return $code }
+    return "$label · $code"
+}
 
 function Write-Stage($text) {
     $elapsed = if ($timer) { $timer.Elapsed.ToString('mm\:ss') } else { Get-Date -Format 'HH:mm:ss' }
@@ -152,20 +205,28 @@ function Select-Account {
             return Select-Account
         }
     }
-    $choices=[ordered]@{'ap-southeast-1'='Singapore · ap-southeast-1'}
+    $choices=[ordered]@{'ap-southeast-1'=(Format-Region 'ap-southeast-1')}
     foreach ($r in (Aws @('ec2','describe-regions')).Regions.RegionName | Sort-Object) {
-        if (!$choices.Contains($r)) { $choices[$r]=$r }
+        if (!$choices.Contains($r)) { $choices[$r]=Format-Region $r }
     }
-    $script:region=Read-Choice "AWS $account · Region" $choices
-    return [bool]$region
+    $selected=Read-Choice "AWS $account · Region" $choices
+    if (!$selected) { return $false }
+    $script:region=$selected
+    $script:regionLabel=$choices[$selected]
+    return $true
 }
 function Get-Defaults($mode) {
-    $c=[ordered]@{Vpc='BDU-VPC';Cidr='10.0.0.0/16';Db='bdu-db';Registry='bdu';Security='bdu-sg'}
+    $c=[ordered]@{Vpc='bdu-vpc';Cidr='10.0.0.0/16';Db='bdu-db';Registry='bdu';Security='bdu-sg'}
     foreach ($tier in 'Public','Fe','Be','Data') {
-        foreach ($zone in 'A','B') { $c["$tier$zone"]="bdu-$tier-$zone" }
+        $label=if ($tier -eq 'Data') { 'db' } else { $tier }
+        foreach ($zone in 'A','B') { $c["$tier$zone"]="bdu-$label-$zone".ToLowerInvariant() }
     }
-    if ($mode -in 1,2) { $c.Ec2='bdu-ec2' } else { $c.Cluster='bdu-ecs' }
-    if ($mode -in 2,4) { $c.Alb='bdu-alb' }
+    if ($mode -in 1,2) {
+        $c.FeEc2=if ($mode -eq 2) { 'bdu-fe' } else { 'bdu-fe-ec2' }
+        $c.BeEc2=if ($mode -eq 2) { 'bdu-be' } else { 'bdu-be-ec2' }
+        $c.Launch='bdu-lt'
+    } else { $c.Cluster='bdu-ecs' }
+    if ($mode -in 2,4) { $c.Alb='bdu-alb'; $c.Target='bdu-tg' }
     if ($mode -eq 2) { $c.Asg='bdu-asg' }
     return $c
 }
@@ -177,6 +238,8 @@ function Get-Subnet($cidr,$tier,$zone) {
 function Assert-Setting($key,$v) {
     if ($key -eq 'Cidr') {
         if ($v -notmatch '^(10\.(0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|172\.(1[6-9]|2\d|3[01])|192\.168)\.0\.0/16$') { throw 'Cần mạng IPv4 private /16, ví dụ 10.126.0.0/16.' }
+    } elseif ($key -eq 'Security' -and $v -match '^sg($|-)') {
+        throw 'Tên Security Group không được bắt đầu bằng sg-.'
     } elseif ($v -notmatch '^[a-z][a-z0-9-]{0,14}[a-z0-9]$' -or $v -match '--|^internal-|^aws-') {
         throw 'Dùng 2–16 chữ cái, số hoặc gạch nối đơn. Bắt đầu bằng chữ, kết thúc bằng chữ hoặc số.'
     }
@@ -187,12 +250,12 @@ function Edit-Settings($mode) {
     while ($true) {
         $choices=[ordered]@{}
         foreach ($key in $c.Keys) {
-            $label=switch ($key) { 'Vpc' {'VPC Name'} 'Cidr' {'VPC CIDR'} 'Registry' {'ECR'} 'Db' {'RDS'} 'Cluster' {'ECS'} default {$key} }
+            $label=switch ($key) { 'Vpc' {'VPC Name'} 'Cidr' {'VPC CIDR'} 'Registry' {'ECR'} 'Db' {'RDS'} 'Cluster' {'ECS'} 'FeEc2' {'EC2 FE'} 'BeEc2' {'EC2 BE'} 'Target' {'Target Group'} 'Launch' {'Launch Template'} 'Security' {'Security Group'} default {$key} }
             $row='{0,-15} {1,-20}' -f $label,$c[$key]
             if ($key -match '^(Public|Fe|Be|Data)(A|B)$') { $row+=Get-Subnet $c.Cidr $Matches[1] $Matches[2] }
             $choices[$key]=$row
         }
-        $k=Read-Choice 'Cấu hình · Tên tài nguyên duy nhất sẽ thêm hậu tố lab' $choices $pos -Edit
+        $k=Read-Choice 'Cấu hình · Tên Bài 3, thêm mã lab khi trùng' $choices $pos -Edit
         if (!$k) { return }
         if ($k -eq 'save') { return $c }
         if ($k -eq 'reset') { $c=Get-Defaults $mode; continue }
