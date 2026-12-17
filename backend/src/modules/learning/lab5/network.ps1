@@ -170,7 +170,7 @@ function New-Topology($base,$mode,$topo) {
     $nodes=@{}
     $nodes[$mainName]=@{
         isMain=$true;name=$mainName;cidr=$mainCidr;vpcId=$base.Vpc
-        tables=@($base.AppTable)+@(if ($base.AppTableB) { $base.AppTableB })
+        tables=@(if ($base.PublicTable) { $base.PublicTable })+@($base.AppTable)+@(if ($base.AppTableB) { $base.AppTableB })
         subnets=@($base.BeA,$base.BeB)
     }
     Add-Role ProbeRole ec2 @() @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
@@ -243,6 +243,7 @@ function New-Topology($base,$mode,$topo) {
                 if (!$mainIcmpAdded.ContainsKey($src.cidr)) {
                     $mainIcmpAdded[$src.cidr]=$true
                     Resource "MainIcmp$($src.index)" EC2::SecurityGroupIngress @{GroupId=$base.BeSg;IpProtocol='icmp';FromPort=-1;ToPort=-1;CidrIp=$src.cidr}
+                    Resource "MainFeIcmp$($src.index)" EC2::SecurityGroupIngress @{GroupId=$base.FeSg;IpProtocol='icmp';FromPort=-1;ToPort=-1;CidrIp=$src.cidr}
                     Resource "MainApp$($src.index)" EC2::SecurityGroupIngress @{
                         GroupId=$base.BeSg;IpProtocol='tcp';FromPort=$state.plan.port;ToPort=$state.plan.port
                         CidrIp=@{'Fn::Join'=@('',@((Attr $src.probe PrivateIp),'/32'))}
@@ -316,7 +317,7 @@ function Test-Topology($link,$compute) {
         $priv=$link."Probe${i}Ip"
         $k=@($state.linkKeys) | Where-Object vpc -eq $n | Select-Object -First 1
         if ($k -and $pub) {
-            Write-Host "  $n (Private $priv): ssh -i `"$($k.file)`" ec2-user@$pub" -ForegroundColor White
+            Write-Host "  $n (Private $priv): ssh -i `"$($k.file)`" ubuntu@$pub" -ForegroundColor White
         } elseif ($pub) {
             Write-Host "  $n (Private $priv · Public $pub · SSM Online)" -ForegroundColor White
         }

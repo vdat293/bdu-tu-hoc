@@ -94,7 +94,7 @@ function New-Base {
         Output $sg (Ref $sg)
         $previous=$sg
     }
-    foreach ($key in 'Vpc','AppTable','AppTableB') { Output $key (Ref $key) }
+    foreach ($key in 'Vpc','PublicTable','AppTable','AppTableB') { Output $key (Ref $key) }
     if ($state.managedBucket) {
         Resource StorageBucket S3::Bucket @{
             BucketName=$state.bucket

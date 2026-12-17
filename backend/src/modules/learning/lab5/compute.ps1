@@ -156,8 +156,14 @@ done
 #!/bin/bash
 set -euo pipefail
 export AWS_DEFAULT_REGION=$region
+export DEBIAN_FRONTEND=noninteractive
 umask 077
-for i in {1..12}; do dnf -y install docker && break; sleep 10; done
+for i in {1..12}; do apt-get update -y && apt-get install -y docker.io curl unzip && break; sleep 10; done
+if ! command -v aws >/dev/null 2>&1; then
+    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+    unzip -q /tmp/awscliv2.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/awscliv2.zip
+fi
+usermod -aG docker ubuntu || true
 systemctl enable --now docker
 cat >/etc/bdu.env <<'ENV'
 $($lines -join "`n")

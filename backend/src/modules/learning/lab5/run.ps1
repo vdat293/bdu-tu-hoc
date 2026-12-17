@@ -58,7 +58,7 @@ function Get-Placement {
         if ($zones.Count -eq 2) { break }
     }
     if ($zones.Count -ne 2) { throw 'Cần hai AZ có EC2 t3.micro và RDS MySQL micro.' }
-    $ami=(Aws @('ssm','get-parameter','--name','/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64')).Parameter.Value
+    $ami=(Aws @('ssm','get-parameter','--name','/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id')).Parameter.Value
     return @{db=$db;zones=$zones;ami=$ami}
 }
 function Get-Addresses($compute,$tier) {
@@ -546,10 +546,10 @@ function Show-Lab {
             if (!$feIp) { $feIp=Get-Addresses $compute Fe | Select-Object -First 1 }
             if (!$beIp) { $beIp=Get-Addresses $compute Be | Select-Object -First 1 }
             if ($feIp) {
-                $title+="`n  SSH FE:       ssh -i `"$($state.feKeyFile)`" ec2-user@$feIp"
+                $title+="`n  SSH FE:       ssh -i `"$($state.feKeyFile)`" ubuntu@$feIp"
                 if ($beIp) {
-                    $title+="`n  Chép key BE:  scp -i `"$($state.feKeyFile)`" `"$($state.beKeyFile)`" ec2-user@${feIp}:~/"
-                    $title+="`n  SSH BE (từ FE): chmod 400 ~/$($state.beKeyName).pem && ssh -i ~/$($state.beKeyName).pem ec2-user@$beIp"
+                    $title+="`n  Chép key BE:  scp -i `"$($state.feKeyFile)`" `"$($state.beKeyFile)`" ubuntu@${feIp}:~/"
+                    $title+="`n  SSH BE (từ FE): chmod 400 ~/$($state.beKeyName).pem && ssh -i ~/$($state.beKeyName).pem ubuntu@$beIp"
                 }
             } else {
                 $title+="`n  Key Pair: $($state.feKeyFile) | $($state.beKeyFile)"
