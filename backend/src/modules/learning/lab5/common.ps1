@@ -1,0 +1,208 @@
+function Write-JsonFile($path, $data, [switch]$Compact) {
+    [IO.File]::WriteAllText($path, (ConvertTo-Json -InputObject $data -Depth 65 -Compress:$Compact), $utf8)
+}
+
+function Save-State {
+    $next = "$stateFile.next"
+    Write-JsonFile $next $state
+    if ([IO.File]::Exists($stateFile)) {
+        $previous = "$stateFile.previous"
+        [IO.File]::Replace($next, $stateFile, $previous)
+        Remove-Item -LiteralPath $previous -Force -ErrorAction SilentlyContinue
+    }
+    else { [IO.File]::Move($next, $stateFile) }
+}
+
+function Invoke-Native($exe, [string[]]$arguments) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = & $exe @arguments 2>&1
+        $code = $LASTEXITCODE
+        return @{ Code = $code; Text = (($lines | ForEach-Object { $_.ToString() }) -join "`n") }
+    } finally { $ErrorActionPreference = $previous }
+}
+
+function Find-AwsCli {
+    $locations = @(
+        (Get-Command aws.exe -All -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
+        "$env:ProgramFiles\Amazon\AWSCLIV2\aws.exe"
+        "$env:LOCALAPPDATA\Programs\Amazon\AWSCLIV2\aws.exe"
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -Unique
+    foreach ($location in $locations) {
+        $versionResult = Invoke-Native $location @('--version')
+        if ($versionResult.Text -match 'aws-cli/(\d+\.\d+\.\d+)') {
+            [pscustomobject]@{ Path = $location; Version = [version]$Matches[1] }
+        }
+    }
+}
+
+function Ref($name) { @{ Ref = $name } }
+function Attr($name, $attribute) { @{ 'Fn::GetAtt' = @($name, $attribute) } }
+function Tags($name) {
+    @(@{ Key='Name'; Value=$name }, @{ Key='Project'; Value=$project }, @{ Key='Deployment'; Value=$state.runId })
+}
+function New-Template { @{Resources=[ordered]@{};Outputs=@{}} }
+function Resource($id,$type,$properties,$depends=@()) {
+    $entry=@{Type="AWS::$type";Properties=$properties}
+    if ($depends.Count) { $entry.DependsOn=@($depends) }
+    $t.Resources[$id]=$entry
+}
+function Output($key,$v) { $t.Outputs[$key]=@{Value=$v} }
+function Allow($actions,$arn) { @{Effect='Allow';Action=$actions;Resource=$arn} }
+function Add-Role($name,$service,$statements,$managed=@()) {
+    $p=@{AssumeRolePolicyDocument=@{Version='2012-10-17';Statement=@(@{Effect='Allow';Principal=@{Service="$service.amazonaws.com"};Action='sts:AssumeRole'})}}
+    if ($statements.Count) { $p.Policies=@(@{PolicyName=$name;PolicyDocument=@{Version='2012-10-17';Statement=@($statements)}}) }
+    if ($managed.Count) { $p.ManagedPolicyArns=@($managed) }
+    Resource $name IAM::Role $p
+}
+function Get-Prefix { "bdu-lab/$($state.runId)/images/" }
+function Get-Name($name) { "$name-$($state.runId)".ToLowerInvariant() }
+
+function Write-Stage($text) {
+    $elapsed = if ($timer) { $timer.Elapsed.ToString('mm\:ss') } else { Get-Date -Format 'HH:mm:ss' }
+    Write-Host "[$elapsed] $text" -ForegroundColor Cyan
+}
+function Initialize-Cli {
+    if ($PSVersionTable.PSVersion -lt [version]'5.1') { throw 'Cần Windows PowerShell 5.1.' }
+    [void][Net.Dns]::GetHostAddresses('sts.ap-southeast-1.amazonaws.com')
+    $found=Find-AwsCli | Sort-Object Version -Descending | Select-Object -First 1
+    if (!$found -or $found.Version -lt [version]'2.32.0') {
+        Write-Stage 'Đang cài AWS CLI v2. Windows có thể yêu cầu quyền quản trị.'
+        $msi=Join-Path $env:TEMP ("bdu-"+[guid]::NewGuid()+'.msi')
+        try {
+            Invoke-WebRequest -UseBasicParsing https://awscli.amazonaws.com/AWSCLIV2.msi -OutFile $msi -TimeoutSec 300
+            $sig=Get-AuthenticodeSignature -LiteralPath $msi
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(?:^|, )(?:O|CN)="?Amazon(?:\.com| Web Services)(?:,| |")') { throw 'Chữ ký AWS CLI không hợp lệ.' }
+            $installer=Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /passive /norestart" -WindowStyle Hidden -Wait -PassThru
+            if ($installer.ExitCode -notin 0,3010) { throw "Lỗi cài AWS CLI $($installer.ExitCode)" }
+        } finally { Remove-Item -LiteralPath $msi -Force -ErrorAction SilentlyContinue }
+        $found=Find-AwsCli | Sort-Object Version -Descending | Select-Object -First 1
+    }
+    if (!$found -or $found.Version -lt [version]'2.32.0') { throw 'Cần AWS CLI v2 hỗ trợ aws login.' }
+    $script:awsExe=$found.Path
+    Write-Stage "AWS CLI $($found.Version)"
+}
+function Aws([string[]]$arguments,[string]$allowError='') {
+    $result=Invoke-Native $awsExe ($arguments+@('--region',$region,'--output','json','--no-cli-pager'))
+    if ($result.Code -ne 0) {
+        if ($allowError -and $result.Text -match $allowError) { return }
+        throw "$($arguments[0]) $($arguments[1]) | $($result.Text)"
+    }
+    if ($result.Text.Trim() -and $arguments[0] -ne 's3') { ConvertFrom-Json -InputObject $result.Text }
+}
+function Send-Aws($service,$op,$payload) {
+    $file=Join-Path $homeLab ("request-"+[guid]::NewGuid()+'.json')
+    try {
+        Write-JsonFile $file $payload -Compact
+        Aws @($service,$op,'--cli-input-json',"file://$file")
+    } finally { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+}
+function Read-Choice($title,$choices,$selected=0,[switch]$Edit) {
+    $keys=@($choices.Keys)
+    if (!$keys.Count) { throw 'Chưa có lựa chọn.' }
+    while ($true) {
+        Clear-Host
+        Write-Host '  BDU CLOUD DEPLOY   /   INF1003   /   Bài 5' -ForegroundColor Cyan
+        Write-Host "  $title`n"
+        $height=[math]::Max(3,[Console]::WindowHeight-9-($title -split "`n").Length)
+        $first=[math]::Max(0,$selected-$height+1)
+        for ($i=$first; $i -lt [math]::Min($keys.Count,$first+$height);$i++) {
+            $line=$choices[$keys[$i]]
+            if ($selected -eq $i) { Write-Host "  ▶ $line" -ForegroundColor Green }
+            else { Write-Host "    $line" }
+        }
+        Write-Host "`n  ↑ ↓ Di chuyển    Enter Chọn    Esc Quay lại    $($selected+1)/$($keys.Count)" -ForegroundColor DarkCyan
+        if ($Edit) { Write-Host '  F10 Lưu và tiếp tục    R Mặc định' }
+        $key=[Console]::ReadKey($true)
+        switch ($key.Key) {
+            'Escape' { return }
+            'UpArrow' { $selected=($selected+$keys.Count-1)%$keys.Count }
+            'DownArrow' { $selected=($selected+1)%$keys.Count }
+            'Enter' { return $keys[$selected] }
+            'F10' { if ($Edit) { return 'save' } }
+            'R' { if ($Edit) { return 'reset' } }
+            default { if ($choices.Contains([string]$key.KeyChar)) { return [string]$key.KeyChar } }
+        }
+    }
+}
+function Select-Account {
+    $choices=[ordered]@{}
+    foreach ($p in (Invoke-Native $awsExe @('configure','list-profiles')).Text -split '\r?\n') {
+        if ($p) { $choices[$p]="AWS profile · $p" }
+    }
+    $choices['@login']='Đăng nhập AWS qua trình duyệt'
+    $p=Read-Choice 'Chọn tài khoản AWS' $choices
+    if (!$p) { return }
+    if ($p -eq '@login') {
+        $p='bdu-inf1003'
+        & $awsExe login --profile $p --region $region
+        if ($LASTEXITCODE) { throw 'Không thể đăng nhập AWS.' }
+    }
+    $env:AWS_PROFILE=$p
+    foreach ($var in 'AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN') { Remove-Item "env:$var" -ErrorAction SilentlyContinue }
+    try { $script:account=(Aws @('sts','get-caller-identity')).Account }
+    catch {
+        if ($p -eq 'bdu-inf1003') {
+            & $awsExe login --profile $p --region $region
+            if ($LASTEXITCODE) { throw 'Không thể đăng nhập lại AWS.' }
+            $script:account=(Aws @('sts','get-caller-identity')).Account
+        } else {
+            [void](Read-Host 'Profile chưa đăng nhập hoặc đã hết phiên. Enter để chọn lại hoặc đăng nhập qua trình duyệt')
+            return Select-Account
+        }
+    }
+    $choices=[ordered]@{'ap-southeast-1'='Singapore · ap-southeast-1'}
+    foreach ($r in (Aws @('ec2','describe-regions')).Regions.RegionName | Sort-Object) {
+        if (!$choices.Contains($r)) { $choices[$r]=$r }
+    }
+    $script:region=Read-Choice "AWS $account · Region" $choices
+    return [bool]$region
+}
+function Get-Defaults($mode) {
+    $c=[ordered]@{Vpc='BDU-VPC';Cidr='10.0.0.0/16';Db='bdu-db';Registry='bdu';Security='bdu-sg'}
+    foreach ($tier in 'Public','Fe','Be','Data') {
+        foreach ($zone in 'A','B') { $c["$tier$zone"]="bdu-$tier-$zone" }
+    }
+    if ($mode -in 1,2) { $c.Ec2='bdu-ec2' } else { $c.Cluster='bdu-ecs' }
+    if ($mode -in 2,4) { $c.Alb='bdu-alb' }
+    if ($mode -eq 2) { $c.Asg='bdu-asg' }
+    return $c
+}
+function Get-Subnet($cidr,$tier,$zone) {
+    $base=$cidr.Split('.')
+    $n=@{Public=0;Fe=10;Be=20;Data=30}[$tier]+[int]($zone -eq 'B')
+    "$($base[0]).$($base[1]).$n.0/24"
+}
+function Assert-Setting($key,$v) {
+    if ($key -eq 'Cidr') {
+        if ($v -notmatch '^(10\.(0|[1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|172\.(1[6-9]|2\d|3[01])|192\.168)\.0\.0/16$') { throw 'Cần mạng IPv4 private /16, ví dụ 10.126.0.0/16.' }
+    } elseif ($v -notmatch '^[a-z][a-z0-9-]{0,14}[a-z0-9]$' -or $v -match '--|^internal-|^aws-') {
+        throw 'Dùng 2–16 chữ cái, số hoặc gạch nối đơn. Bắt đầu bằng chữ, kết thúc bằng chữ hoặc số.'
+    }
+}
+function Edit-Settings($mode) {
+    $c=Get-Defaults $mode
+    $pos=0
+    while ($true) {
+        $choices=[ordered]@{}
+        foreach ($key in $c.Keys) {
+            $label=switch ($key) { 'Vpc' {'VPC Name'} 'Cidr' {'VPC CIDR'} 'Registry' {'ECR'} 'Db' {'RDS'} 'Cluster' {'ECS'} default {$key} }
+            $row='{0,-15} {1,-20}' -f $label,$c[$key]
+            if ($key -match '^(Public|Fe|Be|Data)(A|B)$') { $row+=Get-Subnet $c.Cidr $Matches[1] $Matches[2] }
+            $choices[$key]=$row
+        }
+        $k=Read-Choice 'Cấu hình · Tên tài nguyên duy nhất sẽ thêm hậu tố lab' $choices $pos -Edit
+        if (!$k) { return }
+        if ($k -eq 'save') { return $c }
+        if ($k -eq 'reset') { $c=Get-Defaults $mode; continue }
+        $pos=[array]::IndexOf(@($c.Keys),$k)
+        $v=(Read-Host "  $k [$($c[$k])]").Trim()
+        if (!$v) { continue }
+        try {
+            Assert-Setting $k $v
+            if ($v -ne $c[$k] -and $c.Values -contains $v) { throw 'Tên trùng.' }
+            $c[$k]=$v
+        } catch { [void](Read-Host "$_ · Enter") }
+    }
+}

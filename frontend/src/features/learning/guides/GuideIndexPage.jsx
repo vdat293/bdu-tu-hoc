@@ -29,19 +29,19 @@ export default function GuideIndexPage() {
   const enabledIds = new Set(serverLessons.map((item) => item.id));
   const visibleLocalLessons = lessons.filter((lesson) => enabledIds.has(lesson.id));
   const doneByLesson = new Map(serverLessons.map((item) => [item.id, Number(item.doneCount || 0)]));
-  const deployLesson = serverLessons.find((item) => item.id === 'bai-2' && courseCode?.toUpperCase() === 'INF1003');
+  const deployments = serverLessons.filter((item) => ['bai-2', 'bai-5'].includes(item.id) && courseCode?.toUpperCase() === 'INF1003');
   const indexItems = [
     ...visibleLocalLessons.map((lesson) => ({ kind: 'local', order: lesson.order ?? 99, lesson })),
-    ...(deployLesson ? [{ kind: 'deploy', order: 2, lesson: deployLesson }] : [])
+    ...deployments.map(lesson => ({ kind: 'deploy', order: Number(lesson.id.slice(4)), lesson }))
   ].sort((a, b) => a.order - b.order || String(a.lesson.id).localeCompare(String(b.lesson.id)));
 
   useEffect(() => {
     if (guideQuery.isLoading || guideQuery.isError) return;
-    if (!guide || !enabled || (visibleLocalLessons.length === 0 && !deployLesson)) {
+    if (!guide || !enabled || (visibleLocalLessons.length === 0 && !deployments.length)) {
       notify('Môn học chưa có hướng dẫn thực hành.', 'warning');
       navigate(`/learning/${encodeURIComponent(courseCode || '')}`, { replace: true });
     }
-  }, [guideQuery.isLoading, guideQuery.isError, guide, enabled, visibleLocalLessons.length, deployLesson, notify, navigate, courseCode]);
+  }, [guideQuery.isLoading, guideQuery.isError, guide, enabled, visibleLocalLessons.length, deployments.length, notify, navigate, courseCode]);
 
   const reset = useMutation({
     mutationFn: ({ lessonId }) => resetGuideProgress(token, courseCode, lessonId),
@@ -130,10 +130,10 @@ export default function GuideIndexPage() {
                 <li key={item.lesson.id} className="guide-index-item">
                   <div className="guide-index-item-text">
                     <h2 className="guide-index-item-title">{item.lesson.title}</h2>
-                    <p className="guide-index-item-summary">Chọn script và lấy key dùng một lần.</p>
+                    <p className="guide-index-item-summary">{item.order === 5 ? 'Tải một file Windows để dựng web trên EC2 hoặc ECS, có hoặc không có ALB.' : 'Chọn script và lấy key dùng một lần.'}</p>
                   </div>
                   <div className="guide-index-item-actions">
-                    <Link className="btn btn-primary btn-sm" to="/learning/INF1003/guides/bai-2">Mở Bài 2</Link>
+                    <Link className="btn btn-primary btn-sm" to={`/learning/INF1003/guides/${item.lesson.id}`}>Mở Bài {item.order}</Link>
                   </div>
                 </li>
               );

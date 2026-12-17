@@ -1,3 +1,9 @@
+#lab-ai summary { cursor: pointer; font-size: 1.1rem; font-weight: 700; }
+#lab-ai fieldset { display: grid; gap: 1rem; border: 0; padding: 1rem 0; }
+#lab-ai label { display: grid; gap: .35rem; }
+#lab-ai label:has(input[type=checkbox]) { display: flex; }
+#lab-ai table { width: 100%; text-align: left; margin-top: 1rem; }
+#lab-ai td, #lab-ai th { padding: .5rem; overflow-wrap: anywhere; }
 :root {
   color-scheme: light;
   --admin-ink: #0f172a;

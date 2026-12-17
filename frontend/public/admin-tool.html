@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111827">
-  <title>BDU Admin Tool · Quản lý khung & name tag</title>
+  <title>BDU Admin Tool · Quản lý sinh viên và AI</title>
   <link rel="stylesheet" href="/css/admin-tool.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
       <div>
         <a class="admin-back" href="/">← Quay lại BDU Tự Học</a>
         <p class="admin-kicker">BDU TỰ HỌC · ADMIN TOOL</p>
-        <h1>Quản lý khung & name tag</h1>
+        <h1>Quản lý sinh viên và AI</h1>
         <p class="admin-subtitle">Tra cứu trạng thái, cấp danh hiệu, khung và cập nhật ảnh đại diện sinh viên trên một luồng thống nhất.</p>
       </div>
       <div class="admin-header-actions">
@@ -49,6 +49,29 @@
 
     <!-- GIAO DIỆN BÊN TRONG KHI ĐƯỢC CẤP QUYỀN (admin-protected) -->
     <div class="admin-protected is-locked">
+      <details class="admin-card" id="lab-ai">
+        <summary>Quản lý AI · INF1003 Bài 5</summary>
+        <form id="lab-ai-form">
+          <fieldset disabled>
+            <label>API key DeepSeek <input class="admin-input" type="password" name="apiKey" autocomplete="new-password" maxlength="256" placeholder="Để trống để giữ key đã lưu"></label>
+            <label>Model <input class="admin-input" name="model" required pattern="deepseek-.+" maxlength="64"></label>
+            <label>Lượt / MSSV / ngày <input class="admin-input" name="student_limit" type="number" min="1" max="100000" required></label>
+            <label>Lượt toàn hệ thống / ngày <input class="admin-input" name="daily_limit" type="number" min="1" max="100000" required></label>
+            <label><input type="checkbox" name="enabled"> Bật AI BDU</label>
+            <div>
+              <button class="admin-button admin-button-primary" type="submit">Lưu</button>
+              <button class="admin-button admin-button-secondary" type="button" id="lab-ai-test">Kiểm tra key đã lưu</button>
+              <button class="admin-button admin-button-secondary" type="button" id="lab-ai-revoke">Thu hồi key</button>
+            </div>
+          </fieldset>
+        </form>
+        <p role="status" id="lab-ai-status"></p>
+        <button class="admin-button admin-button-secondary" type="button" id="lab-ai-refresh">Tải lại cấu hình và thống kê</button>
+        <table><caption>Hôm nay · Giờ Việt Nam</caption>
+          <thead><tr><th>MSSV</th><th>Lượt gọi</th><th>Token</th><th>Lỗi</th></tr></thead>
+          <tbody id="lab-ai-usage"></tbody>
+        </table>
+      </details>
 
       <!-- BƯỚC 1: Ô NHẬP MSSV & NÚT XEM TRẠNG THÁI -->
       <section class="admin-card search-card">

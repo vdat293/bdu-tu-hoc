@@ -6,10 +6,12 @@
  */
 import { ApiController } from './_shared/http-deps.js';
 import { Inf1003DeployController } from '../modules/learning/inf1003-deploy.controller.js';
+import { registerLab5 } from '../modules/learning/lab5/routes.js';
 import { Inf0983ExamController } from '../modules/learning/inf0983-exam.controller.js';
 import { PracticeBankController } from '../modules/learning/practice-bank.controller.js';
 
 export function registerLearningRoutes(router, deps = {}) {
+  registerLab5(router, ApiController.requireIdentityAdmin);
   router.get('/learning/resources', ApiController.getLearningResources);
   router.get('/learning/courses/:courseCode/posts', ApiController.getCourseLearningPosts);
   router.post('/learning/courses/:courseCode/posts', ApiController.createCourseLearningPost);

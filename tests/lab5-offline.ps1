@@ -1,0 +1,165 @@
+param([string]$bat)
+$ErrorActionPreference='Stop'
+$code=([IO.File]::ReadAllText($bat) -split '(?m)^# BEGIN POWERSHELL\r?$')[1]
+[void][scriptblock]::Create($code)
+. ([scriptblock]::Create(($code -split '# ENTRYPOINT')[0]))
+function Assert-True($condition,$message) { if (!$condition) { throw $message } }
+function Assert-Throws($action) { try { & $action } catch { return }; throw "Expected rejection: $action" }
+function Aws { throw 'AWS calls are forbidden in offline tests.' }
+function Start-Process { throw 'No browser or installer in offline tests.' }
+function Read-Host { throw "Unexpected prompt $args" }
+function Invoke-JsonPost($uri,$body,$key) {
+    Assert-True ($key -in 'bdu','personal') 'Missing bearer'
+    if ($uri -like '*/analyze') { return @{data=@{port=8080;health='/api/health';frontend='../../';shell='bad'}} }
+    return @{choices=@(@{message=@{content='{"port":8080}'}})}
+}
+$homeLab=Split-Path -Parent $bat
+$env:AWS_EC2_METADATA_DISABLED='true'
+$source=Join-Path $homeLab 'web'
+[void][IO.Directory]::CreateDirectory("$source\frontend")
+[void][IO.Directory]::CreateDirectory("$source\backend")
+Write-Source "$source\frontend\index.html" '<script>fetch("http://localhost:8080/api/todos")</script>'
+Write-Source "$source\backend\package.json" '{"scripts":{"start":"node index.js"}}'
+Write-Source "$source\backend\index.js" @'
+const DB_HOST = "localhost";
+const DB_PASSWORD = "sensitive123";
+const S3_BUCKET = "example";
+app.get('/api/health',health)
+app.get('/api/todos',todos)
+app.get('/api/images',images)
+app.listen(8080)
+'@
+Write-Source "$source\backend\.env" 'DO_NOT_SEND'
+Write-Source "$source\backend\private.pem" 'DO_NOT_SEND'
+[IO.Compression.ZipFile]::CreateFromDirectory($source,"$source.zip")
+$account='123456789012'
+$repos=@{fe='fe';be='be';feArn='feArn';beArn='beArn'}
+$base=@{BeAlb='internal';FeTarget='tg1';BeTarget='tg2';Database='database';Password='secret';Vpc='vpc';AppTable='rtb';FeSg='sg1';BeSg='sg2'}
+foreach ($sub in 'PublicA','PublicB','FeA','FeB','BeA','BeB') { $base[$sub]="subnet-$sub" }
+$script:access='bdu'
+$script:personal=ConvertTo-SecureString 'personal' -AsPlainText -Force
+Assert-Throws { Assert-Setting Cidr '10.256.0.0/16' }
+Assert-Throws { Assert-Setting Cidr '11.0.0.0/16' }
+Assert-True (Test-Overlap '10.1.0.0/16' @('10.1.12.0/24')) 'overlap'
+Assert-True (!(Test-Overlap '10.126.0.0/16' @('10.1.0.0/16'))) 'false overlap'
+foreach ($ai in '1','2','3') {
+    $id="abcdefabc$ai"
+    Set-RunPaths $id
+    [void][IO.Directory]::CreateDirectory($work)
+    $state=@{ai=$ai;runId=$id;source="$source.zip";zones=@('ap-southeast-1a','ap-southeast-1b');ami='ami-test';revision='r1';bucket='user-images';dbClass='db.t3.micro'}
+    Prepare-Source
+    $archive=[IO.Compression.ZipFile]::OpenRead("$work\r1.zip")
+    try { Assert-True ($archive.Entries.FullName -ccontains 'fe/Dockerfile' -and $archive.Entries.FullName -ccontains 'be/Dockerfile') 'Linux ZIP paths' }
+    finally { $archive.Dispose() }
+    Assert-True ($state.plan.port -eq 8080 -and $state.plan.frontendPort -eq 80 -and $state.plan.s3Probe -eq '/api/images') 'Plan'
+    Assert-True ((Read-Evidence "$work\raw") -notmatch 'sensitive123|DO_NOT_SEND') 'Secret leak'
+    Assert-True ((Read-Source "$work\r1\be\index.js").Contains('process.env.DB_HOST')) 'Bindings'
+    Assert-True ((Read-Source "$work\r1\fe\index.html") -notmatch 'localhost') 'Proxy'
+    Assert-True ((Read-Source "$source\frontend\index.html") -match 'localhost') 'Original changed'
+    Assert-True (!(Test-Path -LiteralPath "$work\r1\be\.env")) 'env copied'
+    $state=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($stateFile))
+    foreach ($mode in 1..4) {
+        $state | Add-Member -Force -NotePropertyMembers @{config=(Get-Defaults $mode);ecs=($mode -gt 2);alb=($mode -in 2,4)}
+        $state.config.Cidr='10.126.0.0/16'
+        $network=New-Base
+        Assert-True ($network.Resources.BeB.Properties.CidrBlock -eq '10.126.21.0/24') 'Subnet'
+        Assert-True ($network.Resources.Database.DeletionPolicy -eq 'Delete') 'Snapshot'
+        Assert-True ($network.Resources.Contains('FeAlb') -eq $state.alb) 'ALB'
+        $compute=New-Compute $base $repos
+        Assert-True ($compute.Resources.Contains('Cluster') -eq $state.ecs) 'ECS'
+        if ($mode -eq 3) { Assert-True ($compute.Resources.BeService.Properties.ServiceConnectConfiguration.Enabled) 'ServiceConnect' }
+        if ($mode -eq 2) { Assert-True ($compute.Resources.Contains('FeGroup')) 'ASG' }
+        Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('Peer')) 'Peering'
+        Assert-True ((New-Link $base transit '10.200.0.0/16').Resources.Contains('AppAttach')) 'TGW'
+    }
+    Clear-Work
+}
+Write-Source "$source\backend\Dockerfile" "FROM node:22`nEXPOSE 8010"
+Write-Source "$source\frontend\Dockerfile" "FROM nginx`nEXPOSE 8081"
+$state.source=$source
+Prepare-Source
+Assert-True ($state.plan.port -eq 8010 -and $state.plan.frontendPort -eq 8081) 'Dockerfile'
+$script:round=0
+function Aws($arguments) {
+    if ($arguments[1] -eq 'list-object-versions' -and $script:round++ -eq 0) {
+        return @{Versions=@(@{Key="$(Get-Prefix)img";VersionId='v1'});DeleteMarkers=@(@{Key="$(Get-Prefix)img";VersionId='v2'})}
+    }
+    if ($arguments[1] -notin 'list-object-versions','list-objects-v2') { throw 'Unexpected S3 operation' }
+}
+function Send-Aws($service,$op,$payload) {
+    Assert-True ($op -eq 'delete-objects' -and $payload.Delete.Objects.Count -eq 2) 'Version cleanup'
+    $script:deleted=$true
+}
+Clear-LabImages
+Assert-True $script:deleted 'Missed cleanup'
+function Aws { return @{Versions=@(@{Key='other/img';VersionId='v1'})} }
+Assert-Throws { Clear-LabImages }
+function Aws { return @{Stacks=@(@{StackName='wrong'})} }
+Assert-Throws { Get-Stack base }
+function Aws($arguments) {
+    if ($arguments[1] -eq 'list-buckets') { return @{Buckets=$script:bucketsTest} }
+    if ($arguments[1] -ne 'head-bucket') { throw 'Unexpected command' }
+}
+function Read-Host { return '0' }
+function Read-Choice($title,$choices) { return @($choices.Keys)[1] }
+$script:bucketsTest=@()
+Assert-True (!(Select-Bucket)) 'Missing bucket'
+$script:bucketsTest=@(@{Name='first'})
+Assert-True ((Select-Bucket) -eq 'first') 'Single bucket'
+$script:bucketsTest+=@{Name='second'}
+Assert-True ((Select-Bucket) -eq 'second') 'Multiple buckets'
+function Aws($arguments) {
+    if ($arguments[1] -eq 'get-caller-identity') { return @{Account='not-the-owner'} }
+    throw 'Unexpected call'
+}
+$state | Add-Member -NotePropertyMembers @{account=$account;region=$region}
+Assert-Throws { Remove-Lab }
+function Aws($arguments) {
+    if ($arguments[1] -eq 'list-object-versions') { return @{} }
+    throw 'Unexpected call'
+}
+function Read-Choice($title,$choices) {
+    if ($choices['3']) { return '3' }
+    if ($choices['1']) { return '1' }
+    return @($choices.Keys)[0]
+}
+function Get-Networks { return '172.31.0.0/16' }
+function Get-Placement { @{db='db.t3.micro';ami='ami-test';zones=@('ap-southeast-1a','ap-southeast-1b')} }
+function Select-Bucket { 'existing' }
+function Read-Host($message) {
+    if ($message -match 'YES') { return 'YES' }
+    if ($message -match 'ZIP') { return $source }
+    throw 'Unexpected prompt'
+}
+Assert-True (Start-Lab 4) 'Start lab'
+$savedId=$state.runId
+$script:created=@{}
+function Start-Stack($part,$template) {
+    Assert-True ($template.Resources.Count -gt 0) 'Missing resources'
+    if ($script:created[$part]) { return }
+    $script:created[$part]=1
+}
+function Wait-Stack($part) {
+    if ($part -eq 'registry') { return $repos }
+    if ($part -eq 'base') { return $script:base }
+    return @{}
+}
+function Remove-Stack($part) { $script:created.Remove($part) }
+function Remove-Build { $script:created.Remove('build') }
+function Start-Builds {
+    $script:buildRuns++
+    if ($script:buildRuns -eq 1) { throw 'Build be: npm error' }
+}
+function Test-App {
+    if (!$script:interrupted) { $script:interrupted=$true; throw 'network interrupted' }
+    return 'http://example.com'
+}
+Assert-Throws { Invoke-Deployment }
+Assert-True ($state.retries -eq 1 -and $state.built) 'Build retry'
+$state=$null
+Assert-True (Select-Lab) 'Resume failed'
+Assert-True ($state.runId -eq $savedId) 'Wrong restored run'
+Invoke-Deployment
+Assert-True ($state.phase -eq 'complete' -and $script:buildRuns -eq 2) 'Unexpected rebuild'
+Assert-True (!(Test-Path -LiteralPath $work)) 'Temporary source remains'
+Write-Output 'Offline checks passed'

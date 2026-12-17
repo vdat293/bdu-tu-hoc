@@ -1,0 +1,128 @@
+function New-Registry {
+    $t=New-Template
+    foreach ($tier in 'fe','be') {
+        Resource $tier ECR::Repository @{RepositoryName=(Get-Name "$($state.config.Registry)-$tier");EmptyOnDelete=$true;ImageTagMutability='IMMUTABLE'}
+        Output $tier (Attr $tier RepositoryUri)
+        Output "${tier}Arn" (Attr $tier Arn)
+    }
+    return $t
+}
+function New-Build($repos) {
+    $t=New-Template
+    Resource Stage S3::Bucket @{
+        PublicAccessBlockConfiguration=@{BlockPublicAcls=$true;IgnorePublicAcls=$true;BlockPublicPolicy=$true;RestrictPublicBuckets=$true}
+        BucketEncryption=@{ServerSideEncryptionConfiguration=@(@{ServerSideEncryptionByDefault=@{SSEAlgorithm='AES256'}})}
+    }
+    Resource Logs Logs::LogGroup @{RetentionInDays=1}
+    Add-Role Builder codebuild @(
+        (Allow 'logs:CreateLogStream','logs:PutLogEvents' (Attr Logs Arn))
+        (Allow 's3:GetObject','s3:GetObjectVersion' @{'Fn::Sub'='${Stage.Arn}/source.zip'})
+        (Allow 's3:GetBucketLocation','s3:GetBucketAcl' (Attr Stage Arn))
+        (Allow 'ecr:GetAuthorizationToken' '*')
+        (Allow 'ecr:BatchCheckLayerAvailability','ecr:InitiateLayerUpload','ecr:UploadLayerPart','ecr:CompleteLayerUpload','ecr:PutImage' @($repos.feArn,$repos.beArn))
+    )
+    $spec=@'
+version: 0.2
+phases:
+  build:
+    commands:
+      - set -eu
+      - aws ecr get-login-password | docker login --username AWS --password-stdin "${REPO%%/*}"
+      - docker build --platform linux/amd64 -f "$TIER/Dockerfile" -t "$REPO:$REVISION" "$TIER"
+      - docker push "$REPO:$REVISION"
+'@
+    Resource Project CodeBuild::Project @{
+        ServiceRole=(Attr Builder Arn);TimeoutInMinutes=15
+        Artifacts=@{Type='NO_ARTIFACTS'}
+        Environment=@{Type='LINUX_CONTAINER';ComputeType='BUILD_GENERAL1_SMALL';PrivilegedMode=$true;Image='aws/codebuild/standard:7.0'}
+        Source=@{Type='S3';Location=@{'Fn::Sub'='${Stage}/source.zip'};BuildSpec=$spec.Replace("`r",'')}
+        LogsConfig=@{CloudWatchLogs=@{Status='ENABLED';GroupName=(Ref Logs)}}
+    }
+    Output Project (Ref Project)
+    Output Stage (Ref Stage)
+    Output Logs (Ref Logs)
+    return $t
+}
+function Add-Internet($vpc,$table) {
+    Resource Gateway EC2::InternetGateway @{}
+    Resource Link EC2::VPCGatewayAttachment @{VpcId=$vpc;InternetGatewayId=(Ref Gateway)}
+    Resource Internet EC2::Route @{RouteTableId=$table;DestinationCidrBlock='0.0.0.0/0';GatewayId=(Ref Gateway)} Link
+}
+function New-Base {
+    $t=New-Template
+    $c=$state.config
+    $p=$state.plan
+    Resource Vpc EC2::VPC @{CidrBlock=$c.Cidr;EnableDnsSupport=$true;EnableDnsHostnames=$true;Tags=(Tags $c.Vpc)}
+    foreach ($table in 'PublicTable','AppTable','DataTable') {
+        Resource $table EC2::RouteTable @{VpcId=(Ref Vpc);Tags=(Tags $table)}
+    }
+    Add-Internet (Ref Vpc) (Ref PublicTable)
+    foreach ($tier in 'Public','Fe','Be','Data') {
+        $table=@{Public='PublicTable';Fe='AppTable';Be='AppTable';Data='DataTable'}[$tier]
+        foreach ($z in 'A','B') {
+            $n="$tier$z"
+            Resource $n EC2::Subnet @{
+                VpcId=(Ref Vpc);CidrBlock=(Get-Subnet $c.Cidr $tier $z);Tags=(Tags $c.$n)
+                AvailabilityZone=$state.zones[[int]($z -eq 'B')]
+            }
+            Resource "${n}Assoc" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref $n);RouteTableId=(Ref $table)}
+            Output $n (Ref $n)
+        }
+    }
+    Resource Eip EC2::EIP @{Domain='vpc'} Link
+    Resource Nat EC2::NatGateway @{SubnetId=(Ref PublicA);AllocationId=(Attr Eip AllocationId)} Link
+    Resource Outbound EC2::Route @{RouteTableId=(Ref AppTable);DestinationCidrBlock='0.0.0.0/0';NatGatewayId=(Ref Nat)}
+    $ports=[ordered]@{}
+    if ($state.alb) { $ports.FeAlbSg=80 }
+    $ports.FeSg=$p.frontendPort
+    if ($state.alb) { $ports.BeAlbSg=80 }
+    $ports.BeSg=$p.port
+    $ports.DbSg=3306
+    $previous=$null
+    foreach ($sg in $ports.Keys) {
+        $rule=@{IpProtocol='tcp';FromPort=$ports[$sg];ToPort=$ports[$sg]}
+        if ($previous) { $rule.SourceSecurityGroupId=Attr $previous GroupId } else { $rule.CidrIp='0.0.0.0/0' }
+        Resource $sg EC2::SecurityGroup @{GroupDescription=$sg;VpcId=(Ref Vpc);SecurityGroupIngress=@($rule);Tags=(Tags "$($c.Security)-$sg")}
+        $previous=$sg
+    }
+    foreach ($key in 'Vpc','AppTable','FeSg','BeSg') { Output $key (Ref $key) }
+    Resource Password SecretsManager::Secret @{GenerateSecretString=@{ExcludePunctuation=$true;PasswordLength=32}}
+    Resource DbNets RDS::DBSubnetGroup @{DBSubnetGroupDescription='BDU private';SubnetIds=@((Ref DataA),(Ref DataB))}
+    Resource Database RDS::DBInstance @{
+        DBInstanceIdentifier=(Get-Name $c.Db);Engine='mysql';DBInstanceClass=$state.dbClass;AllocatedStorage='20'
+        StorageEncrypted=$true;PubliclyAccessible=$false;BackupRetentionPeriod=0;DeleteAutomatedBackups=$true
+        DBName='todo_db';MasterUsername='bduadmin';MasterUserPassword=@{'Fn::Sub'='{{resolve:secretsmanager:${Password}:SecretString}}'}
+        DBSubnetGroupName=(Ref DbNets);VPCSecurityGroups=@((Ref DbSg))
+    }
+    $t.Resources.Database.DeletionPolicy='Delete'
+    $t.Resources.Database.UpdateReplacePolicy='Delete'
+    Output Password (Ref Password)
+    Output Database (Attr Database Endpoint.Address)
+    if ($state.alb) {
+        foreach ($tier in 'Fe','Be') {
+            $fe=$tier -eq 'Fe'
+            $subnets=if ($fe) { (Ref PublicA),(Ref PublicB) } else { (Ref FeA),(Ref FeB) }
+            $scheme=if ($fe) { 'internet-facing' } else { 'internal' }
+            $alb="${tier}Alb"
+            $tg="${tier}Target"
+            Resource $alb ElasticLoadBalancingV2::LoadBalancer @{
+                Name=(Get-Name "$($c.Alb)-$tier");Scheme=$scheme;Type='application'
+                Subnets=$subnets;SecurityGroups=@((Ref "${tier}AlbSg"))
+            } Internet
+            $type=if ($state.ecs) { 'ip' } else { 'instance' }
+            $path=if ($fe) { '/' } else { $p.health }
+            Resource $tg ElasticLoadBalancingV2::TargetGroup @{
+                TargetType=$type;Port=$ports["${tier}Sg"];Protocol='HTTP';VpcId=(Ref Vpc);HealthCheckPath=$path
+                HealthyThresholdCount=2;HealthCheckIntervalSeconds=10;Matcher=@{HttpCode='200-399'}
+                TargetGroupAttributes=@(@{Key='deregistration_delay.timeout_seconds';Value='15'})
+            }
+            Resource "${tier}Listener" ElasticLoadBalancingV2::Listener @{
+                LoadBalancerArn=(Ref $alb);Protocol='HTTP';Port=80
+                DefaultActions=@(@{Type='forward';TargetGroupArn=(Ref $tg)})
+            }
+            Output $tg (Ref $tg)
+            Output $alb (Attr $alb DNSName)
+        }
+    }
+    return $t
+}

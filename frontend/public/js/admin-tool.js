@@ -91,6 +91,52 @@
 
   const $ = (selector) => document.querySelector(selector);
   const alertBox = $('#admin-alert');
+  const aiForm = $('#lab-ai-form');
+  async function syncAI(method = 'GET', body) {
+    const token = sessionToken;
+    const status = $('#lab-ai-status');
+    const fields = aiForm.elements;
+    const box = aiForm.querySelector('fieldset');
+    box.disabled = true;
+    status.textContent = 'Đang xử lý…';
+    try {
+      const path = '/api/admin/inf1003/ai' + (method === 'POST' ? '/test' : '');
+      const { data } = await BduApi.request(path, { method, token, body });
+      if (sessionToken !== token) return;
+      if (data.connected) {
+        status.textContent = 'Kết nối DeepSeek thành công.';
+        return;
+      }
+      for (const k of ['model', 'student_limit', 'daily_limit']) fields[k].value = data[k];
+      fields.enabled.checked = data.enabled;
+      fields.apiKey.value = '';
+      const calls = data.usage.reduce((sum, item) => sum + Number(item.calls), 0);
+      const tokens = data.usage.reduce((sum, item) => sum + Number(item.tokens), 0);
+      const errors = data.usage.reduce((sum, item) => sum + Number(item.errors), 0);
+      status.textContent = (data.configured ? 'Đã lưu key mã hóa.' : 'Chưa cấu hình key.') +
+        ` Hôm nay có ${data.usage.length} người dùng, ${calls}/${data.daily_limit} lượt, ${tokens} token và ${errors} lỗi.`;
+      const table = $('#lab-ai-usage');
+      table.replaceChildren();
+      for (const item of data.usage) {
+        const row = table.insertRow();
+        for (const k of ['mssv', 'calls', 'tokens', 'errors']) row.insertCell().textContent = item[k];
+      }
+    } catch (error) { status.textContent = error.message; }
+    finally { box.disabled = !sessionToken; }
+  }
+  $('#lab-ai')?.addEventListener('toggle', e => { if (e.target.open && sessionToken) syncAI(); });
+  $('#lab-ai-refresh')?.addEventListener('click', () => syncAI());
+  $('#lab-ai-test')?.addEventListener('click', () => syncAI('POST'));
+  $('#lab-ai-revoke')?.addEventListener('click', () => {
+    if (confirm('Xóa key DeepSeek đã lưu và thu hồi tất cả phiên AI BDU?')) syncAI('DELETE');
+  });
+  aiForm?.addEventListener('submit', e => {
+    e.preventDefault();
+    const f = aiForm.elements;
+    syncAI('PUT', { apiKey: f.apiKey.value.trim(), model: f.model.value.trim(), enabled: f.enabled.checked,
+      student_limit: Number(f.student_limit.value), daily_limit: Number(f.daily_limit.value) });
+    f.apiKey.value = '';
+  });
 
   const escapeHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -108,6 +154,7 @@
   };
 
   const setAuthenticatedUi = (authenticated) => {
+    if (authenticated && location.hash === '#lab-ai' && $('#lab-ai')) $('#lab-ai').open = true;
     $('#admin-login-card')?.classList.toggle('is-authenticated', authenticated);
     document.querySelectorAll('.admin-protected').forEach((element) => {
       element.classList.toggle('is-locked', !authenticated);
@@ -116,6 +163,12 @@
   };
 
   const logout = (message = '', isError = true) => {
+    if (aiForm) {
+      $('#lab-ai').open = false;
+      aiForm.reset();
+      $('#lab-ai-usage').replaceChildren();
+      $('#lab-ai-status').textContent = '';
+    }
     sessionToken = null;
     currentMssv = null;
     localStorage.removeItem('bdu_token');

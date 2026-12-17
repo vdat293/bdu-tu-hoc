@@ -1,0 +1,249 @@
+function Skip-File($name) {
+    $name -match '^(?:\.|node_modules$|venv$|__pycache__$|credentials|secrets?|id_rsa|id_ed25519|awsconfig|service[-_]?account)|\.(?:pem|key|pfx|p12|crt|env|log|zip|sqlite|db|bat|ps1)$'
+}
+function Copy-Tree($from,$to) {
+    [void][IO.Directory]::CreateDirectory($to)
+    foreach ($item in Get-ChildItem -Force -LiteralPath $from) {
+        if ((Skip-File $item.Name) -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        $dest=Join-Path $to $item.Name
+        if ($item.PSIsContainer) { Copy-Tree $item.FullName $dest }
+        else { [IO.File]::Copy($item.FullName,$dest) }
+    }
+}
+function Expand-Source($path,$dest) {
+    $item=Get-Item -LiteralPath $path
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Chọn thư mục thực.' }
+    if ($item.PSIsContainer) {
+        if ($dest.StartsWith($item.FullName.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Không chọn thư mục cha của nơi lưu lab.' }
+        Copy-Tree $path $dest
+        return
+    }
+    if ($item.Extension -ne '.zip') { throw 'Chọn thư mục hoặc ZIP.' }
+    $zip=[IO.Compression.ZipFile]::OpenRead($item.FullName)
+    try {
+        $total=0L
+        if ($zip.Entries.Count -gt 50000) { throw 'ZIP có quá nhiều file.' }
+        foreach ($e in $zip.Entries) {
+            $rel=$e.FullName.Replace('/','\')
+            if ($rel -match '(^\\|:|(^|\\)\.\.(\\|$))') { throw 'Đường dẫn ZIP không an toàn.' }
+            if (!$e.Name -or @($rel.Split('\') | Where-Object { Skip-File $_ }).Count) { continue }
+            $file=[IO.Path]::GetFullPath((Join-Path $dest $rel))
+            $total+=$e.Length
+            if (!$file.StartsWith("$dest\",[StringComparison]::OrdinalIgnoreCase) -or $total -gt 512MB) { throw 'ZIP vượt giới hạn 512 MB hoặc đường dẫn không hợp lệ.' }
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($e,$file)
+        }
+    } finally { $zip.Dispose() }
+}
+function Hide-Secrets($text) {
+    $text=$text -replace '(?is)-----BEGIN .*?PRIVATE KEY-----.*?-----END .*?PRIVATE KEY-----','[hidden]'
+    $text=$text -replace '(?im)^.*(?:password|passwd|secret|credential|api[_-]?key|access[_-]?key|bearer |token|private[_-]?key|authorization|mysql\S*://|[A-Z0-9_]+_PWD|sk-[a-z0-9]+|(?:AKIA|ASIA)[0-9A-Z]{16}).*$','[hidden]'
+    $text -replace '[A-Za-z0-9+/=_-]{40,}','[hidden]'
+}
+function Read-Evidence($dir) {
+    $builder=New-Object Text.StringBuilder
+    $files=Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object {
+        $_.Length -lt 512KB -and $_.Name -match '^(Dockerfile|package\.json|requirements\.txt|.*compose\.ya?ml|nginx.conf|.*\.(py|js|ts|jsx|tsx|html))$'
+    } | Sort-Object @{Expression={if ($_.Name -match 'Dockerfile|package|compose|requirements') {0} else {1}}},FullName
+    foreach ($f in $files) {
+        $lines=[IO.File]::ReadAllLines($f.FullName) | Where-Object {
+            $_.Length -lt 600 -and $_ -match 'EXPOSE|FROM |CMD|gunicorn|uvicorn|ports:|\d+:\d+|image:|proxy|backend|frontend|/api|/health|/todos|app\.get|app\.route|flask|listen|process.env|os.getenv|s3_|bucket|mysql|DB_|scripts|start|build|vite|react|cors'
+        } | Select-Object -First 95
+        [void]$builder.AppendLine($f.FullName.Substring($dir.Length+1).Replace('\','/'))
+        [void]$builder.AppendLine(($lines -join "`n"))
+        if ($builder.Length -gt 39000) { break }
+    }
+    $text=Hide-Secrets $builder.ToString()
+    $text.Substring(0,[math]::Min(39000,$text.Length))
+}
+function Invoke-JsonPost($uri,$body,$key='') {
+    $headers=@{}
+    if ($key) { $headers.Authorization="Bearer $key" }
+    $data=$utf8.GetBytes((ConvertTo-Json $body -Depth 10 -Compress))
+    Invoke-RestMethod -Method Post -Uri $uri -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $data -MaximumRedirection 0 -TimeoutSec 65
+}
+function Get-Advice($text) {
+    if ($state.ai -eq '3') { return }
+    try {
+        if ($state.ai -eq '1') {
+            if (!$script:access) {
+                $pair=(Invoke-JsonPost "$remoteApi/device" @{}).data
+                if ($pair.code -cnotmatch '^[A-F0-9]{10}$') { throw 'Mã thiết bị không hợp lệ' }
+                Write-Host "Xác nhận mã $($pair.code) trên trình duyệt · $origin"
+                Start-Process "$origin/learning/INF1003/guides/bai-5?device=$($pair.code)"
+                for ($i=0;$i -lt 58;$i++) {
+                    Start-Sleep 5
+                    $script:access=(Invoke-JsonPost "$remoteApi/token" @{} $pair.device).data.token
+                    if ($script:access) { break }
+                }
+                if (!$script:access) { throw 'Chưa xác nhận.' }
+            }
+            return (Invoke-JsonPost "$remoteApi/analyze" @{evidence=$text} $script:access).data
+        }
+        if (!$script:personal) { $script:personal=Read-Host 'API key DeepSeek cá nhân' -AsSecureString }
+        $key=[Net.NetworkCredential]::new('',$script:personal).Password
+        if (!$key) { throw 'Thiếu key.' }
+        $body=@{model='deepseek-flash';max_tokens=1200;thinking=@{type='disabled'};response_format=@{type='json_object'}
+            messages=@(@{role='system';content=$promptText},@{role='user';content=$text})}
+        $resp=Invoke-JsonPost 'https://api.deepseek.com/chat/completions' $body $key
+        return ConvertFrom-Json -InputObject $resp.choices[0].message.content
+    } catch {
+        Write-Warning 'Không kết nối được AI hoặc hết hạn mức. Sử dụng quy tắc cục bộ.'
+        $script:access=$null
+        $script:personal=$null
+    }
+}
+function Find-Tier($dir,$name,$hint) {
+    $pattern=if ($name -eq 'fe') { '^(frontend|front-end|client|web|fe|ui)$' } else { '^(backend|back-end|server|api|be)$' }
+    $dirs=@(Get-ChildItem -LiteralPath $dir -Recurse -Directory | Where-Object {
+        $_.Name -match $pattern -or ($hint -is [string] -and $_.FullName.Substring($dir.Length+1).Replace('\','/') -ceq $hint)
+    } | Where-Object {
+        @(Get-ChildItem -LiteralPath $_.FullName -File | Where-Object Name -match '^(Dockerfile|index.html|package.json|requirements.txt|main.py|app.py)$').Count
+    })
+    if ($dirs.Count -gt 1) {
+        $direct=@($dirs | Where-Object { $_.Parent.FullName -eq $dir })
+        if ($direct.Count -eq 1) { return $direct[0].FullName }
+        $exact=@($dirs | Where-Object { $_.FullName.Substring($dir.Length+1).Replace('\','/') -ceq $hint })
+        if ($exact.Count -eq 1) { return $exact[0].FullName }
+    }
+    if ($dirs.Count -ne 1) { throw "Không xác định duy nhất thư mục $name. Dùng frontend/ và backend/ có file khởi chạy." }
+    return $dirs[0].FullName
+}
+function Write-Source($path,$text) { [IO.File]::WriteAllText($path,$text.Replace("`r",''),$utf8) }
+function Read-Source($path) { if ([IO.File]::Exists($path)) { [IO.File]::ReadAllText($path) } else { '' } }
+function Set-AppBindings($dir,$tier) {
+    if ($tier -eq 'fe' -and $state.ecs -and !$state.alb) {
+        # Service Connect publishes the local endpoint to the task's hosts file.
+        # Static proxy_pass lets nginx resolve it at startup using the OS resolver.
+        $conf=Read-Source "$dir\nginx.conf"
+        if ($conf.Contains('set $backend_upstream ${BACKEND_URL};') -and $conf.Contains('proxy_pass $backend_upstream;')) {
+            Write-Source "$dir\nginx.conf" $conf.Replace('proxy_pass $backend_upstream;','proxy_pass ${BACKEND_URL};')
+        }
+    }
+    foreach ($f in Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object { $_.Extension -in '.js','.ts','.jsx','.tsx','.html','.py' -and $_.Length -lt 1MB }) {
+        $old=Read-Source $f.FullName
+        $new=$old
+        if ($tier -eq 'fe') {
+            $new=$old -replace 'https?://(?:localhost|127\.0\.0\.1|backend)(?::\d+)?(?=/api\b)',''
+            $new=$new -replace '(?i)(\b(?:API_BASE_URL|API_URL|BASE_URL)\s*=\s*["''])https?://(?:localhost|127\.0\.0\.1|backend)(?::\d+)?(["''])','$1$2'
+        } else {
+            foreach ($var in 'DB_HOST','DB_PORT','DB_NAME','DB_USER','DB_PASSWORD','S3_BUCKET','S3_PREFIX','AWS_REGION') {
+                $value=if ($f.Extension -eq '.py') { "__import__('os').environ['$var']" } else { "process.env.$var" }
+                $new=$new -creplace ("(?m)^(\s*(?:(?:const|let|var)\s+)?"+$var+"\s*=\s*)[`"''][^`"'']*[`"''](\s*;?\s*)$"),('${1}'+$value+'${2}')
+            }
+            if ($f.Extension -in '.js','.ts' -and $new -match 'mysql2?|mariadb') {
+                $new=$new -replace '(\bhost\s*:\s*)["''](?:localhost|127\.0\.0\.1)["'']','${1}process.env.DB_HOST'
+            }
+            $new=$new -replace '(\.listen\(\s*\d+\s*,\s*["''])(?:localhost|127\.0\.0\.1)(["''])','${1}0.0.0.0${2}'
+        }
+        if ($new -cne $old) { Write-Source $f.FullName $new }
+    }
+}
+function New-Frontend($dir,$hint,$repair) {
+    $docker=Read-Source "$dir\Dockerfile"
+    $package=Read-Source "$dir\package.json"
+    if ($docker -and !($repair -and (Test-Path -LiteralPath "$dir\index.html"))) {
+        if ($docker -match '(?im)^\s*EXPOSE\s+(\d+)') { return [int]$Matches[1] }
+        if ($hint -is [int] -or $hint -is [long]) { return [int]$hint }
+        return 80
+    }
+    $build=''
+    $copy='COPY . /usr/share/nginx/html/'
+    if ($package -and ($package | ConvertFrom-Json).scripts.build) {
+        $out=if ($package -match 'react-scripts') { 'build' } else { 'dist' }
+        $build="FROM node:22-alpine AS build`nWORKDIR /app`nCOPY . .`nRUN npm install --no-audit --no-fund && npm run build"
+        $copy="COPY --from=build /app/$out/ /usr/share/nginx/html/"
+    } elseif (!(Test-Path -LiteralPath "$dir\index.html")) { throw 'Frontend cần index.html hoặc npm run build.' }
+    Write-Source "$dir\bdu.template" @'
+server {
+ listen 80;
+ root /usr/share/nginx/html;
+ location / { try_files $uri $uri/ /index.html; }
+ location /api/ { proxy_pass ${BACKEND_URL}; proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; }
+ location = /health { proxy_pass ${BACKEND_URL}; }
+}
+'@
+    Write-Source "$dir\Dockerfile" "$build`nFROM nginx:alpine`n$copy`nCOPY bdu.template /etc/nginx/templates/default.conf.template`nEXPOSE 80`n"
+    return 80
+}
+function New-Backend($dir,$hint,$repair) {
+    $docker=Read-Source "$dir\Dockerfile"
+    $pkg=Read-Source "$dir\package.json"
+    $info=Read-Evidence $dir
+    $port=8000
+    if ($docker -match '(?im)^\s*EXPOSE\s+(\d+)') { $port=[int]$Matches[1] }
+    elseif ($info -match '(?:\.listen\(\s*|--port\s+|(?:process\.env\.)?PORT\s*(?:\|\||\?\?|=)\s*)(\d{2,5})\b') { $port=[int]$Matches[1] }
+    elseif ($info -match '(?m)^\s*-\s*["'']?\d{2,5}:(\d{2,5})\b') { $port=[int]$Matches[1] }
+    elseif ($pkg) { $port=3000 }
+    if (($hint -is [int] -or $hint -is [long]) -and (!$docker -or $repair)) { $port=[int]$hint }
+    if (!$docker -or ($repair -and $pkg -and ($pkg | ConvertFrom-Json).scripts.start)) {
+        if ($pkg) {
+            $entry=if (($pkg | ConvertFrom-Json).scripts.start) { '["npm","start"]' }
+                elseif (Test-Path -LiteralPath "$dir\server.js") { '["node","server.js"]' }
+                elseif (Test-Path -LiteralPath "$dir\index.js") { '["node","index.js"]' }
+                else { throw 'Thiếu npm start, server.js hoặc index.js.' }
+            $docker="FROM node:22-bookworm-slim`nWORKDIR /app`nCOPY . .`nRUN npm install --no-audit --no-fund`nEXPOSE $port`nCMD $entry"
+        } elseif (Test-Path -LiteralPath "$dir\requirements.txt") {
+            $module=if (Test-Path -LiteralPath "$dir\main.py") { 'main' } else { 'app' }
+            $py=Read-Source "$dir\$module.py"
+            if ($py -match 'FastAPI\s*\(') { $runner='uvicorn';$entry="uvicorn ${module}:app --host 0.0.0.0 --port $port" }
+            elseif ($py -match 'Flask\s*\(') { $runner='gunicorn';$entry="gunicorn -b 0.0.0.0:${port} ${module}:app" }
+            else { throw 'Cần app FastAPI hoặc Flask trong main.py/app.py.' }
+            $docker="FROM python:3.12-slim`nWORKDIR /app`nCOPY . .`nRUN pip install --no-cache-dir -r requirements.txt $runner`nEXPOSE $port`nCMD exec $entry"
+        } else { throw 'Backend cần Dockerfile, package.json hoặc requirements.txt.' }
+        Write-Source "$dir\Dockerfile" $docker
+    }
+    return $port
+}
+function Get-Probe($hint,$pattern,$info,$label) {
+    if ($hint -is [string] -and $hint -cmatch '^/(?:api/|health)[a-zA-Z0-9/_-]{0,110}$' -and $info.Contains($hint)) { return $hint }
+    if ($info -match $pattern) { return $Matches[1] }
+    $path=Read-Host "Nhập đường dẫn GET an toàn qua frontend để kiểm tra $label, ví dụ /api/health"
+    if ($path -cnotmatch '^/(?:api/|health)[a-zA-Z0-9/_-]{0,110}$') { throw "Thiếu GET kiểm tra $label." }
+    return $path
+}
+function Compress-Source($root) {
+    # Windows PowerShell 5.1's CreateFromDirectory emits backslashes. CodeBuild runs on Linux.
+    $archive=[IO.Compression.ZipFile]::Open("$root.zip",[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($f in Get-ChildItem -LiteralPath $root -File -Recurse) {
+            $entry=$f.FullName.Substring($root.Length+1).Replace('\','/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$f.FullName,$entry)
+        }
+    } finally { $archive.Dispose() }
+}
+function Prepare-Source($failure='') {
+    $raw=Join-Path $work 'raw'
+    if (!(Test-Path -LiteralPath $raw)) { Expand-Source $state.source $raw }
+    $ev=Read-Evidence $raw
+    $advice=Get-Advice ($ev+"`n"+(Hide-Secrets $failure))
+    $fe=Find-Tier $raw fe $advice.frontend
+    $be=Find-Tier $raw be $advice.backend
+    if ($fe -eq $be) { throw 'Cần tách thư mục frontend và backend.' }
+    $info=Read-Evidence $be
+    $root=Join-Path $work $state.revision
+    Copy-Tree $fe "$root\fe"
+    Copy-Tree $be "$root\be"
+    $port=New-Backend "$root\be" $advice.port ($failure -match 'be:|Backend')
+    $fp=New-Frontend "$root\fe" $advice.frontendPort ($failure -match 'fe:|Frontend')
+    if ($port -lt 1 -or $port -gt 65535 -or $fp -lt 1 -or $fp -gt 65535) { throw 'Cổng ứng dụng không hợp lệ.' }
+    Set-AppBindings "$root\fe" fe
+    Set-AppBindings "$root\be" be
+    $aliases=@{}
+    foreach ($k in 'DB_HOST','DB_NAME','DB_USER','DB_PASSWORD','DB_PORT','S3_BUCKET','S3_PREFIX','BACKEND_URL') {
+        $v=$advice.env.$k
+        if (!$v -and $k.StartsWith('DB_') -and $info.Contains($k.Replace('DB_','MYSQL_'))) { $v=$k.Replace('DB_','MYSQL_') }
+        if ($v -is [string] -and $v -cmatch '^(?:MYSQL_|DATABASE_|DB_|S3_|BACKEND_|API_)[A-Z0-9_]{1,45}$' -and $ev.Contains($v) -and $v -cne $k -and
+            ($k -ne 'DB_PASSWORD' -or $v -match '(PASSWORD|PASS|PWD)$')) { $aliases[$k]=$v }
+    }
+    $health=Get-Probe $advice.health '(/api/health|/health)' $info 'API'
+    $db=Get-Probe $advice.dbProbe '(/api/(?:todos|products|items|users|db-health))\b' $info 'truy vấn MySQL'
+    $s3=''
+    if ($info -match 's3[_\.-]|boto3|aws-sdk/client-s3|S3Client') {
+        $s3=Get-Probe $advice.s3Probe '(/api/(?:images|photos|files))\b' $info 'đọc ảnh S3'
+    }
+    $state.plan=@{port=$port;frontendPort=$fp;health=$health;dbProbe=$db;s3Probe=$s3;env=$aliases}
+    Compress-Source $root
+    Write-Stage "Đã đóng gói FE $fp · BE $port · $health · DB $db · S3 $s3"
+    Save-State
+}

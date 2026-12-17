@@ -88,6 +88,7 @@ import GuideSidebar from '../../frontend/src/features/learning/guides/GuideSideb
 import GuideLessonPage, { stepClean } from '../../frontend/src/features/learning/guides/GuideLessonPage.jsx';
 import GuideIndexPage from '../../frontend/src/features/learning/guides/GuideIndexPage.jsx';
 import DeployLessonPage from '../../frontend/src/features/learning/guides/inf1003/DeployLessonPage.jsx';
+import Lab5Page from '../../frontend/src/features/learning/guides/inf1003/Lab5Page.jsx';
 import BlockRenderer from '../../frontend/src/features/learning/guides/BlockRenderer.jsx';
 import BlockConnection from '../../frontend/src/features/learning/guides/BlockConnection.jsx';
 import BlockKeyDownloads from '../../frontend/src/features/learning/guides/BlockKeyDownloads.jsx';
@@ -1060,6 +1061,36 @@ describe('stepClean', () => {
 });
 
 describe('GuideIndexPage resume', () => {
+  it('opens the single Windows download for Bài 5 after Bài 4', async () => {
+    mocks.getCourseGuide.mockResolvedValue({ enabled: true, lessons: [
+      { id: 'bai-5', title: 'Bài 5' }, { id: 'bai-4', title: 'Bài 4' }
+    ] });
+    renderWithClient(
+      <Routes>
+        <Route path="/learning/:courseCode/guides" element={<GuideIndexPage />} />
+        <Route path="/learning/INF1003/guides/bai-5" element={<Lab5Page />} />
+      </Routes>, ['/learning/INF1003/guides']
+    );
+    const link = await screen.findByRole('link', { name: 'Mở Bài 5' });
+    expect(screen.getAllByRole('listitem').at(-1)).toContainElement(link);
+    fireEvent.click(link);
+    expect(await screen.findByRole('button', { name: 'Tải BDU-Deploy.bat' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Tạo key' })).not.toBeInTheDocument();
+  });
+
+  it('requires explicit device confirmation and hides a disabled lesson', async () => {
+    mocks.getCourseGuide.mockResolvedValue({ enabled: true, lessons: [{ id: 'bai-5' }] });
+    renderWithClient(<Lab5Page />, ['/learning/INF1003/guides/bai-5?device=ABCD123456']);
+    expect(await screen.findByText('ABCD123456')).toBeVisible();
+    expect(screen.getByRole('button', { name: /Xác nhận mã/ })).toBeEnabled();
+    expect(screen.queryByText('Tải BDU-Deploy.bat')).not.toBeInTheDocument();
+    cleanup();
+    mocks.getCourseGuide.mockResolvedValue({ enabled: true, lessons: [] });
+    renderWithClient(<Lab5Page />, ['/learning/INF1003/guides/bai-5']);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bài 5 chưa mở');
+    expect(screen.queryByRole('button', { name: 'Tải BDU-Deploy.bat' })).not.toBeInTheDocument();
+  });
+
   it('keeps a separate visible key for each Bài 2 action', async () => {
     mocks.getCourseGuide.mockResolvedValue({
       enabled: true,

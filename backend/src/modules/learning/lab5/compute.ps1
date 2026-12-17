@@ -1,0 +1,172 @@
+function Get-AppEnv($tier,$base) {
+    $p=$state.plan
+    if ($tier -eq 'Fe') {
+        $url=if ($state.alb) { "http://$($base.BeAlb)" }
+             elseif ($state.ecs) { "http://backend:$($p.port)" }
+             else { "http://$($state.config.Cidr.Split('.')[0]).$($state.config.Cidr.Split('.')[1]).20.10:$($p.port)" }
+        $values=@{BACKEND_URL=$url}
+    } else {
+        $values=@{DB_HOST=$base.Database;DB_NAME='todo_db';DB_PORT='3306';DB_USER='bduadmin'
+            S3_BUCKET=$state.bucket;S3_PREFIX=(Get-Prefix);AWS_REGION=$region;AWS_DEFAULT_REGION=$region;PORT=[string]$p.port}
+    }
+    foreach ($k in @($values.Keys)) {
+        $alias=$p.env.$k
+        if ($alias -and $alias -cne $k) { $values[$alias]=$values[$k] }
+    }
+    return $values
+}
+function Get-StorageRules {
+    $arn="arn:aws:s3:::$($state.bucket)"
+    $prefix=Get-Prefix
+    $list=Allow s3:ListBucket $arn
+    $list.Condition=@{StringLike=@{'s3:prefix'="$prefix*"}}
+    $list
+    Allow 's3:GetObject','s3:PutObject','s3:DeleteObject' "$arn/$prefix*"
+}
+function Add-Scaling($tier,$svc) {
+    if ($state.ecs) {
+        Resource "${tier}Scale" ApplicationAutoScaling::ScalableTarget @{
+            MaxCapacity=4;MinCapacity=1;ServiceNamespace='ecs';ScalableDimension='ecs:service:DesiredCount'
+            ResourceId=@{'Fn::Join'=@('/',@('service',(Ref Cluster),(Attr $svc Name)))}
+            RoleARN=@{'Fn::Sub'='arn:aws:iam::${AWS::AccountId}:role/aws-service-role/ecs.application-autoscaling.amazonaws.com/AWSServiceRoleForApplicationAutoScaling_ECSService'}
+        }
+        Resource "${tier}Policy" ApplicationAutoScaling::ScalingPolicy @{
+            ScalingTargetId=(Ref "${tier}Scale");PolicyName="cpu-$tier";PolicyType='TargetTrackingScaling'
+            TargetTrackingScalingPolicyConfiguration=@{TargetValue=60;PredefinedMetricSpecification=@{PredefinedMetricType='ECSServiceAverageCPUUtilization'}}
+        }
+    } else {
+        Resource "${tier}Policy" AutoScaling::ScalingPolicy @{
+            AutoScalingGroupName=(Ref $svc);PolicyType='TargetTrackingScaling'
+            TargetTrackingConfiguration=@{TargetValue=60;PredefinedMetricSpecification=@{PredefinedMetricType='ASGAverageCPUUtilization'}}
+        }
+    }
+}
+function Add-Fargate($base,$repos) {
+    $p=$state.plan
+    Resource Cluster ECS::Cluster @{ClusterName=(Get-Name $state.config.Cluster)}
+    Output Cluster (Ref Cluster)
+    Resource Logs Logs::LogGroup @{RetentionInDays=3}
+    Output Logs (Ref Logs)
+    Add-Role Execution ecs-tasks @((Allow secretsmanager:GetSecretValue $base.Password)) @('arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy')
+    Add-Role Storage ecs-tasks @(Get-StorageRules)
+    if (!$state.alb) {
+        Resource Namespace ServiceDiscovery::HttpNamespace @{Name="bdu-$($state.runId)"}
+    }
+    foreach ($tier in 'Be','Fe') {
+        $fe=$tier -eq 'Fe'
+        $port=if ($fe) { $p.frontendPort } else { $p.port }
+        $values=Get-AppEnv $tier $base
+        $envList=foreach ($k in $values.Keys) { @{Name=$k;Value=$values[$k]} }
+        $container=@{
+            Name=$tier;Essential=$true;Image="$($repos.$tier):$($state.revision)"
+            PortMappings=@(@{Name='http';ContainerPort=$port;Protocol='tcp';AppProtocol='http'})
+            Environment=@($envList);LogConfiguration=@{LogDriver='awslogs';Options=@{
+                'awslogs-group'=(Ref Logs);'awslogs-region'=$region;'awslogs-stream-prefix'=$tier
+            }}
+        }
+        $task=@{Cpu='512';Memory='1024';NetworkMode='awsvpc';RequiresCompatibilities=@('FARGATE')
+            ExecutionRoleArn=(Attr Execution Arn);ContainerDefinitions=@($container)}
+        if (!$fe) {
+            $task.TaskRoleArn=Attr Storage Arn
+            $container.Secrets=@(@{Name='DB_PASSWORD';ValueFrom=$base.Password})
+            if ($p.env.DB_PASSWORD -and $p.env.DB_PASSWORD -ne 'DB_PASSWORD') {
+                $container.Secrets+=@{Name=$p.env.DB_PASSWORD;ValueFrom=$base.Password}
+            }
+        }
+        Resource "${tier}Task" ECS::TaskDefinition $task
+        $net=@{AssignPublicIp='DISABLED';SecurityGroups=@($base."${tier}Sg");Subnets=@($base."${tier}A",$base."${tier}B")}
+        $svc=@{Cluster=(Ref Cluster);TaskDefinition=(Ref "${tier}Task");DesiredCount=1;LaunchType='FARGATE'
+            NetworkConfiguration=@{AwsvpcConfiguration=$net}
+            DeploymentConfiguration=@{DeploymentCircuitBreaker=@{Enable=$true;Rollback=$true}}}
+        $deps=@()
+        if ($state.alb) {
+            $svc.LoadBalancers=@(@{ContainerName=$tier;ContainerPort=$port;TargetGroupArn=$base."${tier}Target"})
+            $svc.HealthCheckGracePeriodSeconds=90
+        } else {
+            $connect=@{Enabled=$true;Namespace=(Attr Namespace Arn)}
+            if ($fe) {
+                $net.Subnets=@($base.PublicA,$base.PublicB)
+                $net.AssignPublicIp='ENABLED'
+                $deps=@('BeService')
+            } else {
+                $connect.Services=@(@{PortName='http';ClientAliases=@(@{DnsName='backend';Port=$port})})
+            }
+            $svc.ServiceConnectConfiguration=$connect
+        }
+        Resource "${tier}Service" ECS::Service $svc $deps
+        Output "${tier}Service" (Attr "${tier}Service" Name)
+        if ($state.alb) { Add-Scaling $tier "${tier}Service" }
+    }
+}
+function Add-Instances($base,$repos) {
+    $p=$state.plan
+    foreach ($tier in 'Be','Fe') {
+        $fe=$tier -eq 'Fe'
+        $port=if ($fe) { $p.frontendPort } else { $p.port }
+        $statements=@(
+            (Allow ecr:GetAuthorizationToken '*')
+            (Allow 'ecr:BatchGetImage','ecr:GetDownloadUrlForLayer','ecr:BatchCheckLayerAvailability' $repos."${tier}Arn")
+        )
+        $password=''
+        if (!$fe) {
+            $statements+=@(Get-StorageRules)
+            $statements+=(Allow secretsmanager:GetSecretValue $base.Password)
+            $password='pw=$(aws secretsmanager get-secret-value --secret-id '+$base.Password+' --query SecretString --output text)'
+            $password+='; echo "DB_PASSWORD=$pw" >> /etc/bdu.env'
+            if ($p.env.DB_PASSWORD -and $p.env.DB_PASSWORD -ne 'DB_PASSWORD') {
+                $password+='; echo "'+$p.env.DB_PASSWORD+'=$pw" >> /etc/bdu.env'
+            }
+        }
+        Add-Role "${tier}Role" ec2 $statements @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
+        Resource "${tier}Profile" IAM::InstanceProfile @{Roles=@((Ref "${tier}Role"))}
+        $values=Get-AppEnv $tier $base
+        $lines=foreach ($k in $values.Keys) { "$k=$($values[$k])" }
+        $repo=$repos.$tier
+        $script=@"
+#!/bin/bash
+set -euo pipefail
+export AWS_DEFAULT_REGION=$region
+umask 077
+for i in {1..12}; do dnf -y install docker && break; sleep 10; done
+systemctl enable --now docker
+cat >/etc/bdu.env <<'ENV'
+$($lines -join "`n")
+ENV
+$password
+aws ecr get-login-password | docker login --username AWS --password-stdin $($repo.Split('/')[0])
+docker run -d --restart always --name app --env-file /etc/bdu.env -p ${port}:$port ${repo}:$($state.revision)
+docker logout $($repo.Split('/')[0])
+"@
+        $nic=@{DeviceIndex=0;AssociatePublicIpAddress=($fe -and !$state.alb);Groups=@($base."${tier}Sg")}
+        if (!$state.alb) {
+            if ($fe) { $nic.SubnetId=$base.PublicA }
+            else {
+                $nic.SubnetId=$base.BeA
+                $nic.PrivateIpAddress=($state.config.Cidr -replace '\.0\.0/16$','.20.10')
+            }
+        }
+        $data=@{ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=@{Name=(Ref "${tier}Profile")}
+            MetadataOptions=@{HttpTokens='required';HttpPutResponseHopLimit=2}
+            NetworkInterfaces=@($nic);UserData=[Convert]::ToBase64String($utf8.GetBytes($script.Replace("`r",'')))
+            TagSpecifications=@(@{ResourceType='instance';Tags=(Tags "$($state.config.Ec2)-$tier")})}
+        Resource "${tier}Launch" EC2::LaunchTemplate @{LaunchTemplateData=$data}
+        $lt=@{LaunchTemplateId=(Ref "${tier}Launch");Version=(Attr "${tier}Launch" LatestVersionNumber)}
+        if ($state.alb) {
+            Resource "${tier}Group" AutoScaling::AutoScalingGroup @{
+                AutoScalingGroupName=(Get-Name "$($state.config.Asg)-$tier");LaunchTemplate=$lt
+                VPCZoneIdentifier=@($base."${tier}A",$base."${tier}B");MinSize='2';MaxSize='4';DesiredCapacity='2'
+                TargetGroupARNs=@($base."${tier}Target");HealthCheckType='ELB';HealthCheckGracePeriod=240
+            }
+            Add-Scaling $tier "${tier}Group"
+            Output "${tier}Group" (Ref "${tier}Group")
+        } else {
+            Resource "${tier}Instance" EC2::Instance @{LaunchTemplate=$lt}
+            Output "${tier}Instance" (Ref "${tier}Instance")
+        }
+    }
+}
+function New-Compute($base,$repos) {
+    $t=New-Template
+    if ($state.ecs) { Add-Fargate $base $repos } else { Add-Instances $base $repos }
+    return $t
+}
