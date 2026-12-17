@@ -130,10 +130,11 @@ foreach ($ai in '1','2','3') {
                 links=@(@('admin-vpc','bdu-vpc'),@('admin-vpc','phcm-vpc'),@('admin-vpc','phbt-vpc'))
                 blocked=@(@('bdu-vpc','phcm-vpc'),@('phcm-vpc','phbt-vpc'))
             } @('172.31.0.0/16')
-            foreach ($v in $topo.vpcs) { $v | Add-Member -Force -NotePropertyName keyName -NotePropertyValue "$($v.name)-key" }
+            foreach ($v in $topo.vpcs) { $v | Add-Member -Force -NotePropertyName keyName -NotePropertyValue "$(($v.name -replace '(?i)-vpc$','').ToLowerInvariant())-key" }
             $multi=New-Topology $base peer $topo
             Assert-True ($multi.Resources.Contains('Vpc0') -and $multi.Resources.Contains('Vpc1') -and $multi.Resources.Contains('Vpc2')) '3 extra VPCs'
-            Assert-True ($multi.Resources.Vpc0Probe.Properties.KeyName -eq 'phcm-vpc-key' -and $multi.Resources.Vpc1Probe.Properties.KeyName -eq 'admin-vpc-key') 'Per-VPC SSH keys'
+            Assert-True ($multi.Resources.Vpc0Probe.Properties.KeyName -eq 'phcm-key' -and $multi.Resources.Vpc1Probe.Properties.KeyName -eq 'admin-key') 'Per-VPC SSH keys'
+            Assert-True ($multi.Resources.Vpc0Probe.Properties.Tags[0].Value -eq 'phcm-ec2' -and $multi.Resources.Vpc0Sg.Properties.Tags[0].Value -eq 'phcm-sg') 'Short names strip -vpc'
             Assert-True ($multi.Resources.Vpc0Sg.Properties.SecurityGroupIngress[0].FromPort -eq 22) 'Per-VPC SSH rule'
             Assert-True ($multi.Resources.Contains('Peer0') -and $multi.Resources.Contains('Peer1') -and $multi.Resources.Contains('Peer2') -and !$multi.Resources.Contains('Peer3')) 'Exactly 3 hub-spoke peerings'
             Assert-True ($multi.Outputs.ProbeCount.Value -eq '3' -and $multi.Outputs.Contains('Probe0PubIp')) '3 probe outputs with Public IP'

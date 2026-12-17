@@ -131,7 +131,8 @@ function Initialize-LinkKeyPairs($topo) {
     try { $existing=@(Aws @('ec2','describe-key-pairs','--query','KeyPairs[].KeyName')) } catch {}
     $keys=@()
     foreach ($v in $topo.vpcs) {
-        $baseName="$($v.name)-key".ToLowerInvariant()
+        $short=($v.name -replace '(?i)-vpc$','').ToLowerInvariant()
+        $baseName="$short-key"
         $keyName=if ($baseName -in $existing) { "$baseName-$($state.runId)" } else { $baseName }
         $pem=Join-Path $dir "$keyName.pem"
         Write-Stage "Tạo Key Pair $keyName -> $pem"
@@ -176,22 +177,23 @@ function New-Topology($base,$mode,$topo) {
     Resource ProbeProfile IAM::InstanceProfile @{Roles=@((Ref ProbeRole))}
     for ($i=0; $i -lt $topo.vpcs.Count; $i++) {
         $v=$topo.vpcs[$i]
+        $short=($v.name -replace '(?i)-vpc$','').ToLowerInvariant()
         $id="Vpc$i"
         Resource $id EC2::VPC @{CidrBlock=$v.cidr;EnableDnsSupport=$true;EnableDnsHostnames=$true;Tags=(Tags $v.name)}
-        Resource "${id}Rt" EC2::RouteTable @{VpcId=(Ref $id);Tags=(Tags "$($v.name)-rt")}
-        Resource "${id}Igw" EC2::InternetGateway @{Tags=(Tags "$($v.name)-igw")}
+        Resource "${id}Rt" EC2::RouteTable @{VpcId=(Ref $id);Tags=(Tags "$short-rt")}
+        Resource "${id}Igw" EC2::InternetGateway @{Tags=(Tags "$short-igw")}
         Resource "${id}IgwAttach" EC2::VPCGatewayAttachment @{VpcId=(Ref $id);InternetGatewayId=(Ref "${id}Igw")}
         Resource "${id}Inet" EC2::Route @{RouteTableId=(Ref "${id}Rt");DestinationCidrBlock='0.0.0.0/0';GatewayId=(Ref "${id}Igw")} "${id}IgwAttach"
         foreach ($z in 'A','B') {
-            Resource "${id}Sub$z" EC2::Subnet @{VpcId=(Ref $id);AvailabilityZone=$state.zones[[int]($z -eq 'B')];CidrBlock=(Get-Subnet $v.cidr Public $z);Tags=(Tags "$($v.name)-$($z.ToLowerInvariant())")}
+            Resource "${id}Sub$z" EC2::Subnet @{VpcId=(Ref $id);AvailabilityZone=$state.zones[[int]($z -eq 'B')];CidrBlock=(Get-Subnet $v.cidr Public $z);Tags=(Tags "$short-$($z.ToLowerInvariant())")}
             Resource "${id}Assoc$z" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref "${id}Sub$z");RouteTableId=(Ref "${id}Rt")}
         }
         Resource "${id}Sg" EC2::SecurityGroup @{
-            VpcId=(Ref $id);GroupDescription="ICMP, SSH and probe for $($v.name)";Tags=(Tags "$($v.name)-sg")
+            VpcId=(Ref $id);GroupDescription="ICMP, SSH and probe for $($v.name)";Tags=(Tags "$short-sg")
             SecurityGroupIngress=@(@{IpProtocol='tcp';FromPort=22;ToPort=22;CidrIp='0.0.0.0/0'})
         }
         $ec2Props=@{
-            ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref ProbeProfile);Tags=(Tags "$($v.name)-ec2")
+            ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref ProbeProfile);Tags=(Tags "$short-ec2")
             NetworkInterfaces=@(@{DeviceIndex='0';AssociatePublicIpAddress=$true;SubnetId=(Ref "${id}SubA");GroupSet=@((Ref "${id}Sg"))})
         }
         if ($v.keyName) { $ec2Props.KeyName=$v.keyName }
