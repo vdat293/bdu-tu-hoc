@@ -188,6 +188,11 @@ function Remove-LabAmis {
         Save-State
     }
 }
+function Remove-PemFile($path) {
+    if (!$path -or !(Test-Path -LiteralPath $path)) { return }
+    try { $null=Invoke-Native icacls.exe @($path,'/grant:r',"$($env:USERNAME):(F)") } catch {}
+    Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+}
 function Remove-KeyPairs {
     foreach ($tier in 'fe','be') {
         $keyName=$state."${tier}KeyName"
@@ -198,8 +203,10 @@ function Remove-KeyPairs {
             Save-State
         }
         $keyFile=$state."${tier}KeyFile"
-        if ($keyFile -and (Test-Path -LiteralPath $keyFile)) {
-            Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue
+        if ($keyFile) {
+            Remove-PemFile $keyFile
+            $state."${tier}KeyFile"=''
+            Save-State
         }
     }
 }

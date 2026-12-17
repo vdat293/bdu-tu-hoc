@@ -156,9 +156,7 @@ function Remove-LinkKeyPairs {
             Write-Stage "Xóa Key Pair $($k.name)"
             $null=Aws @('ec2','delete-key-pair','--key-name',$k.name) 'InvalidKeyPair'
         }
-        if ($k.file -and (Test-Path -LiteralPath $k.file)) {
-            Remove-Item -LiteralPath $k.file -Force -ErrorAction SilentlyContinue
-        }
+        if ($k.file) { Remove-PemFile $k.file }
     }
     $state | Add-Member -Force -NotePropertyName linkKeys -NotePropertyValue @()
     Save-State
