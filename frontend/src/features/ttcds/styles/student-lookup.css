@@ -813,6 +813,27 @@ table.slk-tkb-grid .slk-slot {
   white-space: nowrap;
 }
 
+.slk-grades :is(th, td):first-child {
+  position: sticky;
+  left: 0;
+}
+
+.slk-grades td:first-child {
+  background: var(--slk-surface);
+}
+
+.slk-grades tr:hover td:first-child {
+  background: var(--slk-surface-soft);
+}
+
+.slk-grades td:nth-child(2) {
+  min-width: 12rem;
+}
+
+.slk-grades .slk-grade-total {
+  font-weight: 700;
+}
+
 .slk-table .is-code {
   font-family: var(--slk-mono);
   font-size: 0.8rem;

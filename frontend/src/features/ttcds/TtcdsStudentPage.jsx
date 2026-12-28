@@ -407,7 +407,12 @@ function OverviewTab({ detail, attendance }) {
   const total = present + absent;
 
   const tiles = [
-    { label: 'ĐTB tích lũy', value: lastGpa ? fmt(lastGpa.dtb_tich_luy_he_4) : '—', detail: null, term: lastGpa ?? null },
+    {
+      label: 'ĐTB tích lũy',
+      value: fmt(lastGpa?.dtb_tich_luy_he_4 ?? lastGpa?.dtb_tich_luy_he_10),
+      detail: lastGpa?.dtb_tich_luy_he_4 != null ? 'Thang 4' : lastGpa?.dtb_tich_luy_he_10 != null ? 'Thang 10' : null,
+      term: lastGpa ?? null
+    },
     {
       label: 'Chuyên cần',
       value: lastAttendance ? (total > 0 ? `${((100 * present) / total).toFixed(1)}%` : '—') : '—',
@@ -708,24 +713,28 @@ function GradesTab({ detail }) {
               <p className="slk-surface-sub">{termCode ? `${termCode} · ` : ''}{rows.length} môn</p>
             </div>
             <div className="table-scroll">
-              <table className="slk-table">
+              <table className="slk-table slk-grades" aria-label={`Bảng điểm ${termLine}`}>
                 <thead>
                   <tr>
                     <th scope="col">Mã môn</th>
                     <th scope="col">Tên môn</th>
                     <th scope="col" className="is-num">Tín chỉ</th>
-                    <th scope="col" className="is-num">Điểm</th>
+                    <th scope="col" className="is-num">Giữa kỳ</th>
+                    <th scope="col" className="is-num">Cuối kỳ</th>
+                    <th scope="col" className="is-num">Tổng kết (10)</th>
                     <th scope="col" className="is-num">Thang 4</th>
                     <th scope="col">Chữ</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row, index) => (
-                    <tr key={`${row.ma_mon_hoc}-${index}`}>
+                    <tr key={row.ma_nhom ?? `${row.ma_mon_hoc}-${index}`}>
                       <td className="is-code">{row.ma_mon_hoc ?? '—'}</td>
                       <td>{row.ten_mon ?? '—'}</td>
                       <td className="is-num">{row.so_tin_chi ?? '—'}</td>
-                      <td className="is-num">{row.diem ?? '—'}</td>
+                      <td className="is-num">{row.diem_giua_ky ?? '—'}</td>
+                      <td className="is-num">{row.diem_cuoi_ky ?? '—'}</td>
+                      <td className="is-num slk-grade-total">{row.diem ?? row.ma_diem_hp ?? '—'}</td>
                       <td className="is-num">{row.diem_he_4 ?? '—'}</td>
                       <td className="is-code">{row.diem_chu ?? '—'}</td>
                     </tr>

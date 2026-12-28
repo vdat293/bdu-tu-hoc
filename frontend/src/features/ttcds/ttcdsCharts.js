@@ -74,21 +74,19 @@ export function groupJournalByWeek(nhatKy) {
     });
 }
 
-function gpaNumber(term, keys) {
-  for (const key of keys) {
-    const v = Number(term?.[key]);
-    if (Number.isFinite(v)) return v;
-  }
-  return null;
+function gpaNumber(value) {
+  if (value == null || String(value).trim() === '') return null;
+  const score = Number(value);
+  return Number.isFinite(score) ? score : null;
 }
 
 // Ưu tiên thang 10; không có thì dùng thang 4 (giữ đúng thang, không trộn).
 export function gpaSeries(terms) {
   const rows = Array.isArray(terms) ? terms : [];
-  const he10 = rows.map((t) => gpaNumber(t, ['dtb_tich_luy_he_10', 'dtb_hk_he_10']));
+  const he10 = rows.map((t) => gpaNumber(t?.dtb_tich_luy_he_10));
   if (he10.some((v) => v !== null)) return { values: he10, scale: 'thang 10' };
   return {
-    values: rows.map((t) => gpaNumber(t, ['dtb_tich_luy_he_4', 'dtb_hk_he_4'])),
+    values: rows.map((t) => gpaNumber(t?.dtb_tich_luy_he_4)),
     scale: 'thang 4'
   };
 }

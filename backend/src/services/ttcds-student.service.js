@@ -144,7 +144,8 @@ async function buildStudentDetail(key) {
       // theo mã môn suy từ prefix `ma_nhom` (cùng quy tắc `courseCode()` của
       // academic-ranking.service.js: phần trước dấu `_` đầu tiên). So khớp KHÔNG
       // phân biệt hoa/thường ở cả hai vế để mã môn nguồn lệch case vẫn nối được.
-      `SELECT d.nkhk, d.ma_nhom, d.ten_mon_hoc, d.diem_hp, d.diem_hp_4, d.diem_chu_hp, d.dat_hp,
+      `SELECT d.nkhk, d.ma_nhom, d.ten_mon_hoc, d.diem_giua_ky, d.diem_cuoi_ky,
+              d.diem_hp, d.ma_diem_hp, d.diem_hp_4, d.diem_chu_hp, d.diem_chu_hp_4, d.dat_hp,
               COALESCE(d.tin_chi, m.tin_chi) AS tin_chi
        FROM odp_bang_diem d
        LEFT JOIN odp_mon_hoc m
@@ -234,12 +235,15 @@ async function buildStudentDetail(key) {
         ten_mon: row.ten_mon_hoc,
         tin_chi: credits,
         so_tin_chi: credits,
+        diem_giua_ky: toNumber(row.diem_giua_ky) ?? blankToNull(row.diem_giua_ky),
+        diem_cuoi_ky: toNumber(row.diem_cuoi_ky) ?? blankToNull(row.diem_cuoi_ky),
         diem_hp: grade10,
+        ma_diem_hp: row.ma_diem_hp,
         diem: grade10,
         diem_hp_4: grade4,
         diem_he_4: grade4,
         diem_chu_hp: row.diem_chu_hp,
-        diem_chu: row.diem_chu_hp,
+        diem_chu: row.diem_chu_hp_4 ?? row.diem_chu_hp,
         dat_hp: row.dat_hp
       });
     }),

@@ -12,6 +12,7 @@
  */
 import https from 'node:https';
 import { Buffer } from 'node:buffer';
+import { createGunzip } from 'node:zlib';
 import { isDatabaseConfigured, query, withAdvisoryLock } from '../db/database.js';
 
 export const ODP_SYNC_LOCK_ID = 2_030_036_030;
@@ -101,6 +102,11 @@ function toText(value) {
   return text === '' ? null : text;
 }
 
+function gradeCode(value) {
+  const code = toText(value)?.toUpperCase();
+  return ['VT', 'MT', 'HT'].includes(code) ? code : null;
+}
+
 function toDate(value) {
   if (value === null || value === undefined) return null;
   if (value instanceof Date) {
@@ -167,6 +173,8 @@ function termFromMaNhom(value) {
 const COERCERS = {
   int: toInt,
   num: toNum,
+  grade: (value) => toNum(value) ?? gradeCode(value),
+  gradeCode,
   text: toText,
   date: toDate,
   bool: toBool,
@@ -217,7 +225,10 @@ const TABLE_FIELDS = {
     ['nkhk', 'int'],
     ['ma_nhom', 'text'],
     ['ten_mon_hoc', 'text'],
+    ['diem_giua_ky', 'grade', 'k1'],
+    ['diem_cuoi_ky', 'grade', 't1'],
     ['diem_hp', 'num'],
+    ['ma_diem_hp', 'gradeCode', 'diem_hp'],
     ['diem_hp_4', 'num'],
     ['diem_chu_hp', 'text'],
     ['diem_chu_hp_4', 'text'],
@@ -379,19 +390,26 @@ function requestJson(url, { user, password, timeout, rejectUnauthorized, deadlin
       headers: {
         Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`,
         Accept: 'application/json,text/plain,*/*',
+        'Accept-Encoding': 'gzip',
         'User-Agent': 'BDU-Hub-Odp-Sync/1.0'
       },
       rejectUnauthorized,
       timeout
     }, (response) => {
       let body = '';
-      response.setEncoding('utf8');
-      response.on('data', (chunk) => { body += chunk; });
-      // Stream đứt/abort giữa chừng phải reject, nếu không promise treo mãi.
-      response.on('error', (error) => {
+      // ODP có thể trả cả bảng điểm trong một lần, kể cả khi đã đặt limit.
+      const stream = response.headers?.['content-encoding'] === 'gzip'
+        ? response.pipe(createGunzip())
+        : response;
+      const onReadError = (error) => {
         rejectOnce(httpError(`Lỗi đọc dữ liệu từ ${url}: ${error.message}`, null));
-      });
-      response.on('end', () => {
+        request.destroy();
+      };
+      response.on('error', onReadError);
+      if (stream !== response) stream.on('error', onReadError);
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk) => { body += chunk; });
+      stream.on('end', () => {
         if (response.statusCode === 401) {
           return rejectOnce(httpError('Sai tài khoản hoặc mật khẩu CDS.', 401));
         }

@@ -53,10 +53,19 @@ describe('ttcdsCharts helpers', () => {
   it('prefers he10 gpa scale and falls back to he4 without mixing', () => {
     expect(gpaSeries([
       { dtb_tich_luy_he_10: 7.5, dtb_tich_luy_he_4: 3.0 },
-      { dtb_hk_he_10: 8.0 }
+      { dtb_tich_luy_he_10: 8.0, dtb_hk_he_10: 8.2 }
     ])).toEqual({ values: [7.5, 8.0], scale: 'thang 10' });
     expect(gpaSeries([{ dtb_tich_luy_he_4: 3.2 }])).toEqual({ values: [3.2], scale: 'thang 4' });
     expect(gpaSeries([])).toEqual({ values: [], scale: 'thang 4' });
+  });
+
+  it('keeps missing cumulative grades separate from semester grades and real zeroes', () => {
+    expect(gpaSeries([
+      { dtb_tich_luy_he_10: null, dtb_hk_he_10: 7.5, dtb_tich_luy_he_4: 3 },
+      { dtb_tich_luy_he_10: '', dtb_tich_luy_he_4: null },
+      { dtb_tich_luy_he_4: 0 }
+    ])).toEqual({ values: [3, null, 0], scale: 'thang 4' });
+    expect(gpaSeries([{ dtb_tich_luy_he_10: 8 }, { dtb_hk_he_10: 7 }]).values).toEqual([8, null]);
   });
 
   it('computes attendance rates and period clocks', () => {

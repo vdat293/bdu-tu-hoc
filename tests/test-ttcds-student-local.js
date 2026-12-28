@@ -57,9 +57,13 @@ async function seed() {
   // `tin_chi` của odp_bang_diem để NULL → phải lấy từ odp_mon_hoc qua LEFT JOIN.
   await query(
     `INSERT INTO odp_bang_diem
-       (mssv, nkhk, ma_nhom, ten_mon_hoc, diem_hp, diem_hp_4, diem_chu_hp, diem_chu_hp_4, dat_hp)
-     VALUES ($1, 25262, $2, 'Nhập môn kỹ thuật phần mềm', 7.2, 3.0, 'B', 'B', TRUE)`,
-    [MAIN_MSSV, `${TEST_COURSE}_25262_01`]
+       (mssv, nkhk, ma_nhom, ten_mon_hoc, diem_giua_ky, diem_cuoi_ky, diem_hp, ma_diem_hp,
+        diem_hp_4, diem_chu_hp, diem_chu_hp_4, dat_hp)
+     VALUES
+       ($1, 25262, $2, 'Nhập môn kỹ thuật phần mềm', '7.5', '7', 7.2, NULL, 3.0, NULL, 'B', TRUE),
+       ($1, 25263, $3, 'Nhập môn kỹ thuật phần mềm', '0', 'VT', NULL, 'VT', 0, 'F', NULL, FALSE),
+       ($4, 25262, $2, 'Nhập môn kỹ thuật phần mềm', '9', '9', 9, NULL, 4, 'A', 'A', TRUE)`,
+    [MAIN_MSSV, `${TEST_COURSE}_25262_01`, `${TEST_COURSE}_25263_02`, OTHER_MSSV]
   );
   await query(
     `INSERT INTO odp_mon_hoc (ma_mon_hoc, ten_mon_hoc, tin_chi, ma_khoa, loai_mon)
@@ -144,7 +148,13 @@ async function run() {
     console.log('PASSED: ho_so + GPA đúng, có nhãn học kỳ.');
 
     console.log('--- [Test 2] bang_diem: mã môn suy từ ma_nhom + tín chỉ lấy từ odp_mon_hoc ---');
-    assert.equal(detail.bang_diem.length, 1);
+    assert.equal(detail.bang_diem.length, 2);
+    assert.deepEqual(detail.bang_diem.map((r) => [
+      r.nkhk, r.diem_giua_ky, r.diem_cuoi_ky, r.diem, r.ma_diem_hp, r.diem_he_4, r.diem_chu
+    ]), [
+      [25262, 7.5, 7, 7.2, null, 3, 'B'],
+      [25263, 0, 'VT', null, 'VT', 0, 'F']
+    ]);
     assert.equal(detail.bang_diem[0].ma_mon_hoc, TEST_COURSE);
     assert.equal(detail.bang_diem[0].ten_mon, 'Nhập môn kỹ thuật phần mềm');
     assert.equal(Number(detail.bang_diem[0].diem_he_4), 3.0);

@@ -437,6 +437,28 @@ describe('TTCDS frontend', () => {
     expect(headers.every((cell) => cell.getAttribute('scope') === 'col')).toBe(true);
   });
 
+  it('keeps midterm, final exam and official grades aligned for each term', async () => {
+    mocks.getTtcdsCapabilities.mockResolvedValue({ can_access: true, level: 'view' });
+    mocks.getTtcdsAttendance.mockResolvedValue({ nhat_ky: [] });
+    mocks.getTtcdsStudent.mockResolvedValue({
+      ...detailFixture,
+      bang_diem: [
+        { ...detailFixture.bang_diem[0], nkhk: 25261, diem_giua_ky: 7.5, diem_cuoi_ky: 9 },
+        { nkhk: 25262, ma_mon_hoc: 'CS101', diem_giua_ky: 0, diem_cuoi_ky: 'VT', ma_diem_hp: 'VT', diem_he_4: 0, diem_chu: 'F' },
+        { nkhk: 25262, ma_mon_hoc: 'CS102', diem_giua_ky: null, diem_cuoi_ky: 0, diem: 0 }
+      ]
+    });
+    renderAt('/ttcds/students/24050126', '/ttcds/students/:mssv', <TtcdsStudentPage />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Bảng điểm chi tiết' }));
+    const first = screen.getByRole('table', { name: /Học kỳ 1/ });
+    const second = screen.getByRole('table', { name: /Học kỳ 2/ });
+    const cells = (row) => Array.from(row.cells, (cell) => cell.textContent);
+    expect(cells(first.rows[0])).toEqual(['Mã môn', 'Tên môn', 'Tín chỉ', 'Giữa kỳ', 'Cuối kỳ', 'Tổng kết (10)', 'Thang 4', 'Chữ']);
+    expect(cells(first.rows[1])).toEqual(['CS101', 'Nhập môn', '3', '7.5', '9', '8.5', '3.5', 'B+']);
+    expect(cells(second.rows[1]).slice(3)).toEqual(['0', 'VT', 'VT', '0', 'F']);
+    expect(cells(second.rows[2]).slice(3)).toEqual(['—', '0', '0', '—', '—']);
+  });
+
   it('renders the timetable and events tabs as scrollable tables with column scopes', async () => {
     mocks.getTtcdsCapabilities.mockResolvedValue({ can_access: true, level: 'view' });
     mocks.getTtcdsStudent.mockResolvedValue(detailFixture);
@@ -496,6 +518,8 @@ describe('TTCDS frontend', () => {
     renderAt('/ttcds/students/24050126', '/ttcds/students/:mssv', <TtcdsStudentPage />);
 
     expect(await screen.findByText('Điểm trung bình tích lũy')).toBeInTheDocument();
+    expect(screen.getByText('8.00')).toBeInTheDocument();
+    expect(screen.getByText('Thang 10')).toBeInTheDocument();
     expect(document.querySelector('#ttcdsGpaLine')).not.toBeNull();
     expect(screen.getByText('Tỷ lệ chuyên cần theo tuần')).toBeInTheDocument();
     expect(document.querySelector('#ttcdsAttendanceWeek')).not.toBeNull();

@@ -14,6 +14,8 @@
  */
 import assert from 'node:assert/strict';
 import https from 'node:https';
+import { Readable } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 import { closeDatabase, getPool, query } from '../backend/src/db/database.js';
 import {
   ODP_SYNC_LOCK_ID,
@@ -75,13 +77,15 @@ function installHttpMock() {
         request.emit('error', new Error(outcome.error));
         return;
       }
-      const response = emit();
-      response.statusCode = outcome.status;
-      response.setEncoding = () => {};
-      callback(response);
       const text = typeof outcome.body === 'string' ? outcome.body : JSON.stringify(outcome.body);
-      response.emit('data', text);
-      response.emit('end');
+      const compressed = tableOf(requestUrl) === 'dim_bang_diem_odp';
+      const response = Readable.from([compressed ? gzipSync(text) : text]);
+      response.statusCode = outcome.status;
+      if (compressed) {
+        assert.equal(options.headers['Accept-Encoding'], 'gzip');
+        response.headers = { 'content-encoding': 'gzip' };
+      }
+      callback(response);
     });
     return request;
   };
@@ -158,6 +162,10 @@ const BANG_DIEM_ROW = {
   nkhk: '24251',
   ma_nhom: 'INF0873_24251_01',
   ten_mon_hoc: 'Nhập môn kỹ thuật phần mềm',
+  k1: '7,5',
+  k1pt: 40,
+  t1: '7.0',
+  t1pt: 60,
   diem_hp: '7.2',
   diem_hp_4: '3.0',
   diem_chu_hp: 'B',
@@ -304,6 +312,11 @@ async function runDbTests() {
   assert.equal(all.counts.mon_hoc, 2, 'counts.mon_hoc phải là 2');
   assert.equal(Object.keys(all.counts).length, 8, 'phải đếm đủ 8 bảng');
   assert.equal(all.counts.sinh_vien, 1);
+
+  const grades = await query('SELECT diem_giua_ky, diem_cuoi_ky, diem_hp, ma_diem_hp FROM odp_bang_diem');
+  assert.deepEqual(grades.rows, [
+    { diem_giua_ky: '7.5', diem_cuoi_ky: '7', diem_hp: '7.2', ma_diem_hp: null }
+  ]);
 
   const monHoc = await query('SELECT ma_mon_hoc, tin_chi, loai_mon FROM odp_mon_hoc ORDER BY ma_mon_hoc');
   assert.equal(monHoc.rows.length, 2, 'odp_mon_hoc phải bị TRUNCATE rồi nạp đúng 2 dòng mới');
@@ -723,6 +736,18 @@ async function main() {
   }]);
   assert.equal(bangDiem[0].dat_hp, true);
   assert.equal(bangDiem[0].diem_hp, 7.2);
+  assert.equal(bangDiem[0].diem_giua_ky, null);
+  assert.equal(bangDiem[0].diem_cuoi_ky, null);
+  const specialGrades = normalizeOdpRows('bang_diem', [
+    { ...BANG_DIEM_ROW, k1: 0, t1: ' VT ', diem_hp: 'VT' },
+    { ...BANG_DIEM_ROW, k1: ' ', t1: '0', diem_hp: 0 },
+    { ...BANG_DIEM_ROW, k1: 'MT', t1: 'HT', diem_hp: 'HT' }
+  ]);
+  assert.deepEqual(specialGrades.map((r) => [r.diem_giua_ky, r.diem_cuoi_ky, r.diem_hp, r.ma_diem_hp]), [
+    [0, 'VT', null, 'VT'],
+    [null, 0, 0, null],
+    ['MT', 'HT', null, 'HT']
+  ]);
   assert.equal(bangDiem[0].tin_chi, null, 'nguồn dim_bang_diem_odp không có tin_chi → NULL');
   console.log('✅ PASSED: chuẩn hoá dòng + map cột + loại PII.');
 
