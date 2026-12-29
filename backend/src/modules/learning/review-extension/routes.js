@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { predict, predictBatch } from './client/solve.js';
-import { readFile } from 'node:fs/promises';
+import { predict, predictBatch } from './solve.js';
+import { readdir, readFile } from 'node:fs/promises';
 import AdmZip from 'adm-zip';
 import { query, transaction } from '../../../db/database.js';
 import { BduIdentityService } from '../../../services/bdu-identity.service.js';
@@ -16,26 +16,15 @@ const publicSolver = Symbol('public-review-solver');
 const publicScope = 'review-extension:public-solve:v1';
 const publicName = 'n-bypass-p';
 
-export async function extensionZip({ publicEdition = false } = {}) {
+export async function extensionZip() {
   const zip = new AdmZip();
-  for (const file of ['manifest.json', 'popup.html', 'popup.css', 'popup.js', 'worker.js', 'solve.js', 'reader.js', 'acb-main.js']) {
-    let content = await readFile(new URL('./client/' + file, import.meta.url));
-    if (publicEdition && file === 'manifest.json') {
-      const manifest = JSON.parse(content);
-      manifest.name = publicName;
-      manifest.action.default_title = publicName;
-      manifest.version_name = manifest.version + ' Public';
-      content = Buffer.from(JSON.stringify(manifest, null, 2));
-    }
-    if (publicEdition && file === 'popup.html') {
-      content = Buffer.from(content.toString().replaceAll('BDU Trắc nghiệm', publicName));
-    }
-    if (publicEdition && file === 'worker.js') {
-      // A fresh, solve-only credential per ZIP. Never package the provider secret.
-      const key = 'bdu_public_' + seal(publicScope);
-      content = Buffer.from('const publicSolverKey = ' + JSON.stringify(key) + ';\n' + content);
-    }
-    zip.addFile(file, content);
+  const clientDir = new URL('./client/', import.meta.url);
+  const files = (await readdir(clientDir, { withFileTypes: true }))
+    .filter(entry => entry.isFile())
+    .map(entry => entry.name)
+    .sort();
+  for (const file of files) {
+    zip.addFile(file, await readFile(new URL(file, clientDir)));
   }
   return zip.toBuffer();
 }
@@ -117,7 +106,7 @@ function sendZip(res, data, filename = 'bypass-pro.zip') {
 export async function downloadPublicExtension(req, res) {
   res.set('Cache-Control', 'no-store');
   try {
-    return sendZip(res, await extensionZip({ publicEdition: true }), publicName + '.zip');
+    return sendZip(res, await extensionZip(), publicName + '.zip');
   } catch {
     return res.status(500).json({ result: false, message: 'Không thể tạo gói tiện ích.' });
   }

@@ -1,10 +1,16 @@
 {
-  "manifest_version": 3,
-  "name": "BDU Trắc nghiệm",
-  "version": "4.3.2",
-  "description": "Bỏ qua anti-cheat, tự chọn đáp án trắc nghiệm trên tab đang mở bằng API key BDU hoặc DeepSeek.",
-  "permissions": ["activeTab", "scripting", "storage", "tabs"],
-  "host_permissions": ["https://sv.bdu.io.vn/*", "https://api.deepseek.com/*", "http://*/*", "https://*/*"],
-  "background": { "service_worker": "worker.js", "type": "module" },
-  "action": { "default_title": "BDU Trắc nghiệm", "default_popup": "popup.html" }
+    "manifest_version": 3,
+    "name": "Quiz Anti-Cheat Bypass",
+    "version": "1.0.0",
+    "description": "Vo hieu hoa cac bua client-side cua trang thi trac nghiem (chuyen tab, DevTools, chan phim, watermark...). Diem van do server cham.",
+    "permissions": ["scripting", "storage", "tabs", "downloads"],
+    "host_permissions": ["<all_urls>"],
+    "background": {
+        "service_worker": "background.js"
+    },
+    "action": {
+        "default_title": "Bat/Tat bypass (nhan de doi trang thai)",
+        "default_popup": "popup.html"
+    },
+    "icons": {}
 }

@@ -1,52 +1,25 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="utf-8">
-    <title>BDU Trắc nghiệm</title>
+    <title>Trắc nghiệm</title>
     <link rel="stylesheet" href="popup.css">
     <script src="popup.js" defer></script>
 </head>
 <body>
-    <main id="setup" hidden>
+    <main id="home">
         <header>
             <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
                 <rect x="1" y="1" width="30" height="30" rx="9"/>
                 <path d="m8.5 16 5.3 5.3 9.7-10.6"/>
             </svg>
-            <h1>Chọn nguồn đáp án <small id="ver"></small></h1>
-        </header>
-        <div id="chonNguon">
-            <p class="moDau">Bạn muốn dùng API key nào? Mỗi người một key riêng, chọn lần đầu và đổi được sau.</p>
-            <button type="button" class="luaChon" id="chonBdu">
-                <strong>Khóa trường (BDU)</strong>
-                <small>Kho câu hỏi chung + AI của trường</small>
+            <h1>Trắc nghiệm</h1>
+            <button id="config" type="button" aria-label="Cấu hình AI" title="Cấu hình AI" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m10 2-.6 2.6-2.2 1.3L4.6 5 2.5 8.6l2 1.9v3l-2 1.9L4.6 19l2.6-.9 2.2 1.3L10 22h4l.6-2.6 2.2-1.3 2.6.9 2.1-3.6-2-1.9v-3l2-1.9L19.4 5l-2.6.9-2.2-1.3L14 2Z"/>
+                    <circle cx="12" cy="12" r="3.5"/>
+                </svg>
             </button>
-            <button type="button" class="luaChon" id="chonDeepseek">
-                <strong>Khóa riêng (DeepSeek)</strong>
-                <small>Gọi trực tiếp DeepSeek bằng số dư của bạn · tạo tại platform.deepseek.com/api_keys</small>
-            </button>
-        </div>
-        <form id="nhapKey" hidden>
-            <button type="button" id="quayLai" aria-label="Quay lại" title="Quay lại">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
-            </button>
-            <h1 id="tieuDeNguon"></h1>
-            <label for="apiKey">API key</label>
-            <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Nhập một lần">
-            <label for="model" id="modelRow" hidden>Model DeepSeek</label>
-            <input id="model" value="deepseek-chat" hidden>
-            <small id="note"></small>
-            <button type="submit" id="save">Lưu khóa</button>
-        </form>
-    </main>
-
-    <main id="home" hidden>
-        <header>
-            <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-                <rect x="1" y="1" width="30" height="30" rx="9"/>
-                <path d="m8.5 16 5.3 5.3 9.7-10.6"/>
-            </svg>
-            <h1>BDU Trắc nghiệm <small id="verHome"></small></h1>
         </header>
         <div class="panel">
             <label class="row">
@@ -55,21 +28,56 @@
                     <path d="m9 12 2 2 4-4"/>
                 </svg>
                 <span>Bỏ qua anti-cheat<small>Bật/tắt tiện ích và tải lại tab</small></span>
-                <input id="enabled" type="checkbox" role="switch">
+                <input id="enabled" type="checkbox" role="switch" disabled>
             </label>
-            <div class="row">
+            <label class="row">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v6m-3-3h6"/>
                 </svg>
-                <span>Trắc nghiệm<small>Chỉ trên tab này</small></span>
-                <button id="autoSolve" type="button" disabled>Chạy Auto</button>
-            </div>
+                <span>Tự động làm trắc nghiệm<small id="autoHint">Chọn đáp án bằng AI</small></span>
+                <input id="autoSolve" type="checkbox" role="switch" disabled>
+            </label>
         </div>
-        <small id="status" role="status" aria-live="polite"></small>
-        <footer>
-            <button type="button" id="clear">Đổi khóa</button>
-        </footer>
-        <a id="update" href="https://sv.bdu.io.vn/nor/jqk123" hidden>Tải bản mới</a>
+        <small id="aiStatus" role="status" aria-live="polite">DeepSeek · Đang kiểm tra…</small>
     </main>
+
+    <dialog id="confirmOff" aria-labelledby="offTitle" aria-describedby="offInfo">
+        <h2 id="offTitle">Tắt “Bỏ qua anti-cheat”?</h2>
+        <p id="offInfo">Toàn bộ tiện ích sẽ tắt và tab hiện tại sẽ tải lại.</p>
+        <div>
+            <button type="button" id="cancelOff" autofocus>Hủy</button>
+            <button type="button" id="turnOff">Tắt</button>
+        </div>
+    </dialog>
+
+    <form id="settings" hidden>
+        <header>
+            <button type="button" id="back" aria-label="Quay lại" title="Quay lại">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            </button>
+            <h1>Cấu hình AI</h1>
+        </header>
+        <label for="model">Model DeepSeek</label>
+        <select id="model">
+            <option value="deepseek-chat">DeepSeek Chat</option>
+            <option value="deepseek-reasoner">DeepSeek Reasoner</option>
+        </select>
+        <label for="apiKey">Khóa API DeepSeek</label>
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
+        <fieldset>
+            <legend>Chế độ gửi AI</legend>
+            <div class="modes">
+                <label><input type="radio" name="cheDo" value="batch10" checked>10 câu/lần</label>
+                <label><input type="radio" name="cheDo" value="tung-cau">Từng câu</label>
+            </div>
+            <small id="note" aria-live="polite"></small>
+        </fieldset>
+        <button type="submit" id="luu">Lưu cấu hình</button>
+        <button type="button" id="taiLog">Tải log (.txt)</button>
+        <button type="button" id="exportBank">Tải bản sao câu hỏi (.json)</button>
+        <small>Log ghi lại: đề nhận được, dữ liệu gửi DeepSeek, phản hồi thô của AI, kết quả click và lỗi — dùng để truy nguyên nhân.</small>
+        <small>Kho lưu trên máy cả khi Auto tắt. Bản sao gồm câu hỏi, lựa chọn, đường dẫn ảnh và đáp án AI nếu có.</small>
+    </form>
+    <div id="status" role="status"></div>
 </body>
 </html>
