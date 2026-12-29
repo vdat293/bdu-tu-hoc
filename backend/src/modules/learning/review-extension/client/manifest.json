@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "BDU Trắc nghiệm",
-  "version": "4.3.1",
+  "version": "4.3.2",
   "description": "Bỏ qua anti-cheat, tự chọn đáp án trắc nghiệm trên tab đang mở bằng API key BDU hoặc DeepSeek.",
   "permissions": ["activeTab", "scripting", "storage", "tabs"],
   "host_permissions": ["https://sv.bdu.io.vn/*", "https://api.deepseek.com/*", "http://*/*", "https://*/*"],

@@ -12,12 +12,18 @@ const manifest = JSON.parse(zip.readAsText('manifest.json'));
   const oldKey = process.env.INF1003_AI_ENCRYPTION_KEY;
   process.env.INF1003_AI_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
   const res = {
-    set() { return this; }, attachment() { return this; }, type() { return this; },
+    set() { return this; }, attachment(name) { this.filename = name; return this; }, type() { return this; },
     send(data) { return new Zip(data); }, vary() { return this; },
     status(code) { this.code = code; return this; }, json(body) { this.body = body; }
   };
   try {
     const edition = await downloadPublicExtension({}, res);
+    assert.equal(res.filename, 'n-bypass-p.zip');
+    const publicManifest = JSON.parse(edition.readAsText('manifest.json'));
+    assert.equal(publicManifest.name, 'n-bypass-p');
+    assert.equal(publicManifest.action.default_title, publicManifest.name);
+    assert.equal(manifest.name, 'BDU Trắc nghiệm');
+    assert.match(edition.readAsText('popup.html'), /<h1>n-bypass-p /);
     const keyOf = archive => archive.readAsText('worker.js').match(/bdu_public_[A-Za-z0-9+/=]+/)?.[0];
     const key = keyOf(edition);
     assert.ok(key);

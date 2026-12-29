@@ -14,6 +14,7 @@ function reject(status, message) {
 
 const publicSolver = Symbol('public-review-solver');
 const publicScope = 'review-extension:public-solve:v1';
+const publicName = 'n-bypass-p';
 
 export async function extensionZip({ publicEdition = false } = {}) {
   const zip = new AdmZip();
@@ -21,8 +22,13 @@ export async function extensionZip({ publicEdition = false } = {}) {
     let content = await readFile(new URL('./client/' + file, import.meta.url));
     if (publicEdition && file === 'manifest.json') {
       const manifest = JSON.parse(content);
+      manifest.name = publicName;
+      manifest.action.default_title = publicName;
       manifest.version_name = manifest.version + ' Public';
       content = Buffer.from(JSON.stringify(manifest, null, 2));
+    }
+    if (publicEdition && file === 'popup.html') {
+      content = Buffer.from(content.toString().replaceAll('BDU Trắc nghiệm', publicName));
     }
     if (publicEdition && file === 'worker.js') {
       // A fresh, solve-only credential per ZIP. Never package the provider secret.
@@ -104,14 +110,14 @@ async function explain(req, account) {
   reject(502, 'Không nhận được giải thích từ DeepSeek.');
 }
 
-function sendZip(res, data) {
-  return res.attachment('bypass-pro.zip').type('application/zip').send(data);
+function sendZip(res, data, filename = 'bypass-pro.zip') {
+  return res.attachment(filename).type('application/zip').send(data);
 }
 
 export async function downloadPublicExtension(req, res) {
   res.set('Cache-Control', 'no-store');
   try {
-    return sendZip(res, await extensionZip({ publicEdition: true }));
+    return sendZip(res, await extensionZip({ publicEdition: true }), publicName + '.zip');
   } catch {
     return res.status(500).json({ result: false, message: 'Không thể tạo gói tiện ích.' });
   }
