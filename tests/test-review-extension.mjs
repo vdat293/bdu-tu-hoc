@@ -9,22 +9,94 @@ const Zip = createRequire(new URL('../backend/package.json', import.meta.url))('
 const zip = new Zip(await extensionZip());
 const manifest = JSON.parse(zip.readAsText('manifest.json'));
 {
+  const { predictBatch } = await import('../backend/src/modules/learning/review-extension/client/solve.js');
+  const original = globalThis.fetch;
+  const items = Array.from({ length: 10 }, (_, i) => ({ question: String(i), choices: ['a', 'b'] }));
+  try {
+    globalThis.fetch = async (_, options) => {
+      assert.equal(JSON.parse(JSON.parse(options.body).messages[1].content).length, 10);
+      return { ok: true, json: async () => ({ choices: [{ message: { content: '{"10":2,"1":1,"3":0,"5":9}' } }] }) };
+    };
+    assert.deepEqual(await predictBatch('test', 'test', items), [0,null,null,null,null,null,null,null,null,1]);
+  } finally { globalThis.fetch = original; }
+}
+{
+  const { window } = new JSDOM('<div id="questionText"></div><div id="optionsContainer"></div>', {
+    runScripts: 'outside-only', pretendToBeVisual: true, url: 'https://sv.bdu.io.vn/learning/mo-phong'
+  });
+  const items = Array.from({ length: 12 }, (_, i) => ({ question: 'Test ' + i, choices: ['a', 'b'] }));
+  const calls = [], clicked = [];
+  let tick;
+  window.setTimeout = fn => { tick = fn; };
+  window.Element.prototype.getClientRects = () => [{}];
+  window.chrome = { runtime: { sendMessage: async msg => {
+    calls.push(msg.items?.length ?? msg.question);
+    return msg.items ? { indices: msg.items.map(item => item.question === 'Test 1' ? null : 1) } : { index: 0 };
+  } } };
+  window.eval(zip.readAsText('reader.js'));
+  try {
+    for (let i = 0; i < items.length; i++) {
+      window.document.querySelector('#questionText').textContent = items[i].question;
+      const container = window.document.querySelector('#optionsContainer');
+      container.dataset.questionBatch = JSON.stringify(items.slice(i, i + 10));
+      container.innerHTML = '<button class="option-button">A. a</button><button class="option-button">B. b</button>';
+      [...container.children].forEach((button, index) => { button.onclick = () => clicked.push(index); });
+      if (!i) window.bduReader.start('bdu');
+      else await tick();
+      await setImmediate();
+    }
+    assert.deepEqual(calls, [10, 'Test 1', 2]);
+    assert.deepEqual(clicked, [1,0,1,1,1,1,1,1,1,1,1,1]);
+  } finally { window.close(); }
+}
+assert.ok(!manifest.content_scripts?.some(s => s.js.includes('reader.js')));
+{
   const { window } = new JSDOM(zip.readAsText('popup.html'), { runScripts: 'outside-only' });
   const saved = [];
+  let running = false;
+  let starts = 0;
+  window.bduReader = {
+    get state() { return { running }; },
+    start() { starts++; running = true; return this.state; },
+    stop() { running = false; return this.state; }
+  };
   window.chrome = {
     runtime: { getManifest: () => manifest, sendMessage: async () => ({ ok: true }) },
     storage: { local: {
-      get: async () => ({ enabled: true, provider: 'bdu', bdu: 'bdu_' + 'a'.repeat(64) }),
+      get: async () => ({ enabled: true, autoSolve: true, provider: 'bdu', bdu: 'bdu_' + 'a'.repeat(64) }),
       set: async value => saved.push({ ...value }),
       remove: async () => {}
     } },
-    tabs: { query: async () => [] }
+    tabs: { query: async () => [{ id: 1, url: 'https://sv.bdu.io.vn/learning/mo-phong' }], reload: async () => {} },
+    scripting: { executeScript: async ({ func, args }) => [{ result: func?.(...args) }] }
   };
   window.fetch = async () => ({ json: async () => manifest });
   try {
     window.eval(zip.readAsText('popup.js'));
     await setImmediate();
     const byId = id => window.document.getElementById(id);
+    const auto = byId('autoSolve');
+    assert.equal(auto.tagName, 'BUTTON');
+    assert.equal(auto.textContent, 'Chạy Auto');
+    assert.equal(starts, 0);
+    auto.click();
+    await setImmediate();
+    assert.equal(starts, 1);
+    assert.equal(auto.textContent, 'Dừng Auto');
+    const reopened = new JSDOM(zip.readAsText('popup.html'), { runScripts: 'outside-only' }).window;
+    try {
+      reopened.chrome = window.chrome;
+      reopened.fetch = window.fetch;
+      reopened.bduReader = window.bduReader;
+      reopened.eval(zip.readAsText('popup.js'));
+      await setImmediate();
+      assert.equal(reopened.document.getElementById('autoSolve').textContent, 'Dừng Auto');
+      assert.equal(starts, 1);
+    } finally { reopened.close(); }
+    auto.click();
+    await setImmediate();
+    assert.equal(running, false);
+    assert.equal(auto.textContent, 'Chạy Auto');
     byId('enabled').click();
     await setImmediate();
     assert.deepEqual(saved, [{ enabled: false }]);

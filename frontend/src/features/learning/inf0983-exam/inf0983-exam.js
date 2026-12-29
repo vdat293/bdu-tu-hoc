@@ -433,6 +433,11 @@ function mountExam(exam, account) {
         }
 
         optionsContainer.innerHTML = '';
+        // Chỉ chia sẻ nội dung và lựa chọn của tối đa 10 câu, không kèm dữ liệu tài khoản.
+        optionsContainer.dataset.questionBatch = JSON.stringify(
+            questions.slice(currentQuestionIndex, currentQuestionIndex + 10)
+                .map(({ question, options }) => ({ question, choices: options }))
+        );
         feedbackElement.textContent = '';
         questionCounter.textContent =
             `Câu: ${currentQuestionIndex + 1}/${questions.length}`;
@@ -550,7 +555,7 @@ function mountExam(exam, account) {
         window._isEnding = true;
 
         clearInterval(timerInterval);
-        document.querySelector('.hop-xac-nhan')?.remove();
+        document.getElementById('submitConfirmation')?.remove();
         if (sounds.bg) sounds.bg.pause();
         thoatToanManHinh(); thaManHinh();
 
@@ -664,6 +669,7 @@ function mountExam(exam, account) {
         return new Promise(resolve => {
             const hop = document.createElement('div');
             hop.className = 'hop-xac-nhan';
+            hop.id = 'submitConfirmation';
             hop.innerHTML = '<div><div class="nd"></div><button class="nut-dong-y">Nộp bài</button><button class="nut-huy">Làm tiếp</button></div>';
             hop.querySelector('.nd').textContent = noiDung;
             const dong = (kq) => { hop.remove(); resolve(kq); };
@@ -674,13 +680,13 @@ function mountExam(exam, account) {
         });
     }
 
-    window.handleSubmit = async function () {
-        if (window._isEnding || cheatingLocked || document.querySelector('.hop-xac-nhan')) return;
+    document.getElementById('submitButton').addEventListener('click', async () => {
+        if (window._isEnding || cheatingLocked || document.getElementById('submitConfirmation')) return;
         if (!quizFinished && currentQuestionIndex < questions.length) {
             if (!(await hoiXacNhan("Bạn chưa làm hết câu. Bạn có chắc muốn nộp bài?"))) return;
         }
         endGame();
-    };
+    });
 
     startButton.addEventListener('click', startGame);
     checkInfoButton.addEventListener('click', validateStudentInfo);
@@ -745,7 +751,7 @@ function mountExam(exam, account) {
         clearInterval(timerInterval);
         clearTimeout(henGuiLai);
         if (attemptId) { choGui = {}; luuChoGui(); }
-        document.querySelector('.hop-xac-nhan')?.remove();
+        document.getElementById('submitConfirmation')?.remove();
         bangMang('');
         if (sounds.bg) sounds.bg.pause();
         thoatToanManHinh();

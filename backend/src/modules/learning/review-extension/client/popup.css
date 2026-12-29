@@ -30,7 +30,7 @@ svg {
 .logo { width: 34px; height: 34px; stroke: none; fill: var(--accent); }
 .logo path { stroke: var(--bg); stroke-width: 3.2; }
 button, input, select { font: inherit; color: inherit; margin: 0; }
-button, select, .row, input[type="checkbox"] { cursor: pointer; }
+button, select, label.row, input[type="checkbox"] { cursor: pointer; }
 button, select, #apiKey {
     border: 1px solid var(--border);
     border-radius: 10px;
@@ -75,7 +75,9 @@ h1 small { display: inline; font-size: 11px; margin: 0 0 0 4px; color: var(--mut
 form > label { display: block; font-weight: 600; margin-bottom: 6px; padding: 0; }
 select, #apiKey { margin-bottom: 16px; }
 #note { margin: 0 0 10px; }
-#save { background: var(--accent); color: #19162b; font-weight: 700; border: none; }
+#autoSolve { margin-left: auto; width: auto; white-space: nowrap; }
+#autoSolve[data-running="true"] { background: #ffb4b9; }
+#autoSolve, #save { background: var(--accent); color: #19162b; font-weight: 700; border: none; }
 #status {
     margin: 11px 3px 0;
     min-height: 18px;

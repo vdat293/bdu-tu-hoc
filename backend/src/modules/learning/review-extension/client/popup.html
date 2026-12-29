@@ -36,7 +36,7 @@
             <label for="model" id="modelRow" hidden>Model DeepSeek</label>
             <input id="model" value="deepseek-chat" hidden>
             <small id="note"></small>
-            <button type="submit" id="save">Lưu và bắt đầu</button>
+            <button type="submit" id="save">Lưu khóa</button>
         </form>
     </main>
 
@@ -57,13 +57,13 @@
                 <span>Bỏ qua anti-cheat<small>Bật/tắt tiện ích và tải lại tab</small></span>
                 <input id="enabled" type="checkbox" role="switch">
             </label>
-            <label class="row">
+            <div class="row">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v6m-3-3h6"/>
                 </svg>
-                <span>Tự động làm trắc nghiệm<small id="autoHint">Chọn đáp án bằng AI</small></span>
-                <input id="autoSolve" type="checkbox" role="switch">
-            </label>
+                <span>Trắc nghiệm<small>Chỉ trên tab này</small></span>
+                <button id="autoSolve" type="button" disabled>Chạy Auto</button>
+            </div>
         </div>
         <small id="status" role="status" aria-live="polite"></small>
         <footer>

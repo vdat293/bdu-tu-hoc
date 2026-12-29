@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { predict } from './client/solve.js';
+import { predict, predictBatch } from './client/solve.js';
 import { readFile } from 'node:fs/promises';
 import AdmZip from 'adm-zip';
 import { query, transaction } from '../../../db/database.js';
@@ -62,7 +62,7 @@ async function compare(req, account) {
 }
 
 function checkQuota(account) {
-  if (!allowRequest('review-ai:' + account, { limit: 30, windowMs: 86400000 }) ||
+  if (!allowRequest('review-ai:' + account, { limit: 50, windowMs: 86400000 }) ||
       !allowRequest('review-ai:global', { limit: 1000, windowMs: 86400000 })) reject(429, 'Đã hết lượt AI hôm nay.');
 }
 
@@ -120,29 +120,53 @@ async function keyOwner(header = '') {
 }
 
 async function solve(req, account) {
-  const { question, choices } = req.body || {};
+  const batch = req.body?.items !== undefined;
+  const items = batch ? req.body.items : [req.body];
+  if (!Array.isArray(items) || !items.length || items.length > 10) reject(400, 'Mỗi lần chỉ nhận 1–10 câu.');
   const valid = x => typeof x === 'string' && x.length <= 2000 && normalize(x);
-  if (!valid(question) || !Array.isArray(choices) || choices.length < 2 || choices.length > 10 ||
-      !choices.every(valid) || new Set(choices.map(normalize)).size !== choices.length) reject(400, 'Câu hỏi không hợp lệ.');
+  const records = items.map(item => {
+    const { question, choices } = item || {};
+    if (!valid(question) || !Array.isArray(choices) || choices.length < 2 || choices.length > 10 ||
+        !choices.every(valid) || new Set(choices.map(normalize)).size !== choices.length) reject(400, 'Câu hỏi không hợp lệ.');
+    return bankRow({ text: question, options: choices, correctAnswer: 0 });
+  });
   const { ai } = await checkReview();
-  const row = bankRow({ text: question, options: choices, correctAnswer: 0 });
-  const { rows } = await query(`SELECT answer, 0 AS priority FROM review_extension_questions WHERE fingerprint=$1
-    UNION ALL SELECT answer, 1 AS priority FROM review_extension_predictions WHERE fingerprint=$1
-    AND created_at > now() - interval '30 days' ORDER BY priority LIMIT 1`, [row.fingerprint]);
-  const index = choices.map(normalize).indexOf(rows[0]?.answer);
-  if (index >= 0) return { index };
-  if (!ai) reject(404, 'Kho chưa có câu này và AI BDU đang tắt.');
+  const { rows } = await query(`SELECT DISTINCT ON (fingerprint) fingerprint, answer FROM (
+    SELECT fingerprint, answer, 0 AS priority FROM review_extension_questions WHERE fingerprint=ANY($1::text[])
+    UNION ALL SELECT fingerprint, answer, 1 AS priority FROM review_extension_predictions WHERE fingerprint=ANY($1::text[])
+    AND created_at > now() - interval '30 days') AS hits ORDER BY fingerprint, priority`,
+    [records.map(row => row.fingerprint)]);
+  const known = new Map(rows.map(row => [row.fingerprint, row.answer]));
+  const indices = records.map((row, i) => items[i].choices.map(normalize).indexOf(known.get(row.fingerprint)));
+  const missing = indices.flatMap((n, i) => n < 0 ? [i] : []);
+  const result = () => batch ? { indices: indices.map(n => n < 0 ? null : n) } : { index: indices[0] };
+  if (!missing.length) return result();
+  if (!ai) {
+    if (batch) return result();
+    reject(404, 'Kho chưa có câu này và AI BDU đang tắt.');
+  }
   const { rows: [config] } = await query('SELECT model,secret FROM review_extension_ai WHERE id=1 AND enabled AND review_enabled');
   if (!config?.secret) reject(503, 'AI BDU đang tắt.');
   checkQuota(account);
+  const pending = missing.map(i => items[i]);
   let predicted;
-  try { predicted = await predict(unseal(config.secret), config.model, question, choices); }
-  catch { reject(502, 'AI BDU chưa xác định được đáp án.'); }
-  await query(`INSERT INTO review_extension_predictions(fingerprint,question,choices,answer)
-    VALUES ($1,$2,$3,$4) ON CONFLICT(fingerprint) DO UPDATE SET answer=excluded.answer, created_at=now()
-    WHERE review_extension_predictions.created_at <= now() - interval '30 days'`,
-    [row.fingerprint, row.question, JSON.stringify(row.choices), normalize(choices[predicted])]);
-  return { index: predicted };
+  try {
+    const key = unseal(config.secret);
+    predicted = pending.length === 1
+      ? [await predict(key, config.model, pending[0].question, pending[0].choices)]
+      : await predictBatch(key, config.model, pending);
+  } catch { reject(502, 'AI BDU chưa xác định được đáp án.'); }
+  for (const [position, index] of predicted.entries()) {
+    if (index == null) continue;
+    const i = missing[position];
+    indices[i] = index;
+    const row = records[i];
+    await query(`INSERT INTO review_extension_predictions(fingerprint,question,choices,answer)
+      VALUES ($1,$2,$3,$4) ON CONFLICT(fingerprint) DO UPDATE SET answer=excluded.answer, created_at=now()
+      WHERE review_extension_predictions.created_at <= now() - interval '30 days'`,
+      [row.fingerprint, row.question, JSON.stringify(row.choices), normalize(items[i].choices[index])]);
+  }
+  return result();
 }
 
 function endpoint(fn, admin = false, identify = header => BduIdentityService.resolveVerifiedMssv(header)) {

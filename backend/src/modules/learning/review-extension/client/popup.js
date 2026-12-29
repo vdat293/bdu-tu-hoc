@@ -62,81 +62,78 @@ function hienNhapKey(nguon) {
 }
 
 // ---- Trạng thái tự chọn trên tab ----
+let busy = false;
 function renderStatus() {
-    if (!home.hidden) {
-        if (!enabled.checked) return report('Tiện ích tắt · Bypass anti-cheat đang OFF');
-        if (!auto.checked) return report('Auto tắt · Bypass anti-cheat đang ON');
-        if (trangThaiTab?.error) return report(trangThaiTab.error, 'error');
-        if (!trangThaiTab) return report('Auto bật · Chưa kết nối tab', 'pending');
-        if (trangThaiTab.running) return report(trangThaiTab.message || 'Đang chạy…', trangThaiTab.message?.includes('Đã chọn') ? 'success' : 'pending');
-        report(trangThaiTab.message || 'Auto bật · Chưa chạy trên tab này', 'idle');
-    }
+    const running = Boolean(trangThaiTab?.running);
+    auto.textContent = running ? 'Dừng Auto' : 'Chạy Auto';
+    auto.dataset.running = String(running);
+    auto.disabled = busy || !enabled.checked;
+    enabled.disabled = busy;
+    byId('clear').disabled = busy;
+    if (!enabled.checked) return report('Tiện ích đang tắt.');
+    if (trangThaiTab?.error) return report(trangThaiTab.error, 'error');
+    report(trangThaiTab?.message || 'Mở câu hỏi rồi nhấn Chạy Auto.', running ? 'pending' : 'idle');
 }
 
-async function run(func, ...args) {
+async function readTab(action = 'status') {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !/^https?:/i.test(tab.url || '')) return null;
-    const [injection] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func, args });
+    if (!tab?.id || !/^https?:/i.test(tab.url || '')) throw new Error();
+    const target = { tabId: tab.id };
+    if (action === 'start') {
+        await chrome.scripting.executeScript({ target, files: ['reader.js'] });
+    }
+    const [injection] = await chrome.scripting.executeScript({
+        target,
+        func: (command, provider) => {
+            const reader = globalThis.bduReader;
+            if (command === 'start') return reader.start(provider);
+            if (command === 'stop') return reader?.stop();
+            return reader?.state || null;
+        },
+        args: [action, settings.provider]
+    });
     return injection?.result;
 }
 
 async function pollStatus() {
-    if (home.hidden || !enabled.checked || !auto.checked) return;
-    trangThaiTab = await run(() => globalThis.bduReader?.state || null).catch(() => null);
+    if (home.hidden || !enabled.checked || busy) return;
+    const state = await readTab().catch(() => null);
+    if (busy || home.hidden || trangThaiTab?.error) return;
+    trangThaiTab = state;
     renderStatus();
 }
 
-async function batAuto() {
-    const key = settings[settings.provider];
-    if (!KEY_HOP_LE(settings.provider, key || '')) {
-        auto.checked = false;
-        report('Chưa có API key hợp lệ.', 'error');
-        return;
-    }
+async function toggleAuto() {
+    busy = true;
+    renderStatus();
     try {
-        await chrome.scripting.executeScript({ target: { tabId: (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id }, files: ['reader.js'] });
-        trangThaiTab = await run(source => globalThis.bduReader.start(source), settings.provider);
+        trangThaiTab = await readTab(trangThaiTab?.running ? 'stop' : 'start');
     } catch {
-        trangThaiTab = { error: 'Không chạy được trên tab này.' };
+        trangThaiTab = { error: 'Không điều khiển được Auto trên tab này.' };
+    } finally {
+        busy = false;
+        renderStatus();
     }
-    renderStatus();
 }
 
-async function tatAuto() {
-    trangThaiTab = await run(() => globalThis.bduReader?.stop?.()) ?? { message: 'Đã dừng.' };
+async function saveSwitch() {
+    busy = true;
     renderStatus();
-}
-
-// ---- Công tắc ----
-function updateControls(busy = false) {
-    enabled.disabled = busy;
-    auto.disabled = busy || !enabled.checked;
-    byId('autoHint').textContent = enabled.checked ? 'Chọn đáp án bằng AI' : 'Tạm dừng khi tiện ích tắt';
-    renderStatus();
-}
-
-async function saveSwitch(toggle) {
-    report('Đang lưu…');
-    updateControls(true);
     let saved = false;
     try {
-        await chrome.storage.local.set({ [toggle.id]: toggle.checked });
+        await chrome.storage.local.set({ enabled: enabled.checked });
         saved = true;
-        if (toggle === enabled) {
-            const result = await chrome.runtime.sendMessage({ loai: 'sync-scripts' });
-            if (!result?.ok) throw new Error();
-            const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-            if (tab?.id != null && /^https?:/i.test(tab.url || '')) await chrome.tabs.reload(tab.id);
-        } else if (toggle.checked) {
-            await batAuto();
-        } else {
-            await tatAuto();
-        }
+        const result = await chrome.runtime.sendMessage({ loai: 'sync-scripts' });
+        if (!result?.ok) throw new Error();
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (tab?.id != null && /^https?:/i.test(tab.url || '')) await chrome.tabs.reload(tab.id);
+        trangThaiTab = null;
     } catch {
-        if (!saved) toggle.checked = !toggle.checked;
-        report(saved ? 'Đã lưu nhưng chưa áp dụng được. Kiểm tra lại tiện ích và tab.' : 'Không lưu được thay đổi. Vui lòng thử lại.', 'error');
+        if (!saved) enabled.checked = !enabled.checked;
+        trangThaiTab = { error: saved ? 'Đã lưu nhưng chưa áp dụng được.' : 'Không lưu được thay đổi.' };
     } finally {
-        updateControls();
+        busy = false;
+        renderStatus();
     }
 }
 
@@ -155,7 +152,7 @@ nhapKey.addEventListener('submit', async event => {
         settings = { ...settings, provider: nguonDangChon, model: model.value.trim() || 'deepseek-chat', [nguonDangChon]: key };
         await chrome.storage.local.set({ provider: settings.provider, model: settings.model, [nguonDangChon]: key });
         hienThi();
-        report('Đã lưu khóa. Bật công tắc để bắt đầu.', 'success');
+        report('Đã lưu khóa. Mở câu hỏi rồi nhấn Chạy Auto.', 'success');
     } catch {
         report('Không lưu được khóa. Vui lòng thử lại.', 'error');
     } finally {
@@ -165,24 +162,24 @@ nhapKey.addEventListener('submit', async event => {
 
 // ---- Đổi khóa: xóa cả hai nguồn rồi quay lại màn chọn lần đầu ----
 byId('clear').onclick = async () => {
+    if (trangThaiTab?.running) await readTab('stop').catch(() => {});
+    trangThaiTab = null;
     await chrome.storage.local.remove(['bdu', 'deepseek', 'provider']);
     settings = { ...settings, bdu: undefined, deepseek: undefined, provider: undefined };
     hienThi();
 };
 
 // ---- Sự kiện công tắc ----
-enabled.addEventListener('change', () => saveSwitch(enabled));
-auto.addEventListener('change', () => saveSwitch(auto));
+enabled.addEventListener('change', saveSwitch);
+auto.addEventListener('click', toggleAuto);
 
 // ---- Khởi động ----
 async function loadSwitches() {
     try {
-        settings = await chrome.storage.local.get(['enabled', 'autoSolve', 'provider', 'bdu', 'deepseek', 'model']);
+        settings = await chrome.storage.local.get(['enabled', 'provider', 'bdu', 'deepseek', 'model']);
         enabled.checked = settings.enabled !== false;
-        auto.checked = settings.autoSolve === true;
+        if (enabled.checked && settings.provider) trangThaiTab = await readTab().catch(() => null);
         hienThi();
-        updateControls();
-        pollStatus();
         setInterval(pollStatus, 1200);
     } catch {
         report('Không đọc được cài đặt. Hãy mở lại tiện ích.', 'error');
