@@ -18,7 +18,7 @@ body {
 header, .row, .modes { display: flex; align-items: center; gap: 11px; }
 header { margin-bottom: 16px; }
 h1 { font-size: 18px; font-weight: 650; letter-spacing: -.35px; margin: 0; flex: 1; }
-h1.brand { display: flex; align-items: center; gap: 6px; }
+h1.brand { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .verified { width: 18px; height: 18px; flex: none; fill: #1d9bf0; stroke: none; }
 .verified path { stroke: #fff; stroke-width: 2.3; fill: none; }
 svg {
