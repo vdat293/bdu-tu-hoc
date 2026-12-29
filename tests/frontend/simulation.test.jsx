@@ -1,6 +1,9 @@
-import html from '../../frontend/inf0983-exam.html?raw';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+
+const html = readFileSync(resolve(import.meta.dirname, '../../frontend/inf0983-exam.html'), 'utf8');
 
 vi.mock('../../frontend/src/features/learning/inf0983-exam/exam-api.js', () => ({
   readExamSession: () => ({ token: 'test', user: {} }),
