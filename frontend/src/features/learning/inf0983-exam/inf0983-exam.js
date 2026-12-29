@@ -22,20 +22,37 @@ function mountExam(exam, account) {
     const AUDIO_SOURCE = { bg: "", correct: "", wrong: "" };
     const sounds = { bg: AUDIO_SOURCE.bg ? new Audio(AUDIO_SOURCE.bg) : null, correct: AUDIO_SOURCE.correct ? new Audio(AUDIO_SOURCE.correct) : null, wrong: AUDIO_SOURCE.wrong ? new Audio(AUDIO_SOURCE.wrong) : null };
     if (sounds.bg) { sounds.bg.loop = true; }
-    let masterVolume = 1.0, isMuted = false;
-    function updateAllVolumes() {
-        const vol = isMuted ? 0 : masterVolume;
-        if (sounds.bg) sounds.bg.volume = Math.max(0, Math.min(1, vol * 0.8));
-        if (sounds.correct) sounds.correct.volume = Math.max(0, Math.min(1, vol));
-        if (sounds.wrong) sounds.wrong.volume = Math.max(0, Math.min(1, vol));
-        const muteBtn = document.getElementById('btnMute');
-        if (muteBtn) muteBtn.innerText = (isMuted || masterVolume === 0) ? '🔇' : (masterVolume < 0.5 ? '🔉' : '🔊');
-    }
-    function playSound(type) { if (isMuted) return; try { const s = sounds[type]; if (s) { if (type !== 'bg') s.currentTime = 0; s.play().catch(e => { }); } } catch (e) { console.error("Error playing sound:", e); } }
-    document.getElementById('btnVolDown').onclick = (e) => { e.stopPropagation(); masterVolume = Math.max(0, masterVolume - 0.1); if (masterVolume > 0) isMuted = false; updateAllVolumes(); };
-    document.getElementById('btnVolUp').onclick = (e) => { e.stopPropagation(); masterVolume = Math.min(1, masterVolume + 0.1); isMuted = false; updateAllVolumes(); };
-    document.getElementById('btnMute').onclick = (e) => { e.stopPropagation(); isMuted = !isMuted; updateAllVolumes(); };
-    updateAllVolumes();
+    function playSound(type) { try { const s = sounds[type]; if (s) { if (type !== 'bg') s.currentTime = 0; s.play().catch(e => { }); } } catch (e) { console.error("Error playing sound:", e); } }
+
+    // --- TẢI TIỆN ÍCH ĐỐI CHIẾU (zip do máy chủ dựng sẵn, cần phiên đăng nhập) ---
+    const extBtn = document.getElementById('btnExtDownload');
+    if (extBtn) extBtn.onclick = async (e) => {
+        e.stopPropagation();
+        if (extBtn.disabled) return;
+        const nhac = extBtn.textContent;
+        extBtn.disabled = true;
+        extBtn.textContent = '⏳ Đang tải…';
+        try {
+            const res = await fetch('/api/learning/review-extension/download', { headers: { Authorization: `Bearer ${session.token}` } });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                throw new Error(body.message || `HTTP ${res.status}`);
+            }
+            const url = URL.createObjectURL(await res.blob());
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'bypass-pro.zip';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            extBtn.textContent = '✓ Đã tải';
+        } catch (err) {
+            extBtn.textContent = '✗ ' + err.message;
+        } finally {
+            setTimeout(() => { extBtn.disabled = false; extBtn.textContent = nhac; }, 2500);
+        }
+    };
 
     // --- Game state ---
     let questions = [], currentQuestionIndex = 0, score = 0, timeLeft = 25 * 60, timerInterval;
@@ -215,6 +232,8 @@ function mountExam(exam, account) {
         }
 
         attemptId = data.id;
+        // Extension đọc mã bài thi này (xem lại bài nộp / đối chiếu kho câu hỏi)
+        try { document.body.dataset.bduAttempt = data.id; } catch { /* DOM không bắt buộc */ }
         questions = data.questions.map(q => ({ question: q.text, options: optionKeys.map(key => q.options[key]) }));
         playerFullName = data.name; playerId = data.mssv; playerClass = data.className;
         const savedAnswers = data.answers.map(answer => optionKeys.indexOf(answer));

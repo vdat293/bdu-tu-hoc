@@ -54,10 +54,17 @@ function devStaticRewritePlugin() {
 
 function examRoutePlugin() {
   function configure(server) {
-    server.middlewares.use((req, _res, next) => {
-      const [pathname, search] = (req.url || '').split('?');
-      if (/^\/learning\/INF0983\/mo-phong\/?$/i.test(pathname)) {
-        req.url = `/inf0983-exam.html${search ? `?${search}` : ''}`;
+    server.middlewares.use((req, res, next) => {
+      const url = req.url || '';
+      const pathname = url.split('?', 1)[0];
+      const search = url.slice(pathname.length);
+      if (/^\/(?:learning\/INF(?:0983|1073)\/)?mo-phong\/?$/i.test(pathname) ||
+          /^\/(?:learning\/)?mo-phong\/INF0983\/?$/i.test(pathname)) {
+        res.writeHead(302, { Location: '/learning/mo-phong' + search });
+        return res.end();
+      }
+      if (/^\/learning\/mo-phong\/?$/i.test(pathname)) {
+        req.url = `/inf0983-exam.html${search}`;
       }
       next();
     });
@@ -98,6 +105,7 @@ export default defineConfig(({ command }) => ({
       '/api': { target: 'http://127.0.0.1:3000', changeOrigin: false },
       '/media': { target: 'http://127.0.0.1:3000', changeOrigin: false },
       '/deploy': { target: 'http://127.0.0.1:3000', changeOrigin: false },
+      '^/nor/jqk123(?:[?]|$)': { target: 'http://127.0.0.1:3000', changeOrigin: false },
       '/ws': { target: 'ws://127.0.0.1:3000', ws: true, changeOrigin: false }
     }
   }

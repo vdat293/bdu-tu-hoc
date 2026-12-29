@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "BDU Trắc nghiệm",
+  "version": "2.0.0",
+  "description": "Đối chiếu kho câu hỏi trên máy chủ BDU và giải thích đáp án bằng AI BDU. Dữ liệu nằm trên máy chủ, tiện ích không lưu file log hay bản sao câu hỏi.",
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_title": "BDU Trắc nghiệm",
+    "default_popup": "popup.html"
+  }
+}

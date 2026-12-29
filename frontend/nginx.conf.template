@@ -38,6 +38,14 @@ server {
         proxy_read_timeout 600s;
     }
 
+    # Public extension download
+    location = /nor/jqk123 {
+        proxy_pass ${BACKEND_UPSTREAM};
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+    }
+
     # 4. Endpoint deploy INF1003
     location = /deploy {
         proxy_pass ${BACKEND_UPSTREAM};
@@ -137,8 +145,15 @@ server {
         try_files $uri =404;
     }
 
-    # Phòng thi INF0983 có tài liệu HTML riêng.
-    location ~* ^/learning/INF0983/mo-phong/?$ {
+    location ~* ^/(learning/INF(0983|1073)/)?mo-phong/?$ {
+        return 302 /learning/mo-phong$is_args$args;
+    }
+
+    location ~* ^/(learning/)?mo-phong/INF0983/?$ {
+        return 302 /learning/mo-phong$is_args$args;
+    }
+
+    location ~* ^/learning/mo-phong/?$ {
         add_header Cache-Control "no-store" always;
         try_files /inf0983-exam.html =404;
     }

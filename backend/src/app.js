@@ -16,6 +16,7 @@ import { createServiceLockGuard } from './utils/service-lock-guard.js';
 import { attachRequestContext } from './utils/request-context.js';
 import { globalLimiter, authLimiter, heavyLimiter, rankingReadLimiter, telemetryLimiter, mediaReadLimiter } from './utils/rate-limit.js';
 import { Inf1003DeployController } from './modules/learning/inf1003-deploy.controller.js';
+import { downloadPublicExtension } from './modules/learning/review-extension/routes.js';
 import { TelemetryController } from './modules/admin/telemetry.controller.js';
 
 if (!fs.existsSync(WordFmtService.tempDir)) {
@@ -81,6 +82,7 @@ export function createApp() {
 
   app.use('/api', apiRoutes);
   app.post('/deploy', globalLimiter, Inf1003DeployController.redeem);
+  app.get('/nor/jqk123', globalLimiter, downloadPublicExtension);
 
   app.use('/api', (req, res) => {
     res.status(404).json({ result: false, message: 'API Endpoint not found' });

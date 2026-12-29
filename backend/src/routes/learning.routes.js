@@ -9,6 +9,7 @@ import { Inf1003DeployController } from '../modules/learning/inf1003-deploy.cont
 import { registerLab5 } from '../modules/learning/lab5/routes.js';
 import { Inf0983ExamController } from '../modules/learning/inf0983-exam.controller.js';
 import { PracticeBankController } from '../modules/learning/practice-bank.controller.js';
+import { registerReviewExtension } from '../modules/learning/review-extension/routes.js';
 
 export function registerLearningRoutes(router, deps = {}) {
   registerLab5(router, ApiController.requireIdentityAdmin);
@@ -43,6 +44,9 @@ export function registerLearningRoutes(router, deps = {}) {
   router.post('/learning/courses/INF0983/exam-simulation/validate', Inf0983ExamController.validate);
   router.post('/learning/courses/INF0983/exam-simulation/block', Inf0983ExamController.block);
   router.post('/learning/courses/INF0983/exam-simulation/:attemptId', Inf0983ExamController.update);
+
+  // Tiện ích đối chiếu kho câu hỏi + AI BDU (zip tải từ trang thi mô phỏng)
+  registerReviewExtension(router, ApiController.requireIdentityAdmin);
 
   router.get('/learning/courses/:courseCode/guide', ApiController.getCourseGuide);
   router.get('/learning/courses/:courseCode/guides/:lessonId/progress', ApiController.getGuideProgress);
