@@ -91,6 +91,43 @@
 
   const $ = (selector) => document.querySelector(selector);
   const alertBox = $('#admin-alert');
+  const reviewForm = $('#review-form');
+  async function syncReview(body) {
+    const token = sessionToken;
+    if (!token || !reviewForm) return;
+    const fields = reviewForm.elements;
+    const box = reviewForm.querySelector('fieldset');
+    const status = $('#review-status');
+    box.disabled = true;
+    fields.apiKey.value = '';
+    status.textContent = 'Đang xử lý…';
+    try {
+      const { data } = await BduApi.request('/api/admin/review-extension/ai', {
+        method: body ? 'PUT' : 'GET', token, body
+      });
+      if (token !== sessionToken) return;
+      fields.review_enabled.checked = data.review_enabled;
+      fields.enabled.checked = data.enabled;
+      fields.model.value = data.model;
+      status.textContent = (body ? 'Đã lưu. ' : '') +
+        (data.configured ? 'Đã có khóa DeepSeek.' : 'Chưa cấu hình khóa DeepSeek.');
+      box.disabled = false;
+    } catch (error) {
+      if (token !== sessionToken) return;
+      status.textContent = error.message || 'Không thể đồng bộ. Đóng rồi mở lại mục này để thử lại.';
+      box.disabled = !body;
+    }
+  }
+  $('#review-settings')?.addEventListener('toggle', e => {
+    if (e.target.open) syncReview();
+  });
+  reviewForm?.addEventListener('submit', e => {
+    e.preventDefault();
+    const f = reviewForm.elements;
+    syncReview({ review_enabled: f.review_enabled.checked, enabled: f.enabled.checked,
+      model: f.model.value.trim(), apiKey: f.apiKey.value.trim() });
+  });
+
   const aiForm = $('#lab-ai-form');
   async function syncAI(method = 'GET', body) {
     const token = sessionToken;
@@ -163,6 +200,12 @@
   };
 
   const logout = (message = '', isError = true) => {
+    if (reviewForm) {
+      $('#review-settings').open = false;
+      reviewForm.reset();
+      reviewForm.querySelector('fieldset').disabled = true;
+      $('#review-status').textContent = '';
+    }
     if (aiForm) {
       $('#lab-ai').open = false;
       aiForm.reset();

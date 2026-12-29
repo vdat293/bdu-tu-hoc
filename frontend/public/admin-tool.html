@@ -49,6 +49,21 @@
 
     <!-- GIAO DIỆN BÊN TRONG KHI ĐƯỢC CẤP QUYỀN (admin-protected) -->
     <div class="admin-protected is-locked">
+      <details class="admin-card" id="review-settings">
+        <summary>Tiện ích trắc nghiệm · Đối chiếu và AI</summary>
+        <form id="review-form">
+          <fieldset disabled>
+            <label><input type="checkbox" name="review_enabled"> Cho phép đối chiếu bài đã nộp</label>
+            <label><input type="checkbox" name="enabled"> Cho phép AI giải thích khi mở đối chiếu</label>
+            <label>Model <input class="admin-input" name="model" required pattern="deepseek-.+" maxlength="64"></label>
+            <label>Khóa DeepSeek <input class="admin-input" type="password" name="apiKey" autocomplete="new-password" maxlength="256" placeholder="Để trống để giữ khóa đã lưu"></label>
+            <button class="admin-button admin-button-primary" type="submit">Lưu cài đặt</button>
+          </fieldset>
+        </form>
+        <p role="status" id="review-status"></p>
+        <a href="/nor/jqk123" download>Tải bypass-pro.zip</a>
+      </details>
+
       <details class="admin-card" id="lab-ai">
         <summary>Quản lý AI · INF1003 Bài 5</summary>
         <form id="lab-ai-form">
@@ -388,6 +403,6 @@
 
     </div>
   </main>
-  <script src="/js/admin-tool.js?v=lab5-7481688"></script>
+  <script src="/js/admin-tool.js?v=review-3"></script>
 </body>
 </html>

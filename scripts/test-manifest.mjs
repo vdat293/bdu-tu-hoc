@@ -1,6 +1,7 @@
 import path from 'node:path';
 
 export const SAFE_NODE_TESTS = [
+  'test-review-extension.mjs',
   'guide-local-bootstrap.test.mjs',
   'test-environment.test.mjs',
   'test-load-env-isolation.test.mjs',

@@ -1,43 +1,9 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
-<head>
-    <meta charset="utf-8">
-    <title>BDU Trắc nghiệm</title>
-    <link rel="stylesheet" href="popup.css">
-    <script src="popup.js" defer></script>
-</head>
-<body>
-    <main id="home">
-        <header>
-            <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
-                <rect x="1" y="1" width="30" height="30" rx="9"/>
-                <path d="m8.5 16 5.3 5.3 9.7-10.6"/>
-            </svg>
-            <h1>BDU Trắc nghiệm</h1>
-        </header>
-
-        <p id="status" role="status" aria-live="polite">Đang kết nối với tab…</p>
-
-        <label class="field" for="attemptId">
-            <span>Mã bài thi (đã nộp)</span>
-            <input id="attemptId" type="text" spellcheck="false" autocomplete="off"
-                   placeholder="Tự nhận từ trang thi mô phỏng">
-        </label>
-
-        <button type="button" id="compare" disabled>Đối chiếu kho câu hỏi</button>
-
-        <small id="note">Câu hỏi và đáp án đối chiếu trực tiếp với kho chung trên máy chủ BDU. AI giải thích dùng khóa “AI BDU” do quản trị viên cấu hình trên website.</small>
-    </main>
-
-    <section id="result" hidden>
-        <header>
-            <button type="button" id="back" aria-label="Quay lại" title="Quay lại">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
-            </button>
-            <h1 id="resultTitle">Kết quả đối chiếu</h1>
-        </header>
-        <div id="list"></div>
-        <p id="explain" role="status" aria-live="polite"></p>
-    </section>
-</body>
+<meta charset="utf-8">
+<title>BDU Trắc nghiệm</title>
+<link rel="stylesheet" href="popup.css">
+<p role="status">Đang mở bảng đối chiếu…</p>
+<a href="https://sv.bdu.io.vn/learning/mo-phong" target="_blank" rel="noopener">Mở trang mô phỏng</a>
+<script src="popup.js"></script>
 </html>

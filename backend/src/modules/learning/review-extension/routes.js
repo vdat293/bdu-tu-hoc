@@ -35,7 +35,14 @@ async function submitted(account, id) {
   return rows[0].questions.map(bankRow);
 }
 
+async function checkReview() {
+  const { rows: [config] } = await query('SELECT review_enabled, enabled AND secret IS NOT NULL AS ai FROM review_extension_ai WHERE id=1');
+  if (!config?.review_enabled) reject(503, 'Quản trị viên đang tạm dừng tính năng đối chiếu.');
+  return config;
+}
+
 async function compare(req, account) {
+  await checkReview();
   const questions = await submitted(account, req.body?.id);
   return transaction(async db => {
     const inserted = await db.query(`INSERT INTO review_extension_questions (fingerprint,question,choices,answer)
@@ -47,13 +54,14 @@ async function compare(req, account) {
     const answers = new Map(saved.rows.map(row => [row.fingerprint, row.answer]));
     const fresh = new Set(inserted.rows.map(row => row.fingerprint));
     return questions.map(q => ({
-      question: q.question, choices: q.choices, answer: q.answer,
+      question: q.question, choices: q.choices, answer: q.answer, bankAnswer: answers.get(q.fingerprint),
       status: fresh.delete(q.fingerprint) ? 'Đã thêm' : answers.get(q.fingerprint) === q.answer ? 'Trùng khớp' : 'Khác đáp án'
     }));
   });
 }
 
 async function explain(req, account) {
+  await checkReview();
   const questions = await submitted(account, req.body?.id);
   const index = req.body?.index;
   if (!Number.isInteger(index) || !questions[index]) reject(400, 'Chọn câu cần giải thích.');
@@ -111,18 +119,38 @@ function endpoint(fn, admin = false) {
 
 export function registerReviewExtension(router, admin) {
   const root = '/learning/review-extension';
+  // These are normal same-origin web pages, never executed in the extension.
+  for (const [path, file] of [['/panel', 'panel.html'], ['/panel.js', 'panel.js'], ['/panel.css', 'panel.css']]) {
+    router.get(root + path, async (_req, res, next) => {
+      try {
+        res.set({
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'self'; frame-ancestors 'self'; object-src 'none'; base-uri 'none'",
+          'X-Content-Type-Options': 'nosniff'
+        }).type(file.split('.')[1]).send(await readFile(new URL('./web/' + file, import.meta.url)));
+      } catch (error) { next(error); }
+    });
+  }
+  router.get(root + '/config', endpoint(async () => {
+    const { ai } = await checkReview();
+    const { version } = JSON.parse(await readFile(new URL('./client/manifest.json', import.meta.url), 'utf8'));
+    return { version, ai };
+  }));
   router.get(root + '/download', endpoint(extensionZip));
   router.post(root + '/compare', endpoint(compare));
   router.post(root + '/explain', endpoint(explain));
   const path = '/admin/review-extension/ai';
-  const settings = async () => (await query('SELECT enabled,model,secret IS NOT NULL AS configured FROM review_extension_ai WHERE id=1')).rows[0];
+  const settings = async () => (await query('SELECT enabled,review_enabled,model,secret IS NOT NULL AS configured FROM review_extension_ai WHERE id=1')).rows[0];
   router.get(path, admin, endpoint(settings, true));
   router.put(path, admin, endpoint(async req => {
     const { apiKey, model, enabled } = req.body || {};
     if (typeof enabled !== 'boolean' || typeof model !== 'string' || !/^deepseek-[\w.-]{1,55}$/.test(model) ||
         typeof apiKey !== 'string' || (apiKey && !/^[!-~]{12,256}$/.test(apiKey))) reject(400, 'Kiểm tra khóa và model DeepSeek.');
-    const result = await query(`UPDATE review_extension_ai SET secret=coalesce($1,secret),model=$2,enabled=$3
-      WHERE id=1 AND (NOT $3 OR coalesce($1,secret) IS NOT NULL)`, [apiKey ? seal(apiKey) : null, model, enabled]);
+    const { review_enabled } = req.body;
+    if (review_enabled !== undefined && typeof review_enabled !== 'boolean') reject(400, 'Kiểm tra trạng thái đối chiếu.');
+    const result = await query(`UPDATE review_extension_ai SET secret=coalesce($1,secret),model=$2,enabled=$3,
+      review_enabled=coalesce($4,review_enabled)
+      WHERE id=1 AND (NOT $3 OR coalesce($1,secret) IS NOT NULL)`, [apiKey ? seal(apiKey) : null, model, enabled, review_enabled]);
     if (!result.rowCount) reject(400, 'Nhập khóa trước khi bật AI.');
     return settings();
   }, true));
