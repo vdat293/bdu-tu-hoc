@@ -1,27 +1,31 @@
 // Runs in Chrome's isolated world. The website handles its own session and data.
-// Giao diện theo project cũ: hai công tắc (bypass + auto) và mục cấu hình riêng.
+// Lần đầu mở: hỏi chọn API key (khóa trường BDU hoặc khóa riêng DeepSeek).
+// Không có mục cấu hình riêng — đổi khóa qua nút "Đổi khóa".
 
 const byId = id => document.getElementById(id);
+const setup = byId('setup');
+const chonNguon = byId('chonNguon');
+const nhapKey = byId('nhapKey');
 const home = byId('home');
-const form = byId('settings');
-const configBtn = byId('config');
 const enabled = byId('enabled');
-const confirmOff = byId('confirmOff');
 const auto = byId('autoSolve');
-const provider = byId('provider');
 const apiKey = byId('apiKey');
 const model = byId('model');
 const save = byId('save');
-const back = byId('back');
+const back = byId('quayLai');
 const statusEl = byId('status');
 const ORIGIN = 'https://sv.bdu.io.vn';
 const VERSION = chrome.runtime.getManifest().version;
+const NGUON = { bdu: 'Khóa trường (BDU)', deepseek: 'Khóa riêng (DeepSeek)' };
+let nguonDangChon = 'bdu';
 let settings = {};
 let trangThaiTab = null;
 
-const KEY_HOP_LE = key => provider.value === 'bdu'
+const KEY_HOP_LE = (nguon, key) => nguon === 'bdu'
     ? /^bdu_[a-f0-9]{64}$/.test(key)
-    : /^sk-[!-~]+$/.test(key);
+    : nguon === 'deepseek'
+        ? /^sk-[!-~]+$/.test(key)
+        : false;
 
 function report(message = '', state = 'idle') {
     statusEl.dataset.state = state;
@@ -29,14 +33,45 @@ function report(message = '', state = 'idle') {
     statusEl.title = message;
 }
 
+// ---- Màn hình ----
+function hienThi() {
+    const coKey = KEY_HOP_LE(settings.provider, settings[settings.provider] || '');
+    setup.hidden = coKey;
+    home.hidden = !coKey;
+    if (!coKey) {
+        chonNguon.hidden = false;
+        nhapKey.hidden = true;
+    }
+    byId('ver').textContent = VERSION;
+    byId('verHome').textContent = VERSION + ' · ' + NGUON[settings.provider] || '';
+    renderStatus();
+}
+
+function hienNhapKey(nguon) {
+    nguonDangChon = nguon;
+    chonNguon.hidden = true;
+    nhapKey.hidden = false;
+    byId('tieuDeNguon').textContent = NGUON[nguon];
+    apiKey.value = '';
+    apiKey.placeholder = nguon === 'bdu' ? 'bdu_…' : 'sk-…';
+    byId('modelRow').hidden = byId('model').hidden = nguon !== 'deepseek';
+    byId('layKhoaBdu').hidden = nguon !== 'bdu';
+    byId('note').textContent = nguon === 'bdu'
+        ? 'Bấm "Lấy khóa BDU" bên dưới, đăng nhập sv.bdu.io.vn rồi tạo khóa bdu_… và dán vào đây. Dùng kho câu hỏi chung + AI của trường.'
+        : 'Dán khóa sk-… cá nhân. Tiện ích gọi thẳng DeepSeek, không cần đăng nhập BDU.';
+    apiKey.focus();
+}
+
 // ---- Trạng thái tự chọn trên tab ----
 function renderStatus() {
-    if (!enabled.checked) return report('Tiện ích tắt · Bypass anti-cheat đang OFF');
-    if (!auto.checked) return report('Auto tắt · Bypass anti-cheat đang ON');
-    if (trangThaiTab?.error) return report(trangThaiTab.error, 'error');
-    if (!trangThaiTab) return report('Auto bật · Chưa kết nối tab', 'pending');
-    if (trangThaiTab.running) return report(trangThaiTab.message || 'Đang chạy…', trangThaiTab.message?.includes('Đã chọn') ? 'success' : 'pending');
-    report(trangThaiTab.message || 'Auto bật · Chưa chạy trên tab này', 'idle');
+    if (!home.hidden) {
+        if (!enabled.checked) return report('Tiện ích tắt · Bypass anti-cheat đang OFF');
+        if (!auto.checked) return report('Auto tắt · Bypass anti-cheat đang ON');
+        if (trangThaiTab?.error) return report(trangThaiTab.error, 'error');
+        if (!trangThaiTab) return report('Auto bật · Chưa kết nối tab', 'pending');
+        if (trangThaiTab.running) return report(trangThaiTab.message || 'Đang chạy…', trangThaiTab.message?.includes('Đã chọn') ? 'success' : 'pending');
+        report(trangThaiTab.message || 'Auto bật · Chưa chạy trên tab này', 'idle');
+    }
 }
 
 async function run(func, ...args) {
@@ -47,22 +82,22 @@ async function run(func, ...args) {
 }
 
 async function pollStatus() {
-    if (!enabled.checked || !auto.checked) return;
+    if (home.hidden || !enabled.checked || !auto.checked) return;
     trangThaiTab = await run(() => globalThis.bduReader?.state || null).catch(() => null);
     renderStatus();
 }
 
 async function batAuto() {
-    const key = settings[provider.value];
-    if (!KEY_HOP_LE(key || '')) {
+    const key = settings[settings.provider];
+    if (!KEY_HOP_LE(settings.provider, key || '')) {
         auto.checked = false;
-        report('Chưa có API key hợp lệ · Mở cấu hình để nhập', 'error');
+        report('Chưa có API key hợp lệ.', 'error');
         return;
     }
     try {
         await chrome.scripting.executeScript({ target: { tabId: (await chrome.tabs.query({ active: true, currentWindow: true }))[0].id }, files: ['reader.js'] });
-        trangThaiTab = await run(source => globalThis.bduReader.start(source), provider.value);
-    } catch (error) {
+        trangThaiTab = await run(source => globalThis.bduReader.start(source), settings.provider);
+    } catch {
         trangThaiTab = { error: 'Không chạy được trên tab này.' };
     }
     renderStatus();
@@ -75,7 +110,7 @@ async function tatAuto() {
 
 // ---- Công tắc ----
 function updateControls(busy = false) {
-    enabled.disabled = configBtn.disabled = busy;
+    enabled.disabled = busy;
     auto.disabled = busy || !enabled.checked;
     byId('autoHint').textContent = enabled.checked ? 'Chọn đáp án bằng AI' : 'Tạm dừng khi tiện ích tắt';
     renderStatus();
@@ -106,61 +141,6 @@ async function saveSwitch(toggle) {
     }
 }
 
-// ---- Mục cấu hình riêng ----
-function updateNote() {
-    byId('note').textContent = provider.value === 'bdu'
-        ? 'Gửi câu và lựa chọn tới BDU để tra kho chung. Cần khóa bdu_… tạo từ mục “Bài đã nộp · Lấy khóa BDU”.'
-        : 'Gửi câu và lựa chọn trực tiếp đến DeepSeek bằng khóa sk-… cá nhân. Không cần đăng nhập BDU.';
-    byId('modelRow').hidden = byId('model').hidden = provider.value !== 'deepseek';
-}
-
-async function openSettings() {
-    report();
-    updateControls(true);
-    try {
-        provider.value = settings.provider || 'bdu';
-        model.value = settings.model || 'deepseek-chat';
-        apiKey.value = '';
-        apiKey.placeholder = settings[provider.value] ? 'Đã lưu · nhập để thay khóa' : 'Nhập một lần';
-        updateNote();
-        home.hidden = true;
-        form.hidden = false;
-        back.focus();
-    } finally {
-        updateControls();
-    }
-}
-
-function closeSettings() {
-    form.hidden = true;
-    apiKey.value = '';
-    home.hidden = false;
-    report();
-    configBtn.focus();
-}
-
-form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (save.disabled) return;
-    const key = apiKey.value.trim() || settings[provider.value];
-    if (!KEY_HOP_LE(key || '')) return report('Khóa không đúng định dạng cho nguồn đã chọn.', 'error');
-    save.disabled = back.disabled = true;
-    try {
-        settings = { ...settings, provider: provider.value, model: model.value.trim() || 'deepseek-chat', [provider.value]: key };
-        await chrome.storage.local.set({
-            provider: settings.provider,
-            model: settings.model,
-            [provider.value]: key
-        });
-        closeSettings();
-        report('Đã lưu cấu hình API.', 'success');
-    } catch {
-        report('Không lưu được cấu hình. Vui lòng thử lại.', 'error');
-    } finally {
-        save.disabled = back.disabled = false;
-    }
-});
-
 // ---- Bài đã nộp / lấy khóa BDU ----
 function openReview(origin, version) {
     if (location.origin !== origin) return false;
@@ -185,45 +165,55 @@ function openReview(origin, version) {
     return true;
 }
 
-byId('review').onclick = async () => {
+async function moLayKhoaBdu() {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.url?.startsWith(ORIGIN + '/')) {
+    if (tab?.url?.startsWith(ORIGIN + '/')) {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: openReview, args: [ORIGIN, VERSION] });
+        window.close();
+    } else {
         await chrome.tabs.create({ url: ORIGIN + '/api/learning/review-extension/panel#' + VERSION });
-        return;
     }
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: openReview, args: [ORIGIN, VERSION] });
-    window.close();
-};
+}
 
+byId('chonBdu').addEventListener('click', () => hienNhapKey('bdu'));
+byId('chonDeepseek').addEventListener('click', () => hienNhapKey('deepseek'));
+back.addEventListener('click', () => { nhapKey.hidden = true; chonNguon.hidden = false; });
+byId('layKhoaBdu').addEventListener('click', moLayKhoaBdu);
+
+nhapKey.addEventListener('submit', async event => {
+    event.preventDefault();
+    const key = apiKey.value.trim();
+    if (!KEY_HOP_LE(nguonDangChon, key)) {
+        return report(nguonDangChon === 'bdu' ? 'Khóa phải dạng bdu_… (64 ký tự hex).' : 'Khóa phải dạng sk-…', 'error');
+    }
+    save.disabled = back.disabled = true;
+    try {
+        settings = { ...settings, provider: nguonDangChon, model: model.value.trim() || 'deepseek-chat', [nguonDangChon]: key };
+        await chrome.storage.local.set({ provider: settings.provider, model: settings.model, [nguonDangChon]: key });
+        hienThi();
+        report('Đã lưu khóa. Bật công tắc để bắt đầu.', 'success');
+    } catch {
+        report('Không lưu được khóa. Vui lòng thử lại.', 'error');
+    } finally {
+        save.disabled = back.disabled = false;
+    }
+});
+
+// ---- Đổi khóa: xóa cả hai nguồn rồi quay lại màn chọn lần đầu ----
 byId('clear').onclick = async () => {
-    const nguon = provider.value;
-    await chrome.storage.local.remove(nguon);
-    settings = { ...settings, [nguon]: undefined };
-    report('Đã xóa khóa trên máy này.', 'success');
+    await chrome.storage.local.remove(['bdu', 'deepseek', 'provider']);
+    settings = { ...settings, bdu: undefined, deepseek: undefined, provider: undefined };
+    hienThi();
 };
 
-// ---- Sự kiện ----
+// ---- Sự kiện công tắc ----
 enabled.addEventListener('change', () => {
     if (enabled.checked) return saveSwitch(enabled);
     enabled.checked = true;
-    confirmOff.showModal();
-});
-byId('cancelOff').addEventListener('click', () => confirmOff.close());
-byId('turnOff').addEventListener('click', () => {
-    confirmOff.close();
-    enabled.checked = false;
+    // Không còn dialog xác nhận: tắt nhanh, badge về OFF
     saveSwitch(enabled);
 });
 auto.addEventListener('change', () => saveSwitch(auto));
-configBtn.addEventListener('click', openSettings);
-back.addEventListener('click', closeSettings);
-provider.addEventListener('change', updateNote);
-document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !form.hidden && !back.disabled) {
-        event.preventDefault();
-        closeSettings();
-    }
-});
 
 // ---- Khởi động ----
 async function loadSwitches() {
@@ -231,7 +221,7 @@ async function loadSwitches() {
         settings = await chrome.storage.local.get(['enabled', 'autoSolve', 'provider', 'bdu', 'deepseek', 'model']);
         enabled.checked = settings.enabled !== false;
         auto.checked = settings.autoSolve === true;
-        byId('ver').textContent = VERSION;
+        hienThi();
         updateControls();
         pollStatus();
         setInterval(pollStatus, 1200);

@@ -100,6 +100,27 @@ select, #apiKey { margin-bottom: 16px; }
 footer { display: flex; gap: 6px; margin-top: 12px; }
 footer button { width: auto; flex: auto; }
 #update { display: block; margin-top: 10px; color: #ffb45c; font-weight: 600; }
+
+/* ---- Màn chọn nguồn API key lần đầu ---- */
+.moDau { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.luaChon {
+    display: block;
+    text-align: left;
+    margin-bottom: 10px;
+    padding: 13px 14px;
+}
+.luaChon strong { display: block; font-size: 15px; margin-bottom: 3px; }
+.luaChon small { margin-top: 0; }
+#nhapKey header { margin-bottom: 12px; }
+#quayLai {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    flex: none;
+}
+#layKhoaBdu { margin-top: 10px; }
 dialog {
     width: 316px;
     padding: 18px;

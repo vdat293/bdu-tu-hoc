@@ -1,7 +1,9 @@
 /* global Audio, Option, history, location, requestAnimationFrame, screen */
 import { createExamApi, readExamSession } from './exam-api.js';
 
-const PRACTICE_PATH = '/learning/INF0983/practice';
+const fromCourse = document.referrer && new URL(document.referrer);
+const fromNlp = fromCourse.origin === location.origin && /^\/learning\/INF1073(?:\/practice)?\/?$/i.test(fromCourse.pathname);
+const PRACTICE_PATH = fromNlp ? '/learning/INF1073/practice' : '/learning/INF0983/practice';
 
 const session = readExamSession();
 if (session) mountExam(createExamApi(session.token), session.user);
@@ -13,8 +15,8 @@ function mountExam(exam, account) {
         || window.matchMedia('(pointer: coarse)').matches;
     let monThiList = [];
     let attemptId, savedAttempt, lockSeconds = 10;
-    const courseCode = 'INF0983';
-    const courseName = 'Nhập môn Khoa học Dữ liệu';
+    let antiCheatEnabled = false;
+    const courseName = 'Nhập môn khoa học dữ liệu';
     const optionKeys = ['A', 'B', 'C', 'D'];
     const pendingSubmissionKey = `bdu-inf0983-submit:${account?.mssv || ''}`;
 
@@ -23,6 +25,15 @@ function mountExam(exam, account) {
     const sounds = { bg: AUDIO_SOURCE.bg ? new Audio(AUDIO_SOURCE.bg) : null, correct: AUDIO_SOURCE.correct ? new Audio(AUDIO_SOURCE.correct) : null, wrong: AUDIO_SOURCE.wrong ? new Audio(AUDIO_SOURCE.wrong) : null };
     if (sounds.bg) { sounds.bg.loop = true; }
     function playSound(type) { try { const s = sounds[type]; if (s) { if (type !== 'bg') s.currentTime = 0; s.play().catch(e => { }); } } catch (e) { console.error("Error playing sound:", e); } }
+
+    // --- HƯỚNG DẪN CÀI TIỆN ÍCH (nút con mắt) ---
+    const huongDan = document.getElementById('huongDan');
+    const btnGuide = document.getElementById('btnExtGuide');
+    if (btnGuide && huongDan) {
+        btnGuide.onclick = (e) => { e.stopPropagation(); huongDan.hidden = false; };
+        huongDan.onclick = (e) => { if (e.target === huongDan) huongDan.hidden = true; };
+        document.getElementById('dongHuongDan').onclick = () => { huongDan.hidden = true; };
+    }
 
     // --- TẢI TIỆN ÍCH ĐỐI CHIẾU (zip do máy chủ dựng sẵn, cần phiên đăng nhập) ---
     const extBtn = document.getElementById('btnExtDownload');
@@ -150,15 +161,30 @@ function mountExam(exam, account) {
             .then(config => {
                 savedAttempt = config.attempt;
                 lockSeconds = config.lockSeconds ?? lockSeconds;
+                antiCheatEnabled = Boolean(config.antiCheatEnabled);
                 prepareIdentityForm(config.identity);
-                const mon = { ma_mon: courseCode, ten_mon: courseName, tong_so_cau: config.total, thoi_gian_phut: config.durationSeconds / 60 };
-                monThiList = [mon];
+                monThiList = (config.modes ?? [{ ...config, id: 'standard' }]).map(mode => ({
+                    ma_mon: mode.id,
+                    ten_mon: mode.id === 'exercises' ? `${courseName} (Bài tập)` : courseName,
+                    tong_so_cau: mode.total,
+                    thoi_gian_phut: mode.durationSeconds / 60
+                }));
                 examSelect.innerHTML = '';
-                examSelect.add(new Option(mon.ten_mon, mon.ma_mon));
+                monThiList.forEach(mon => examSelect.add(new Option(mon.ten_mon, mon.ma_mon)));
+                const unavailable = new Option('Xử lý ngôn ngữ tự nhiên (chưa khả thi)', '');
+                unavailable.disabled = true;
+                examSelect.add(unavailable);
+                syncActiveExam();
                 capNhatMonDangChon();
-                if (savedAttempt?.lockRemainingMs > 0) lockScreenAndReport(savedAttempt.violation);
+                if (antiCheatEnabled && savedAttempt?.lockRemainingMs > 0) lockScreenAndReport(savedAttempt.violation);
             })
             .catch(e => { loadingStatus.textContent = 'Lỗi tải danh sách môn thi: ' + e.message; loadingStatus.style.color = '#dc3545'; });
+    }
+
+    function syncActiveExam() {
+        examSelect.disabled = savedAttempt?.status === 'active';
+        if (examSelect.disabled) examSelect.value = savedAttempt.mode ?? 'standard';
+        startButton.textContent = examSelect.disabled ? 'TIẾP TỤC' : 'BẮT ĐẦU';
     }
 
     async function validateStudentInfo() {
@@ -177,8 +203,11 @@ function mountExam(exam, account) {
         try {
             const config = await getExamConfig(info);
             if (!stillCurrent() || cheatingLocked) return;
-            if (config.attempt?.lockRemainingMs > 0) { lockScreenAndReport(config.attempt.violation); return; }
+            antiCheatEnabled = Boolean(config.antiCheatEnabled);
+            if (antiCheatEnabled && config.attempt?.lockRemainingMs > 0) { lockScreenAndReport(config.attempt.violation); return; }
             savedAttempt = config.attempt;
+            syncActiveExam();
+            capNhatMonDangChon();
             verifiedIdentity = config.identity;
             validationMessageDiv.textContent = '✓ Thông tin hợp lệ.';
             validationMessageDiv.className = 'validation-success';
@@ -205,16 +234,21 @@ function mountExam(exam, account) {
         }
 
         // Điện thoại: vào toàn màn hình ngay trong thao tác chạm (trình duyệt chỉ cho phép lúc này)
-        if (IS_MOBILE) vaoToanManHinh();
+        if (IS_MOBILE && antiCheatEnabled) vaoToanManHinh();
 
         startButton.disabled = true;
         loadingStatus.textContent = 'Đang tạo đề thi...'; loadingStatus.style.color = '#007bff';
         let data;
         try {
             const resumeId = savedAttempt?.status === 'active' ? savedAttempt.id : null;
-            data = await exam.start(verifiedIdentity, resumeId);
+            examSelect.disabled = true;
+            data = await exam.start({ ...verifiedIdentity, mode: mon.ma_mon }, resumeId);
+            if (data.status === 'active' && data.mode && data.mode !== mon.ma_mon) {
+                examSelect.value = data.mode;
+                capNhatMonDangChon();
+            }
             if (cheatingLocked) return;
-            if (data.status === 'invalidated') { thoatToanManHinh(); lockScreenAndReport(data.violation); return; }
+            if (antiCheatEnabled && data.status === 'invalidated') { thoatToanManHinh(); lockScreenAndReport(data.violation); return; }
             if (data.status === 'submitted') {
                 showResultMessage(data.correct, data.total, data);
                 showScreen(resultScreen);
@@ -224,6 +258,7 @@ function mountExam(exam, account) {
             }
         } catch (e) {
             thoatToanManHinh();
+            syncActiveExam();
             if (e.code === 'EXAM_IDENTITY_MISMATCH') verifiedIdentity = null;
             const message = e.name === 'TypeError' || e.name === 'AbortError' ? 'Lỗi kết nối đến máy chủ.' : e.message;
             loadingStatus.textContent = '✗ ' + message; loadingStatus.style.color = '#dc3545';
@@ -263,7 +298,8 @@ function mountExam(exam, account) {
 
         capNhatSoCauDaLam(); feedbackElement.textContent = '';
         showScreen(gameScreen);
-        batHinhMo(); giuManHinhSang(); batBayNutBack(); ghiNhanKichThuocBanDau();
+        batHinhMo(); giuManHinhSang();
+        if (antiCheatEnabled) { batBayNutBack(); ghiNhanKichThuocBanDau(); }
         if (timeLeft <= 0) { endGame(); return; }
         loadQuestion(); if (!window._isEnding) startTimer(data.remainingMs); playSound('bg');
         if (data.resumed || savedAttempt?.status === 'active') { feedbackElement.textContent = `Tiếp tục bài thi: đã làm ${userAnswers.filter(a => a).length}/${questions.length} câu`; feedbackElement.classList.remove('correct', 'wrong'); }
@@ -376,7 +412,7 @@ function mountExam(exam, account) {
     function vuaKhungCauHoi() {
         const khung = document.getElementById('questionContainer');
         const hinh = document.getElementById('questionImage');
-        const nutDapAn = optionsContainer.querySelectorAll('.option-button');
+        const nutDapAn = Array.from(optionsContainer.querySelectorAll('.option-button'));
         khung.scrollTop = 0;
         khung.classList.remove('con-cuon');
         hinh.style.maxHeight = '';
@@ -387,15 +423,34 @@ function mountExam(exam, account) {
             questionText.style.fontSize = co + 'px';
             nutDapAn.forEach(b => { b.style.fontSize = co + 'px'; b.style.padding = co >= 20 ? '' : '10px 12px'; });
         };
-        if (window.matchMedia('(max-width: 760px), (pointer: coarse)').matches) return; // điện thoại: giữ cỡ chữ theo CSS
-        datCo(24);
+        optionsContainer.classList.remove('single-column');
+        if (boCucDiDong.matches) {
+            questionText.style.fontSize = '';
+            nutDapAn.forEach(b => { b.style.fontSize = ''; b.style.padding = ''; });
+            return;
+        }
+        let coChu = 24;
+        datCo(coChu);
+        // Đo trước khi ngắt dòng để cả bốn đáp án dùng cùng một bố cục.
+        nutDapAn.forEach(b => b.style.whiteSpace = 'nowrap');
+        const quaRong = () => nutDapAn.some(b => b.scrollWidth > b.clientWidth);
+        if (quaRong()) {
+            optionsContainer.classList.add('single-column');
+            while (coChu > 18 && quaRong()) datCo(--coChu);
+        }
+        nutDapAn.forEach(b => b.style.whiteSpace = '');
         const tran = () => khung.scrollHeight > khung.clientHeight + 1;
-        for (let co = 23; co >= 16 && tran(); co--) datCo(co);
+        while (coChu > 16 && tran()) datCo(--coChu);
         if (hinh.style.display !== 'none') {
             for (let cao = 240; cao >= 120 && tran(); cao -= 20) hinh.style.maxHeight = cao + 'px';
         }
         if (tran()) khung.classList.add('con-cuon');
     }
+
+    const boCucDiDong = window.matchMedia('(max-width: 760px), (pointer: coarse)');
+    boCucDiDong.addEventListener('change', () => {
+        if (gameScreen.classList.contains('active')) vuaKhungCauHoi();
+    });
 
     function selectOption(selectedIndex, button) { if (questionAnswered || window._isEnding || cheatingLocked) return; selectedOption = selectedIndex; document.querySelectorAll('.option-button').forEach(btn => btn.classList.remove('selected')); button.classList.add('selected'); checkAnswer(); }
 
@@ -498,6 +553,7 @@ function mountExam(exam, account) {
                 heading.className = !selectedAnswer ? 'blank' : isCorrect ? 'correct' : 'wrong';
                 heading.textContent = `Câu ${index + 1} · ${status}`;
                 const question = document.createElement('p');
+                question.style.whiteSpace = 'pre-line';
                 question.textContent = text;
                 item.append(heading, question);
                 if (selectedAnswer && !isCorrect) {
@@ -579,6 +635,7 @@ function mountExam(exam, account) {
     checkInfoButton.addEventListener('click', validateStudentInfo);
     examSelect.addEventListener('change', capNhatMonDangChon);
     for (const link of document.querySelectorAll('.practice-return')) {
+        link.href = PRACTICE_PATH;
         link.addEventListener('click', event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             leaving = true;
@@ -598,8 +655,8 @@ function mountExam(exam, account) {
     loadMonThi();
     window.addEventListener('load', () => showScreen(startScreen));
     // Chặn menu nhấn giữ (lưu hình, sao chép, Google Lens...) và kéo thả
-    document.addEventListener('contextmenu', e => e.preventDefault());
-    document.addEventListener('dragstart', e => e.preventDefault());
+    document.addEventListener('contextmenu', e => { if (antiCheatEnabled) e.preventDefault(); });
+    document.addEventListener('dragstart', e => { if (antiCheatEnabled) e.preventDefault(); });
 
     // ===== BẢO MẬT NÂNG CAO =====
     let isExamStarted = false, cheatingLocked = false;
@@ -668,13 +725,13 @@ function mountExam(exam, account) {
     }
 
     function viPham(violation, reason) {
-        if (cheatingLocked || window._isEnding || leaving) return;
+        if (!antiCheatEnabled || cheatingLocked || window._isEnding || leaving) return;
         lockScreenAndReport(violation, reason, true);
     }
 
     // Trên điện thoại chỉ xét khi đang thi: trước giờ thi, bàn phím ảo / hộp chọn lớp của hệ thống
     // cũng làm trang mất focus và gây cấm oan.
-    function boQuaTruocGioThi() { return IS_MOBILE && !isExamStarted; }
+    function boQuaTruocGioThi() { return !antiCheatEnabled || (IS_MOBILE && !isExamStarted); }
 
     document.addEventListener("visibilitychange", function () {
         if (boQuaTruocGioThi()) return;
@@ -691,6 +748,7 @@ function mountExam(exam, account) {
     // Máy tính: phát hiện DevTools qua chênh lệch kích thước.
     // Điện thoại không có DevTools, và thanh địa chỉ / bàn phím ảo làm chênh lệch này => báo nhầm, nên bỏ qua.
     setInterval(function () {
+        if (!antiCheatEnabled) return;
         if (IS_MOBILE) { kiemTraKichThuocMobile(); return; }
         if (cheatingLocked || window._isEnding) return;
         const threshold = 160;
@@ -726,6 +784,7 @@ function mountExam(exam, account) {
         try { const p = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (p && p.catch) p.catch(() => { }); } catch { /* Browser support is optional. */ }
     }
     function xuLyDoiToanManHinh() {
+        if (!antiCheatEnabled) return;
         const dangFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
         if (dangFull) { daVaoToanManHinh = true; ghiNhanKichThuocBanDau(); return; }
         if (daVaoToanManHinh && isExamStarted && IS_MOBILE) { daVaoToanManHinh = false; viPham('fullscreen'); }
@@ -736,7 +795,7 @@ function mountExam(exam, account) {
     // ----- Nút / cử chỉ Quay lại (Back) trong lúc thi -----
     function batBayNutBack() { try { history.pushState({ dangThi: true }, '', location.href); } catch { /* Browser support is optional. */ } }
     window.addEventListener('popstate', function () {
-        if (!isExamStarted || window._isEnding || cheatingLocked) return;
+        if (!antiCheatEnabled || !isExamStarted || window._isEnding || cheatingLocked) return;
         batBayNutBack();
         viPham('back');
     });
@@ -785,7 +844,7 @@ function mountExam(exam, account) {
     }
 
     document.addEventListener("keydown", function (e) {
-        if (window._isEnding || e.target.closest?.('.cheating-overlay button, .cheating-overlay a')) return;
+        if (!antiCheatEnabled || window._isEnding || e.target.closest?.('.cheating-overlay button, .cheating-overlay a')) return;
         if (cheatingLocked) {
             if (e.key !== 'Tab') e.preventDefault();
             return;
@@ -798,9 +857,9 @@ function mountExam(exam, account) {
         }
     });
 
-    document.addEventListener("copy", e => e.preventDefault());
-    document.addEventListener("paste", e => e.preventDefault());
-    document.addEventListener("cut", e => e.preventDefault());
+    document.addEventListener("copy", e => { if (antiCheatEnabled) e.preventDefault(); });
+    document.addEventListener("paste", e => { if (antiCheatEnabled) e.preventDefault(); });
+    document.addEventListener("cut", e => { if (antiCheatEnabled) e.preventDefault(); });
 
 
     // ================== PHÁT HIỆN REFRESH / ĐÓNG TAB ==================

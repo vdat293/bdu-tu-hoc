@@ -306,6 +306,7 @@
             flex: 0 1 auto;
             min-height: 0;
             overflow-y: auto;
+            overflow-wrap: anywhere;
         }
 
         #questionContainer::-webkit-scrollbar {
@@ -347,11 +348,18 @@
 
         #optionsContainer {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 15px;
         }
 
+        #optionsContainer.single-column {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 10px;
+        }
+
         .option-button {
+            min-width: 0;
+            overflow-wrap: anywhere;
             background: linear-gradient(135deg, #f0f8ff, #e0f2ff);
             border: 2px solid #007bff;
             border-radius: 12px;
@@ -600,6 +608,8 @@
 
         .chon-mon #examSelect {
             margin: 0;
+            max-width: 610px;
+            min-width: 0;
         }
 
         .nhan-chon-mon {
@@ -751,6 +761,51 @@
             margin-top: 8px;
         }
 
+        /* Hộp hướng dẫn cài đặt tiện ích (nút con mắt) */
+        #huongDan>div {
+            max-width: 640px;
+            text-align: left;
+            font-size: 17px;
+            font-weight: normal;
+            line-height: 1.55;
+        }
+
+        #huongDan h2 {
+            margin: 0 0 10px;
+            font-size: 22px;
+            color: #007bff;
+            text-align: center;
+        }
+
+        #huongDan ol {
+            margin: 0;
+            padding-left: 22px;
+            max-height: 56vh;
+            overflow-y: auto;
+        }
+
+        #huongDan li {
+            margin-bottom: 8px;
+        }
+
+        #huongDan b {
+            color: #0056b3;
+        }
+
+        #huongDan code {
+            background: #eef4ff;
+            border: 1px solid #cdddf7;
+            border-radius: 6px;
+            padding: 1px 6px;
+            font-size: 15px;
+        }
+
+        #huongDan .nut-dong {
+            display: block;
+            margin: 12px auto 0;
+            background: #007bff;
+        }
+
         /* ---------- ĐIỆN THOẠI / MÁY TÍNH BẢNG ---------- */
         @media (max-width: 760px),
         (pointer: coarse) {
@@ -817,12 +872,14 @@
             }
 
             .chon-mon {
+                flex-direction: column;
                 gap: 8px;
             }
 
             .chon-mon #examSelect {
-                width: auto;
-                flex: 1 1 auto;
+                width: 100%;
+                font-size: clamp(12px, 3.2vw, 17px);
+                padding: 10px 6px;
                 min-width: 0;
             }
 
@@ -896,7 +953,7 @@
             }
 
             #optionsContainer {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
                 gap: 10px;
             }
 
@@ -948,6 +1005,27 @@
 <body>
     <div id="ui-controls">
         <button id="btnExtDownload" class="ui-btn" title="Tải tiện ích đối chiếu kho câu hỏi & AI BDU">⬇ Tiện ích</button>
+        <button id="btnExtGuide" class="ui-btn" title="Hướng dẫn cài đặt tiện ích và API key">👁</button>
+    </div>
+
+    <div id="huongDan" class="hop-xac-nhan" hidden>
+        <div>
+            <h2>👁 Hướng dẫn cài tiện ích</h2>
+            <ol>
+                <li>Bấm nút <b>⬇ Tiện ích</b> (góc phải trên) để tải <code>bypass-pro.zip</code>.</li>
+                <li><b>Giải nén</b> file zip vừa tải thành một thư mục.</li>
+                <li>Mở Chrome vào <code>chrome://extensions</code>, bật <b>Chế độ nhà phát triển</b> (góc trên bên phải).</li>
+                <li>Bấm <b>Tải tiện ích đã giải nén</b> và chọn thư mục đã giải nén ở bước 2.</li>
+                <li>Bấm biểu tượng tiện ích trên thanh công cụ. <b>Lần đầu tiên</b> tiện ích sẽ hỏi API key — chọn 1 trong 2 loại:
+                    <ul>
+                        <li><b>Khóa trường (BDU)</b>: bấm <i>"Bài đã nộp · Lấy khóa BDU"</i> ngay trong tiện ích, đăng nhập sv.bdu.io.vn rồi <b>Tạo khóa</b>, copy khóa <code>bdu_…</code> dán vào. Dùng được kho câu hỏi chung + AI của trường.</li>
+                        <li><b>Khóa riêng (DeepSeek)</b>: tạo tại <code>platform.deepseek.com/api_keys</code>, copy khóa <code>sk-…</code> dán vào. Dùng số dư riêng, không cần đăng nhập BDU.</li>
+                    </ul>
+                </li>
+                <li>Bật công tắc <b>Tự động làm trắc nghiệm</b> rồi mở trang thi — tiện ích tự chọn đáp án. Công tắc <b>Bỏ qua anti-cheat</b> để không bị trang thi bắt chuyển tab / DevTools.</li>
+            </ol>
+            <button type="button" class="nut-dong-y nut-dong" id="dongHuongDan">Đã hiểu</button>
+        </div>
     </div>
 
     <div id="gameContainer">
@@ -957,8 +1035,7 @@
                 <h1 class="title">HỆ THỐNG THI TRẮC NGHIỆM</h1>
             </div>
             <h1 class="title" id="tenMonTieuDe" style="margin-top: 0;">TÊN MÔN: </h1>
-            <p class="instruction">Nhập thông tin → kiểm tra → chọn môn → bắt đầu! (mỗi sinh viên nhận một đề ngẫu
-                nhiên)</p>
+            <p class="instruction">Kiểm tra thông tin, chọn môn thi rồi bắt đầu thi.</p>
             <div class="input-group">
                 <input type="text" id="playerName" placeholder="Họ và tên" maxlength="100">
                 <input type="text" id="studentId" placeholder="Mã số sinh viên" maxlength="20" autocomplete="off">
@@ -987,13 +1064,12 @@
                 <button id="startButton" class="start-button" disabled>BẮT ĐẦU</button>
             </div>
             <div id="validationMessage"></div>
-            <!-- Danh sách môn lấy từ thư mục mon_thi/ qua /api/mon_thi -->
             <div class="chon-mon">
-                <span class="nhan-chon-mon">Hãy chọn môn thi ▶</span>
+                <label for="examSelect" class="nhan-chon-mon">Chọn môn thi ▶</label>
                 <select id="examSelect"></select>
             </div>
             <div id="loadingStatus" class="loading-message"></div>
-            <a class="practice-return" href="/learning/INF0983/practice">← Về trang ôn tập</a>
+            <a class="practice-return" href="/learning/INF0983/practice">← Về phòng ôn tập</a>
         </div>
 
         <div id="gameScreen" inert>
@@ -1026,7 +1102,7 @@
                 <label><input type="checkbox"> Chỉ xem câu sai và chưa trả lời</label>
                 <div id="reviewList" tabindex="0" role="region" aria-label="Chi tiết từng câu"></div>
             </details>
-            <a class="practice-return" href="/learning/INF0983/practice">← Về trang ôn tập</a>
+            <a class="practice-return" href="/learning/INF0983/practice">← Về phòng ôn tập</a>
         </div>
     </div>
 
