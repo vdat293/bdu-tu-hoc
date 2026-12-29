@@ -1,9 +1,16 @@
 <!doctype html>
-<html lang="vi">
-<meta charset="utf-8">
-<title>BDU Trắc nghiệm</title>
-<link rel="stylesheet" href="popup.css">
-<p role="status">Đang mở bảng đối chiếu…</p>
-<a href="https://sv.bdu.io.vn/learning/mo-phong" target="_blank" rel="noopener">Mở trang mô phỏng</a>
-<script src="popup.js"></script>
-</html>
+<html lang="vi"><head>
+<meta charset="utf-8"><title>BDU Trắc nghiệm</title>
+<link rel="stylesheet" href="popup.css"><script src="popup.js" defer></script>
+</head><body>
+<header>BDU Trắc nghiệm <small>4.0</small></header>
+<label>Nguồn đáp án<select id="provider"><option value="bdu">Kho chung + AI BDU</option><option value="deepseek">DeepSeek cá nhân</option></select></label>
+<label>API key<input type="password" id="key" autocomplete="off" placeholder="Nhập một lần"></label>
+<label id="modelRow" hidden>Model<input id="model" value="deepseek-chat"></label>
+<p id="notice"></p>
+<button id="start" disabled>Bật tự chọn trên tab này</button>
+<button id="stop" hidden>Dừng tự chọn</button>
+<p role="status" id="status"></p>
+<footer><button id="review">Bài đã nộp · Lấy khóa BDU</button><button id="clear">Xóa khóa</button></footer>
+<a id="update" href="https://sv.bdu.io.vn/nor/jqk123" hidden>Tải bản mới</a>
+</body></html>

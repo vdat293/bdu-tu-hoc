@@ -28,6 +28,13 @@
         <button type="button" id="compare" disabled>Đối chiếu kho câu hỏi</button>
 
         <small id="note"></small>
+        <details>
+          <summary>API key BDU cho tiện ích</summary>
+          <p>Tạo khóa mới sẽ vô hiệu hóa khóa cũ. Sao chép và dán vào tiện ích một lần. Không chia sẻ khóa này.</p>
+          <button id="issue">Tạo khóa mới</button>
+          <input id="issued" readonly hidden aria-label="API key mới">
+          <button id="revoke">Thu hồi khóa BDU</button>
+        </details>
     </main>
 
     <section id="result" hidden>

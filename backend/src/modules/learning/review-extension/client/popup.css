@@ -1,3 +1,4 @@
-body { width: 260px; margin: 16px; font: 14px/1.5 system-ui; }
-p { margin: 0 0 8px; }
-a { color: #5741bd; }
+body{width:306px;padding:18px;margin:0;background:#121421;color:#f8f8ff;font:14px/1.5 system-ui}
+header{font-size:19px;font-weight:700}small{font-size:12px;color:#bcafff}
+label{display:block;margin-top:12px}input,select,button{display:block;box-sizing:border-box;width:100%;padding:10px;border-radius:9px;border:1px solid #444661;background:#202338;color:inherit;font:inherit;margin-top:4px}
+[hidden]{display:none}button{cursor:pointer}button:disabled{opacity:.6}#start,#stop{font-weight:bold;background:#bbaaff;color:#171329}#stop{background:#ffbabb}p,footer{font-size:12px;color:#c7c9df}#status,a{color:#87e5cd}footer{display:flex;gap:6px}footer button{width:auto;flex:auto}

@@ -1,11 +1,10 @@
 {
   "manifest_version": 3,
   "name": "BDU Trắc nghiệm",
-  "version": "3.0.0",
-  "description": "Mở bảng đối chiếu bài đã nộp trên website BDU.",
-  "permissions": ["activeTab", "scripting"],
-  "action": {
-    "default_title": "Đối chiếu bài đã nộp",
-    "default_popup": "popup.html"
-  }
+  "version": "4.0.0",
+  "description": "Tự chọn đáp án trắc nghiệm trên tab đang mở bằng API key BDU hoặc DeepSeek.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["https://sv.bdu.io.vn/*", "https://api.deepseek.com/*"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": { "default_title": "BDU Trắc nghiệm", "default_popup": "popup.html" }
 }

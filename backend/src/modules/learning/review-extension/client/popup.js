@@ -22,19 +22,80 @@ function openReview(origin, version) {
     return true;
 }
 
-async function start() {
-    const origin = 'https://sv.bdu.io.vn';
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.url?.startsWith(origin + '/')) {
-        const [injection] = await chrome.scripting.executeScript({
-            target: { tabId: tab.id }, func: openReview,
-            args: [origin, chrome.runtime.getManifest().version]
-        });
-        if (injection?.result) return window.close();
+const el = id => document.getElementById(id);
+const origin = 'https://sv.bdu.io.vn';
+const version = chrome.runtime.getManifest().version;
+const status = text => { el('status').textContent = text; };
+const fail = error => status(error.message);
+async function init() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const settings = await chrome.storage.local.get(['provider', 'bdu', 'deepseek', 'model']);
+  el('provider').value = settings.provider || 'bdu';
+  el('model').value = settings.model || 'deepseek-chat';
+  function refresh() {
+    const provider = el('provider').value;
+    el('key').value = '';
+    el('key').placeholder = settings[provider] ? 'Đã lưu · nhập để thay khóa' : 'Nhập một lần';
+    el('modelRow').hidden = provider === 'bdu';
+    el('notice').textContent = provider === 'bdu'
+      ? 'Gửi câu và lựa chọn tới BDU để tra kho chung. Câu mới có thể gửi tới AI và lưu trong kho dự đoán.'
+      : 'Gửi câu và lựa chọn trực tiếp đến DeepSeek bằng khóa cá nhân. Không cần đăng nhập BDU.';
+  }
+  el('provider').onchange = refresh;
+  refresh();
+  const target = { tabId: tab.id };
+  const run = async func => (await chrome.scripting.executeScript({ target, func }))[0].result;
+  function show(state) {
+    el('stop').hidden = !state?.running;
+    el('start').hidden = !!state?.running;
+    status(state?.message || 'Chỉ chọn đáp án trên tab này. Không tự nộp bài.');
+  }
+  el('review').onclick = async () => {
+    if (!tab.url?.startsWith(origin + '/')) {
+      await chrome.tabs.create({ url: origin + '/api/learning/review-extension/panel#' + version });
+      return;
     }
-    document.querySelector('p').textContent = 'Mở trang BDU, đăng nhập rồi bấm lại biểu tượng tiện ích.';
+    await chrome.scripting.executeScript({ target, func: openReview, args: [origin, version] });
+    window.close();
+  };
+  el('clear').onclick = async () => {
+    const provider = el('provider').value;
+    await chrome.storage.local.remove(provider);
+    delete settings[provider];
+    refresh();
+    status('Đã xóa khóa trên máy này.');
+  };
+  if (!/^https?:/.test(tab.url || '')) return status('Hãy mở một trang web có câu hỏi trắc nghiệm.');
+  const read = () => globalThis.bduReader?.state;
+  show(await run(read));
+  el('start').disabled = false;
+  el('start').onclick = async () => {
+    const provider = el('provider').value;
+    const key = el('key').value.trim() || settings[provider];
+    if (!key || (provider === 'bdu' ? !/^bdu_[a-f0-9]{64}$/.test(key) : !/^sk-[!-~]+$/.test(key))) {
+      return status('Kiểm tra khóa và nguồn đáp án.');
+    }
+    el('start').disabled = true;
+    try {
+      await chrome.storage.local.set({ provider, [provider]: key, model: el('model').value.trim() || 'deepseek-chat' });
+      settings[provider] = key;
+      refresh();
+      await chrome.scripting.executeScript({ target, files: ['reader.js'] });
+      const [result] = await chrome.scripting.executeScript({
+        target, func: source => globalThis.bduReader.start(source), args: [provider]
+      });
+      show(result.result);
+    } catch (error) { fail(error); }
+    finally { el('start').disabled = false; }
+  };
+  el('stop').onclick = () => run(() => globalThis.bduReader.stop()).then(show).catch(fail);
+  setInterval(() => {
+    if (!el('stop').hidden) run(read).then(show).catch(fail);
+  }, 1200);
 }
 
-start().catch(() => {
-    document.querySelector('p').textContent = 'Hãy tải lại trang BDU và mở lại tiện ích.';
-});
+init().catch(fail);
+fetch(origin + '/api/learning/review-extension/version', { cache: 'no-store' })
+  .then(res => res.json()).then(data => {
+    el('update').hidden = !data.version || data.version === version;
+  }).catch(() => {});

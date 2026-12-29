@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { predict } from './client/solve.js';
 import { readFile } from 'node:fs/promises';
 import AdmZip from 'adm-zip';
 import { query, transaction } from '../../../db/database.js';
@@ -13,7 +14,7 @@ function reject(status, message) {
 
 export async function extensionZip() {
   const zip = new AdmZip();
-  for (const file of ['manifest.json', 'popup.html', 'popup.css', 'popup.js']) {
+  for (const file of ['manifest.json', 'popup.html', 'popup.css', 'popup.js', 'worker.js', 'solve.js', 'reader.js']) {
     zip.addFile(file, await readFile(new URL('./client/' + file, import.meta.url)));
   }
   return zip.toBuffer();
@@ -60,6 +61,11 @@ async function compare(req, account) {
   });
 }
 
+function checkQuota(account) {
+  if (!allowRequest('review-ai:' + account, { limit: 30, windowMs: 86400000 }) ||
+      !allowRequest('review-ai:global', { limit: 1000, windowMs: 86400000 })) reject(429, 'Đã hết lượt AI hôm nay.');
+}
+
 async function explain(req, account) {
   await checkReview();
   const questions = await submitted(account, req.body?.id);
@@ -68,8 +74,7 @@ async function explain(req, account) {
   const { question, choices, answer } = questions[index];
   const { rows: [config] } = await query('SELECT * FROM review_extension_ai WHERE id=1');
   if (!config?.enabled || !config.secret) reject(503, 'Quản trị viên chưa bật AI BDU.');
-  if (!allowRequest('review-ai:' + account, { limit: 30, windowMs: 86400000 }) ||
-      !allowRequest('review-ai:global', { limit: 1000, windowMs: 86400000 })) reject(429, 'Đã hết lượt giải thích hôm nay.');
+  checkQuota(account);
   try {
     const response = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
@@ -99,12 +104,53 @@ export async function downloadPublicExtension(req, res) {
   }
 }
 
-function endpoint(fn, admin = false) {
+const digest = key => createHash('sha256').update(key).digest('hex');
+async function issueKey(req, account) {
+  const key = 'bdu_' + randomBytes(32).toString('hex');
+  await query(`INSERT INTO review_extension_keys(account_mssv,digest) VALUES ($1,$2)
+    ON CONFLICT(account_mssv) DO UPDATE SET digest=excluded.digest`, [account, digest(key)]);
+  return { key };
+}
+
+async function keyOwner(header = '') {
+  if (!/^Bearer bdu_[a-f0-9]{64}$/.test(header)) reject(401, 'Khóa BDU không hợp lệ.');
+  const { rows } = await query('SELECT account_mssv FROM review_extension_keys WHERE digest=$1', [digest(header.slice(7))]);
+  if (!rows.length) reject(401, 'Khóa BDU đã bị thu hồi hoặc không hợp lệ.');
+  return rows[0].account_mssv;
+}
+
+async function solve(req, account) {
+  const { question, choices } = req.body || {};
+  const valid = x => typeof x === 'string' && x.length <= 2000 && normalize(x);
+  if (!valid(question) || !Array.isArray(choices) || choices.length < 2 || choices.length > 10 ||
+      !choices.every(valid) || new Set(choices.map(normalize)).size !== choices.length) reject(400, 'Câu hỏi không hợp lệ.');
+  const { ai } = await checkReview();
+  const row = bankRow({ text: question, options: choices, correctAnswer: 0 });
+  const { rows } = await query(`SELECT answer, 0 AS priority FROM review_extension_questions WHERE fingerprint=$1
+    UNION ALL SELECT answer, 1 AS priority FROM review_extension_predictions WHERE fingerprint=$1
+    AND created_at > now() - interval '30 days' ORDER BY priority LIMIT 1`, [row.fingerprint]);
+  const index = choices.map(normalize).indexOf(rows[0]?.answer);
+  if (index >= 0) return { index };
+  if (!ai) reject(404, 'Kho chưa có câu này và AI BDU đang tắt.');
+  const { rows: [config] } = await query('SELECT model,secret FROM review_extension_ai WHERE id=1 AND enabled AND review_enabled');
+  if (!config?.secret) reject(503, 'AI BDU đang tắt.');
+  checkQuota(account);
+  let predicted;
+  try { predicted = await predict(unseal(config.secret), config.model, question, choices); }
+  catch { reject(502, 'AI BDU chưa xác định được đáp án.'); }
+  await query(`INSERT INTO review_extension_predictions(fingerprint,question,choices,answer)
+    VALUES ($1,$2,$3,$4) ON CONFLICT(fingerprint) DO UPDATE SET answer=excluded.answer, created_at=now()
+    WHERE review_extension_predictions.created_at <= now() - interval '30 days'`,
+    [row.fingerprint, row.question, JSON.stringify(row.choices), normalize(choices[predicted])]);
+  return { index: predicted };
+}
+
+function endpoint(fn, admin = false, identify = header => BduIdentityService.resolveVerifiedMssv(header)) {
   return async (req, res) => {
     res.set('Cache-Control','private, no-store').vary('Authorization');
     try {
       if (!canIssueKeyOverConnection(req)) reject(400, 'Cần kết nối HTTPS.');
-      const account = admin ? null : await BduIdentityService.resolveVerifiedMssv(req.get('authorization'));
+      const account = admin ? null : await identify(req.get('authorization'));
       if (!admin && !account) reject(401, 'Đăng nhập lại để tiếp tục.');
       if (!admin && !allowRequest('review-ext:' + account, { limit: 30, windowMs: 60000 })) reject(429, 'Thử lại sau một phút.');
       const data = await fn(req, account);
@@ -119,6 +165,18 @@ function endpoint(fn, admin = false) {
 
 export function registerReviewExtension(router, admin) {
   const root = '/learning/review-extension';
+  router.post(root + '/solve', endpoint(solve, false, keyOwner));
+  router.post(root + '/key', endpoint(issueKey));
+  router.delete(root + '/key', endpoint(async (_req, account) => {
+    await query('DELETE FROM review_extension_keys WHERE account_mssv=$1', [account]);
+    return { revoked: true };
+  }));
+  router.get(root + '/version', async (_req, res, next) => {
+    try {
+      const { version } = JSON.parse(await readFile(new URL('./client/manifest.json', import.meta.url), 'utf8'));
+      res.set('Cache-Control', 'no-store').json({ version });
+    } catch (error) { next(error); }
+  });
   // These are normal same-origin web pages, never executed in the extension.
   for (const [path, file] of [['/panel', 'panel.html'], ['/panel.js', 'panel.js'], ['/panel.css', 'panel.css']]) {
     router.get(root + path, async (_req, res, next) => {

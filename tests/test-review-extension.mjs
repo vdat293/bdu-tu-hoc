@@ -8,13 +8,41 @@ import { extensionZip } from '../backend/src/modules/learning/review-extension/r
 const Zip = createRequire(new URL('../backend/package.json', import.meta.url))('adm-zip');
 const zip = new Zip(await extensionZip());
 const manifest = JSON.parse(zip.readAsText('manifest.json'));
-assert.deepEqual(manifest.permissions, ['activeTab', 'scripting']);
-assert.equal(manifest.host_permissions, undefined);
-assert.equal(zip.getEntries().length, 4);
+assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
+assert.deepEqual(manifest.host_permissions, ['https://sv.bdu.io.vn/*', 'https://api.deepseek.com/*']);
+assert.equal(zip.getEntries().length, 7);
 assert.doesNotMatch(zip.readAsText('popup.js'), /bdu_token|localStorage|sessionStorage|eval\(/);
 const web = new URL('../backend/src/modules/learning/review-extension/web/', import.meta.url);
 const read = file => readFileSync(new URL(file, web), 'utf8');
 const id = '12345678-abcd-4321-bcde-123456789012';
+for (const mode of ['buttons', 'radio', 'stop', 'changed']) {
+  const markup = mode === 'radio'
+    ? '<fieldset><legend>2+2?</legend><label><input type="radio" name="q">3</label><label><input type="radio" name="q">4</label></fieldset>'
+    : '<p id="questionText">2+2?</p><div id="optionsContainer"><button class="option-button">A. 3</button><button class="option-button">B. 4</button></div>';
+  const { window } = new JSDOM(markup, {
+    url: 'https://quiz.example.org/', runScripts: 'outside-only', pretendToBeVisual: true
+  });
+  window.Element.prototype.getClientRects = () => [{}];
+  let request, resolve;
+  window.chrome = { runtime: { sendMessage: msg => {
+    request = msg;
+    return new Promise(done => { resolve = done; });
+  } } };
+  let clicks = 0;
+  window.document.querySelectorAll('button,input')[1].onclick = () => clicks++;
+  window.eval(zip.readAsText('reader.js'));
+  window.bduReader.start('bdu');
+  assert.deepEqual(JSON.parse(JSON.stringify(request)), {
+    type: 'solve', provider: 'bdu', question: '2+2?', choices: ['3', '4']
+  });
+  if (mode === 'stop') window.bduReader.stop();
+  if (mode === 'changed') window.document.getElementById('questionText').textContent = '3+3?';
+  resolve({ index: 1 });
+  await setImmediate();
+  assert.equal(clicks, ['stop','changed'].includes(mode) ? 0 : 1);
+  window.bduReader.stop();
+  window.close();
+}
 for (const ai of [false, true]) {
   const installed = ai ? manifest.version : '2.9.0';
   const { window } = new JSDOM(read('panel.html'), {

@@ -34,9 +34,9 @@ async function connect() {
         (config.ai ? 'Bạn có thể yêu cầu AI giải thích từng câu.' : 'AI giải thích hiện đang tắt.');
 }
 
-async function goiApi(path, body) {
+async function goiApi(path, body, method = body ? 'POST' : 'GET') {
     const res = await fetch('/api' + path, {
-        method: body ? 'POST' : 'GET', cache: 'no-store', redirect: 'error',
+        method, cache: 'no-store', redirect: 'error',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
@@ -137,4 +137,19 @@ attemptInput.addEventListener('input', () => {
     compareBtn.disabled = !attemptInput.value.trim();
 });
 
+for (const action of ['issue', 'revoke']) {
+    byId(action).onclick = async () => {
+        if (!token) return report('Hãy đăng nhập BDU để quản lý khóa.', 'error');
+        const field = byId('issued');
+        byId('issue').disabled = byId('revoke').disabled = true;
+        try {
+            const data = await goiApi('/learning/review-extension/key', {}, action === 'issue' ? 'POST' : 'DELETE');
+            field.value = data.key || '';
+            field.hidden = !data.key;
+            if (data.key) field.select();
+            report(data.key ? 'Sao chép khóa trước khi đóng bảng.' : 'Đã thu hồi khóa.', 'success');
+        } catch (error) { report(error.message, 'error'); }
+        finally { byId('issue').disabled = byId('revoke').disabled = false; }
+    };
+}
 connect().catch(error => report(error.message || 'Không thể kết nối BDU.', 'error'));
