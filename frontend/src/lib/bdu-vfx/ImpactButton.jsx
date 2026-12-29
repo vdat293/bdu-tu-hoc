@@ -41,14 +41,22 @@ export function ImpactButton({
   const ensureSpringLoop = useCallback(() => {
     if (isVfxDisabled()) return;
     if (stopUpdaterRef.current) return;
-    stopUpdaterRef.current = addFrameUpdater((dt) => {
+    stopUpdaterRef.current = addFrameUpdater((dt, _time, cancelled) => {
       const btn = btnRef.current;
       if (!btn || !btn.isConnected) {
         stopUpdaterRef.current = null;
         return false;
       }
-      const rigMoving = rigRef.current ? rigRef.current.step(dt) : false;
       const ok = okSpringRef.current;
+      if (cancelled) {
+        rigRef.current?.reset();
+        ok.x = ok.to;
+        ok.v = 0;
+        btn.style.setProperty('--bdu-ok', String(ok.to));
+        stopUpdaterRef.current = null;
+        return false;
+      }
+      const rigMoving = rigRef.current ? rigRef.current.step(dt) : false;
       const okVal = Math.max(0, ok.step(dt));
       btn.style.setProperty('--bdu-ok', okVal.toFixed(3));
       const okMoving = !ok.isSettled(0.002);

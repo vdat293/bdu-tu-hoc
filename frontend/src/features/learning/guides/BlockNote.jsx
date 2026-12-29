@@ -13,18 +13,19 @@ export function resolveBlockText(text, { vars, workdir } = {}) {
 // Mirrors the original noteBlock substitution (assets/app.js renderBlock):
 // once the lab result exists, the FE preview URL is personalized with the
 // student's own FE_IP.
-export default function BlockNote({ block, feIp }) {
+export default function BlockNote({ block, feIp, vars, workdir }) {
   const tone = block?.tone === 'warn' ? 'is-warn' : block?.tone === 'info' ? 'is-info' : '';
-  const raw = block?.text ?? '';
+  const rawTitle = block?.title ? resolveBlockText(block.title, { vars, workdir }) : '';
+  const raw = block?.text ? resolveBlockText(block.text, { vars, workdir }) : '';
   const text = typeof raw === 'string' && feIp
     ? raw.replace(/http:\/\/FE_IP:3000\//g, `http://${feIp}:3000/`)
     : raw;
   const copyCode = block?.copyCode;
   return (
     <div id={block?.id} tabIndex={block?.id ? -1 : undefined} className={`guide-block-note ${tone}`.trim()}>
-      {block?.title && (
+      {rawTitle && (
         <p className="guide-block-note-title">
-          {block?.rich ? <RichText text={block.title} copyCode={copyCode} /> : block.title}
+          {block?.rich ? <RichText text={rawTitle} copyCode={copyCode} /> : rawTitle}
         </p>
       )}
       {text && (

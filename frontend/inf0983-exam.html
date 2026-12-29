@@ -716,7 +716,7 @@
             pointer-events: auto;
         }
 
-        .hop-xac-nhan {
+        .hop-xac-nhan:not([hidden]) {
             position: fixed;
             inset: 0;
             background: rgba(0, 0, 0, 0.6);
@@ -798,6 +798,31 @@
             border-radius: 6px;
             padding: 1px 6px;
             font-size: 15px;
+        }
+
+        #huongDan .bdu-key {
+            margin-top: 8px;
+            padding: 10px;
+            background: #eef4ff;
+            border-radius: 8px;
+            font-size: 15px;
+        }
+
+        #huongDan .bdu-key button {
+            background: #0056b3;
+            margin: 6px 0 0;
+            padding: 8px 12px;
+            font-size: inherit;
+        }
+
+        #huongDan .bdu-key textarea {
+            box-sizing: border-box;
+            width: 100%;
+            margin-top: 6px;
+            padding: 6px;
+            resize: vertical;
+            user-select: text;
+            overflow-wrap: anywhere;
         }
 
         #huongDan .nut-dong {
@@ -1018,7 +1043,17 @@
                 <li>Bấm <b>Tải tiện ích đã giải nén</b> và chọn thư mục đã giải nén ở bước 2.</li>
                 <li>Bấm biểu tượng tiện ích trên thanh công cụ. <b>Lần đầu tiên</b> tiện ích sẽ hỏi API key — chọn 1 trong 2 loại:
                     <ul>
-                        <li><b>Khóa trường (BDU)</b>: bấm <i>"Bài đã nộp · Lấy khóa BDU"</i> ngay trong tiện ích, đăng nhập sv.bdu.io.vn rồi <b>Tạo khóa</b>, copy khóa <code>bdu_…</code> dán vào. Dùng được kho câu hỏi chung + AI của trường.</li>
+                        <li><b>Khóa trường (BDU)</b> dùng cho kho câu hỏi chung và AI của trường. Tạo khóa tại đây rồi dán vào tiện ích.
+                            <div class="bdu-key">
+                                <div>Tạo khóa mới sẽ vô hiệu hóa khóa cũ. Hãy sao chép trước khi đóng và giữ bí mật khóa.</div>
+                                <button type="button" id="issueBduKey">Tạo khóa BDU</button>
+                                <div id="bduKeyResult" hidden>
+                                    <textarea id="bduKey" aria-label="Khóa API BDU" rows="3" readonly autocomplete="off" spellcheck="false"></textarea>
+                                    <button type="button" id="copyBduKey">Sao chép khóa</button>
+                                </div>
+                                <div id="bduKeyStatus" role="status"></div>
+                            </div>
+                        </li>
                         <li><b>Khóa riêng (DeepSeek)</b>: tạo tại <code>platform.deepseek.com/api_keys</code>, copy khóa <code>sk-…</code> dán vào. Dùng số dư riêng, không cần đăng nhập BDU.</li>
                     </ul>
                 </li>

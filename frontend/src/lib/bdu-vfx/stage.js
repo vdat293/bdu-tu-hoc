@@ -1,4 +1,4 @@
-import { isReducedMotion } from './palette.js';
+import { isVfxDisabled } from './palette.js';
 import { clamp } from './spring.js';
 
 export const MAX_PARTICLES = 180;
@@ -84,7 +84,7 @@ function ensureFrontCanvas() {
 
 export function hasLiveCanvas() {
   if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  if (isReducedMotion()) return false;
+  if (isVfxDisabled()) return false;
   if (canvasCapability !== null) return canvasCapability;
   try {
     const probe = document.createElement('canvas');
@@ -143,9 +143,10 @@ function tickFrame(nowMs) {
   lastFrameMs = nowMs;
   clockNow += dt;
 
-  if (isReducedMotion()) {
+  if (isVfxDisabled()) {
     timers.length = 0;
-    for (const fn of frameUpdaters) fn(1);
+    // Restore DOM state before stopping, even if a pointer is still down.
+    for (const fn of frameUpdaters) fn(0, clockNow, true);
     frameUpdaters.clear();
     stopLoop();
     return;
@@ -373,7 +374,7 @@ export function registerBackLayer(canvas) {
  */
 export function schedule(delayMs, fn) {
   if (typeof document === 'undefined' || !document.body) return;
-  if (isReducedMotion() || typeof fn !== 'function') return;
+  if (isVfxDisabled() || typeof fn !== 'function') return;
   timers.push({ at: clockNow + Math.max(0, delayMs) / 1000, fn });
   ensureRunning();
 }
@@ -395,7 +396,7 @@ export function addFrameUpdater(fn) {
  */
 export function addEffect(lifeSec, drawFn, layerOrOptions) {
   if (typeof document === 'undefined' || !document.body) return null;
-  if (isReducedMotion()) return null;
+  if (isVfxDisabled()) return null;
   if (typeof drawFn !== 'function' || !(lifeSec > 0)) return null;
 
   const opts = layerOrOptions && typeof layerOrOptions === 'object' ? layerOrOptions : null;

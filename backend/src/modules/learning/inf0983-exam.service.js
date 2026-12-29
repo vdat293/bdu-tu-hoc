@@ -3,14 +3,22 @@ import { readFile } from 'node:fs/promises';
 import { isDatabaseConfigured, query, transaction } from '../../db/database.js';
 import { BduService, profileRecordFromPayload } from '../../services/bdu.service.js';
 import { findAccessibleCourse } from '../../services/learning.service.js';
+import { SystemSettingsService } from '../../services/system-settings.service.js';
 import { parsePracticeBankPayload } from './practice-bank.parser.js';
 import { selectBalancedExamQuestions } from './practice-bank.service.js';
+import { buildExercises, EXERCISE_COUNT } from './inf0983-exercises.js';
 
 const COURSE_CODE = 'INF0983';
+const ANTI_CHEAT_SETTING_KEY = 'inf0983_exam_anti_cheat';
+const DEFAULT_ANTI_CHEAT_ENABLED = false;
 const BANK_FILES = ['INF0983.json', 'INF0983-supplementary.json'];
 const MIN_BANK_SIZE = 300;
 const EXAM_SIZE = 50;
 const DURATION_SECONDS = 25 * 60;
+const modes = [
+  { id: 'standard', total: EXAM_SIZE, durationSeconds: DURATION_SECONDS },
+  { id: 'exercises', total: EXERCISE_COUNT, durationSeconds: 20 * 60 }
+];
 const LOCK_SECONDS = 10;
 const PASSING_SCORE = 5;
 const VALID_CHOICES = new Set(['A', 'B', 'C', 'D']);
@@ -19,6 +27,12 @@ let questionBanks;
 
 function examError(message, status, code) {
   return Object.assign(new Error(message), { status, code });
+}
+
+async function isAntiCheatEnabled() {
+  const value = await SystemSettingsService.get(ANTI_CHEAT_SETTING_KEY, null);
+  if (value && typeof value.enabled === 'boolean') return value.enabled;
+  return DEFAULT_ANTI_CHEAT_ENABLED;
 }
 
 function normalizedText(value) {
@@ -84,6 +98,7 @@ export async function buildInf0983Exam() {
 export function attemptView(attempt, now, { includeQuestions = false } = {}) {
   const summary = {
     id: attempt.id,
+    mode: attempt.questions[0]?.mode ?? 'standard',
     status: attempt.status,
     name: attempt.student_name,
     mssv: attempt.student_number,
@@ -175,14 +190,51 @@ export const Inf0983ExamService = {
     return rows;
   },
 
-  get(account) {
-    return withAttempt(account, async (client, attempt, now) => ({
-      total: EXAM_SIZE,
-      durationSeconds: DURATION_SECONDS,
-      lockSeconds: LOCK_SECONDS,
-      identity: await readAccountIdentity(account, client),
-      attempt: attempt ? attemptView(attempt, now) : null
-    }));
+  async getAdminSettings() {
+    if (!isDatabaseConfigured()) throw examError('Phòng thi cần kết nối PostgreSQL.', 503, 'EXAM_DATABASE_UNAVAILABLE');
+    const record = await SystemSettingsService.getRecord(ANTI_CHEAT_SETTING_KEY);
+    return {
+      antiCheatEnabled: typeof record?.value?.enabled === 'boolean'
+        ? record.value.enabled
+        : DEFAULT_ANTI_CHEAT_ENABLED,
+      updatedAt: record?.updated_at ?? null,
+      updatedBy: record?.updated_by ?? null
+    };
+  },
+
+  async updateAdminSettings(body, updatedBy = null) {
+    if (!isDatabaseConfigured()) throw examError('Phòng thi cần kết nối PostgreSQL.', 503, 'EXAM_DATABASE_UNAVAILABLE');
+    if (typeof body?.antiCheatEnabled !== 'boolean') {
+      throw examError('Giá trị bật/tắt anti-cheat không hợp lệ.', 400, 'EXAM_SETTING_INVALID');
+    }
+    const saved = await SystemSettingsService.set(
+      ANTI_CHEAT_SETTING_KEY,
+      { enabled: body.antiCheatEnabled },
+      updatedBy
+    );
+    return {
+      antiCheatEnabled: Boolean(saved?.value?.enabled),
+      updatedAt: saved?.updated_at ?? null,
+      updatedBy: saved?.updated_by ?? null
+    };
+  },
+
+  async get(account) {
+    const antiCheatEnabled = await isAntiCheatEnabled();
+    return withAttempt(account, async (client, attempt, now) => {
+      const visibleAttempt = attempt && (antiCheatEnabled || attempt.status !== 'invalidated')
+        ? attemptView(attempt, now)
+        : null;
+      return {
+        total: EXAM_SIZE,
+        durationSeconds: DURATION_SECONDS,
+        modes,
+        lockSeconds: LOCK_SECONDS,
+        antiCheatEnabled,
+        identity: await readAccountIdentity(account, client),
+        attempt: visibleAttempt
+      };
+    });
   },
 
   async validate(account, body, authorization) {
@@ -193,26 +245,36 @@ export const Inf0983ExamService = {
   },
 
   async start(account, body, authorization) {
-    const identity = await verifyExamIdentity(account, body, authorization);
+    const mode = modes.find(item => item.id === (body.mode ?? 'standard'));
+    if (!mode) throw examError('Môn thi không hợp lệ.', 400, 'EXAM_MODE_INVALID');
+    const [identity, antiCheatEnabled] = await Promise.all([
+      verifyExamIdentity(account, body, authorization),
+      isAntiCheatEnabled()
+    ]);
     return withAttempt(account, async (client, attempt, now) => {
       if (attempt?.status === 'active') {
         const corrected = await correctAttemptIdentity(client, attempt, identity);
         return { ...attemptView(corrected, now, { includeQuestions: true }), resumed: true };
       }
-      if (attempt?.status === 'invalidated' && lockUntil(attempt) > now) return attemptView(attempt, now);
+      if (antiCheatEnabled && attempt?.status === 'invalidated' && lockUntil(attempt) > now) {
+        return attemptView(attempt, now);
+      }
       const { name, mssv, className } = identity;
-      const questions = await buildInf0983Exam();
+      const questions = mode.id === 'exercises' ? buildExercises() : await buildInf0983Exam();
       const { rows: [created] } = await client.query(`
         INSERT INTO inf0983_exam_attempts (id, account_mssv, student_name, student_number, class_name, questions, started_at, expires_at)
         SELECT $1, $2, $3, $4, $5, $6, deadline.started_at, deadline.started_at + $7 * interval '1 second'
         FROM (SELECT clock_timestamp() AS started_at) deadline RETURNING *`,
-      [randomUUID(), account, name, mssv, className, JSON.stringify(questions), DURATION_SECONDS]);
+      [randomUUID(), account, name, mssv, className, JSON.stringify(questions), mode.durationSeconds]);
       return attemptView(created, created.started_at, { includeQuestions: true });
     });
   },
 
-  block(account, { violation }) {
+  async block(account, { violation }) {
     if (!VIOLATIONS.has(violation)) throw examError('Vi phạm không hợp lệ.', 400, 'EXAM_ACTION_INVALID');
+    if (!(await isAntiCheatEnabled())) {
+      return { ignored: true, antiCheatEnabled: false };
+    }
     return withAttempt(account, async (client, attempt, now) => {
       if (attempt?.status === 'active') {
         return attemptView(await finish(client, attempt, now, 'violation', violation), now);
@@ -254,7 +316,10 @@ export const Inf0983ExamService = {
         const corrected = await correctAttemptIdentity(client, attempt, identity);
         return attemptView(corrected, now, { includeQuestions: true });
       }
-      if (action === 'violation') return attemptView(await finish(client, attempt, now, 'violation', violation), now);
+      if (action === 'violation') {
+        if (!(await isAntiCheatEnabled())) return attemptView(attempt, now);
+        return attemptView(await finish(client, attempt, now, 'violation', violation), now);
+      }
       if (action === 'submit') {
         while (attempt.answers.length < attempt.questions.length && VALID_CHOICES.has(answers[attempt.answers.length])) {
           attempt.answers.push(answers[attempt.answers.length]);

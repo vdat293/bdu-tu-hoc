@@ -62,6 +62,9 @@ function Add-Role($name,$service,$statements,$managed=@()) {
     if ($managed.Count) { $p.ManagedPolicyArns=@($managed) }
     Resource $name IAM::Role $p
 }
+function Has-Ec2 { !$state.ecs -or [bool]$state.ec2 }
+function Has-Ecs { [bool]$state.ecs }
+function Is-Dual { (Has-Ec2) -and (Has-Ecs) }
 function Get-Prefix { "bdu-lab/$($state.runId)/images/" }
 function Get-Name($name,[switch]$Unique) {
     if (!$Unique -and $state.parallel -and !$state.suffix) { return $name.ToLowerInvariant() }
@@ -244,13 +247,15 @@ function Get-Defaults($mode) {
         $label=if ($tier -eq 'Data') { 'db' } else { $tier }
         foreach ($zone in 'A','B') { $c["$tier$zone"]="bdu-$label-$zone".ToLowerInvariant() }
     }
-    if ($mode -in 1,2) {
-        $c.FeEc2=if ($mode -eq 2) { 'bdu-fe' } else { 'bdu-fe-ec2' }
-        $c.BeEc2=if ($mode -eq 2) { 'bdu-be' } else { 'bdu-be-ec2' }
+    if ($mode -in 1,2,5) {
+        $c.FeEc2=if ($mode -in 2,5) { 'bdu-fe' } else { 'bdu-fe-ec2' }
+        $c.BeEc2=if ($mode -in 2,5) { 'bdu-be' } else { 'bdu-be-ec2' }
         $c.Launch='bdu-lt'
-    } else { $c.Cluster='bdu-ecs' }
-    if ($mode -in 2,4) { $c.Alb='bdu-alb'; $c.Target='bdu-tg' }
-    if ($mode -eq 2) { $c.Asg='bdu-asg' }
+    }
+    if ($mode -in 3,4,5) { $c.Cluster='bdu-ecs' }
+    if ($mode -in 2,4,5) { $c.Alb='bdu-alb'; $c.Target='bdu-tg' }
+    if ($mode -eq 5) { $c.EcsAlb='bdu-ecs-alb'; $c.EcsTarget='bdu-ecs-tg' }
+    if ($mode -in 2,5) { $c.Asg='bdu-asg' }
     return $c
 }
 function Get-Subnet($cidr,$tier,$zone) {
@@ -273,7 +278,14 @@ function Edit-Settings($mode) {
     while ($true) {
         $choices=[ordered]@{}
         foreach ($key in $c.Keys) {
-            $label=switch ($key) { 'Vpc' {'VPC Name'} 'Cidr' {'VPC CIDR'} 'Registry' {'ECR'} 'Db' {'RDS'} 'Cluster' {'ECS'} 'FeEc2' {'EC2 FE'} 'BeEc2' {'EC2 BE'} 'Target' {'Target Group'} 'Launch' {'Launch Template'} 'Security' {'Security Group'} default {$key} }
+            $label=switch ($key) {
+                'Vpc' {'VPC Name'} 'Cidr' {'VPC CIDR'} 'Registry' {'ECR'} 'Db' {'RDS'} 'Cluster' {'ECS'}
+                'FeEc2' {'EC2 FE'} 'BeEc2' {'EC2 BE'}
+                'Alb' { if ($mode -eq 5) { 'EC2 ALB' } else { 'ALB' } }
+                'Target' { if ($mode -eq 5) { 'EC2 Target' } else { 'Target Group' } }
+                'EcsAlb' {'ECS ALB'} 'EcsTarget' {'ECS Target'} 'Asg' {'ASG'}
+                'Launch' {'Launch Template'} 'Security' {'Security Group'} default {$key}
+            }
             $row='{0,-15} {1,-20}' -f $label,$c[$key]
             if ($key -match '^(Public|Fe|Be|Data)(A|B)$') { $row+=Get-Subnet $c.Cidr $Matches[1] $Matches[2] }
             $choices[$key]=$row

@@ -3,14 +3,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import CloudShellHelpDialog from './CloudShellHelpDialog.jsx';
 import { adaptLesson, labKeySource } from './inf1003/local-setup.js';
-import { DEFAULT_REGION, normalizeRegion, regionLabel } from './inf1003/regions.js';
+import { DEFAULT_REGION, normalizeRegion, regionLabel, regionShortName } from './inf1003/regions.js';
 import { getCourseGuide, getGuideProgress, getLabResult, saveGuideProgress, saveLabResult } from '../../../api/guides.js';
 import { useAuth, useToasts } from '../../../app/providers.jsx';
 import BlockImage from './BlockImage.jsx';
+import { resolveBlockText } from './BlockNote.jsx';
 import RichText, { InlineCopyContext } from './RichText.jsx';
 import BlockRenderer, { GuideGateWarn, MISSING_LAB_TEXT, MISSING_WORKDIR_TEXT } from './BlockRenderer.jsx';
 import GuideLayout, { getLocalGuides } from './GuideLayout.jsx';
+import GuideNetworkConfig from './GuideNetworkConfig.jsx';
 import { whereLabel } from './GuideSidebar.jsx';
+import { getNetworkConfigKeys, resolveLessonNetwork } from './inf1003/network-cidr.js';
 
 // Client-side mirror of the server workdir rule (src/modules/learning/guide.service.js):
 // Absolute Windows/macOS paths, max 260 chars. Invalid input is rejected inline.
@@ -35,28 +38,50 @@ function normalizeHostOnly(value, { stripPort3306 = false } = {}) {
   return clean.replace(/\/+$/, '');
 }
 
-function buildLessonVars(lesson, lab, workdir, customVars) {
+function buildLessonVars(lesson, lab, workdir, customVars, region = DEFAULT_REGION) {
+  const activeRegion = normalizeRegion(region);
   const defaults = lesson?.varDefaults && typeof lesson.varDefaults === 'object' ? lesson.varDefaults : {};
-  const merged = { ...defaults };
+  const network = lesson?.networkConfig ? resolveLessonNetwork(lesson.networkConfig, customVars) : null;
+  const networkKeySet = lesson?.networkConfig ? new Set(getNetworkConfigKeys(lesson.networkConfig)) : null;
+  const merged = {
+    AWS_REGION: activeRegion,
+    AWS_REGION_LABEL: regionLabel(activeRegion),
+    AWS_REGION_NAME: regionShortName(activeRegion),
+    AZ_A: `${activeRegion}a`,
+    AZ_B: `${activeRegion}b`,
+    ...defaults,
+    ...(network?.vars || {})
+  };
   if (customVars && typeof customVars === 'object') {
     for (const [key, rawValue] of Object.entries(customVars)) {
+      if (networkKeySet?.has(key)) continue;
       let value = String(rawValue ?? '').trim();
       if (!value) continue;
       if (key === 'ALB_BE_DNS' || key === 'ALB_FE_DNS') {
         value = normalizeHostOnly(value).replace(/:80$/, '');
         if (!/^[a-z0-9.-]+$/i.test(value)) continue;
-      } else if (key === 'S3_BUCKET') {
+      } else if (key === 'S3_BUCKET' || key === 'SRC_S3_BUCKET') {
         if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value)) continue;
       } else if (key === 'RDS_HOST') {
         value = normalizeHostOnly(value, { stripPort3306: true });
+      } else if (key === 'FE_PORT' || key === 'BE_PORT') {
+        if (!/^\d{1,5}$/.test(value)) continue;
+        const portNum = Number(value);
+        if (portNum < 1 || portNum > 65535) continue;
+        value = String(portNum);
       } else if (key === 'SRC_DIR') {
         value = value.length > 3 ? value.replace(/[\\/]+$/, '') : value;
+      } else if (key === 'SRC_PRESET') {
+        if (!/^[a-z0-9_-]{1,32}$/i.test(value)) continue;
+      } else if (key === 'AWS_ACCOUNT_ID') {
+        value = value.replace(/-/g, '');
       }
       if (value) merged[key] = value;
     }
   }
   return {
     ...merged,
+    ...lesson?.deriveVars?.(merged, customVars),
     WORKDIR: workdir,
     FE_IP: lab?.FE_IP,
     BE_IP: lab?.BE_IP,
@@ -295,6 +320,22 @@ export default function GuideLessonPage() {
     });
   };
 
+  const handleCustomVarsPatch = (patch) => {
+    if (!patch || typeof patch !== 'object') return;
+    setCustomVars((prev) => {
+      const next = { ...prev };
+      for (const [key, value] of Object.entries(patch)) {
+        if (!String(value ?? '').trim()) delete next[key];
+        else next[key] = value;
+      }
+      try {
+        if (Object.keys(next).length > 0) window.localStorage.setItem(varsKey, JSON.stringify(next));
+        else window.localStorage.removeItem(varsKey);
+      } catch { /* In-memory values still work when storage is blocked. */ }
+      return next;
+    });
+  };
+
   const handleClearCustomVars = (keys) => {
     setCustomVars((prev) => {
       const next = { ...prev };
@@ -360,55 +401,61 @@ export default function GuideLessonPage() {
   };
 
   return (
-    <GuideLessonPageBody
-      key={`${courseCode}/${lessonId}/${stepId}/${platform}/${setupMode}`}
-      setupMode={setupMode}
-      setupKey={setupKey}
-      platform={platform}
-      platformSearch={platformSearch}
+    <GuideLayout
+      key={`${courseCode}/${lessonId}/${platform}/${setupMode}`}
       courseCode={courseCode}
-      lesson={lesson}
-      steps={steps}
-      step={step}
-      stepId={stepId}
-      stepIndex={stepIndex}
-      isLast={isLast}
-      prevStep={prevStep}
-      nextStep={nextStep}
-      doneMap={doneMap}
-      isDone={isDone}
-      workdir={workdir}
-      serverWorkdir={serverWorkdir}
-      lab={lab}
-      labKey={labKey}
-      progressKey={progressKey}
-      region={region}
-      onRegionChange={chooseRegion}
-      customVars={customVars}
-      onCustomVarChange={handleCustomVarChange}
-      onClearCustomVars={handleClearCustomVars}
-      resultStep={resultStep}
-      folderStep={folderStep}
-      resultStepUrl={resultStepUrl}
-      folderStepUrl={folderStepUrl}
-      goToStep={goToStep}
-      token={token}
-      notify={notify}
-      workdirDraft={workdirDraft}
-      setWorkdirDraft={setWorkdirDraft}
-      workdirTouched={workdirTouched}
-      setWorkdirTouched={setWorkdirTouched}
-      workdirError={workdirError}
-      setWorkdirError={setWorkdirError}
-      workdirInputRef={workdirInputRef}
-      tokenDraft={tokenDraft}
-      setTokenDraft={setTokenDraft}
-      labError={labError}
-      setLabError={setLabError}
-      labInputRef={labInputRef}
-      client={client}
-      navigate={navigate}
-    />
+      sidebar={{ lesson, steps, doneMap, activeStep: stepId, onSelect: goToStep }}
+    >
+      <GuideLessonPageBody
+        key={stepId}
+        setupMode={setupMode}
+        setupKey={setupKey}
+        platform={platform}
+        platformSearch={platformSearch}
+        courseCode={courseCode}
+        lesson={lesson}
+        steps={steps}
+        step={step}
+        stepId={stepId}
+        stepIndex={stepIndex}
+        isLast={isLast}
+        prevStep={prevStep}
+        nextStep={nextStep}
+        doneMap={doneMap}
+        isDone={isDone}
+        workdir={workdir}
+        serverWorkdir={serverWorkdir}
+        lab={lab}
+        labKey={labKey}
+        progressKey={progressKey}
+        region={region}
+        onRegionChange={chooseRegion}
+        customVars={customVars}
+        onCustomVarChange={handleCustomVarChange}
+        onCustomVarsPatch={handleCustomVarsPatch}
+        onClearCustomVars={handleClearCustomVars}
+        resultStep={resultStep}
+        folderStep={folderStep}
+        resultStepUrl={resultStepUrl}
+        folderStepUrl={folderStepUrl}
+        token={token}
+        notify={notify}
+        workdirDraft={workdirDraft}
+        setWorkdirDraft={setWorkdirDraft}
+        workdirTouched={workdirTouched}
+        setWorkdirTouched={setWorkdirTouched}
+        workdirError={workdirError}
+        setWorkdirError={setWorkdirError}
+        workdirInputRef={workdirInputRef}
+        tokenDraft={tokenDraft}
+        setTokenDraft={setTokenDraft}
+        labError={labError}
+        setLabError={setLabError}
+        labInputRef={labInputRef}
+        client={client}
+        navigate={navigate}
+      />
+    </GuideLayout>
   );
 }
 
@@ -416,16 +463,16 @@ function GuideLessonPageBody({
   platform, platformSearch, setupMode, setupKey,
   courseCode, lesson, steps, step, stepId, stepIndex, isLast, prevStep, nextStep,
   doneMap, isDone, workdir, serverWorkdir, lab, labKey, progressKey,
-  resultStep, folderStep, resultStepUrl, folderStepUrl, goToStep,
+  resultStep, folderStep, resultStepUrl, folderStepUrl,
   token, notify,
   workdirDraft, setWorkdirDraft, setWorkdirTouched, workdirError, setWorkdirError, workdirInputRef,
   tokenDraft, setTokenDraft, labError, setLabError, labInputRef,
   client, navigate, region, onRegionChange,
-  customVars, onCustomVarChange, onClearCustomVars
+  customVars, onCustomVarChange, onCustomVarsPatch, onClearCustomVars
 }) {
   const [showCloudShellHelp, setShowCloudShellHelp] = useState(false);
   const localSetup = setupMode === 'local';
-  const labVars = buildLessonVars(lesson, lab, workdir, customVars);
+  const labVars = buildLessonVars(lesson, lab, workdir, customVars, region);
   const labKeys = lab && (lab.FE_KEY_PATH || lab.BE_KEY_PATH)
     ? [
       lab.FE_KEY_PATH ? { label: 'Key FE', path: lab.FE_KEY_PATH } : null,
@@ -643,17 +690,20 @@ function GuideLessonPageBody({
           usesLabResult={lesson.usesLabResult !== false}
           customVars={customVars}
           onCustomVarChange={onCustomVarChange}
+          onCustomVarsPatch={onCustomVarsPatch}
           onClearCustomVars={onClearCustomVars}
         />
       ))}
     </div>
   );
 
+  const resolveText = (value) => resolveBlockText(value, { vars: labVars, workdir });
+
   const explainNode = explain.length > 0 && (
     <div className="guide-step-explain">
       <h3>Chuyện gì đang xảy ra</h3>
       {explain.map((item, index) => (
-        <p key={index}>{String(item)}</p>
+        <p key={index}>{resolveText(item)}</p>
       ))}
     </div>
   );
@@ -663,7 +713,7 @@ function GuideLessonPageBody({
       <h3>Bạn sẽ thấy</h3>
       <ul>
         {expect.map((item, index) => (
-          <li key={index}>{String(item)}</li>
+          <li key={index}>{resolveText(item)}</li>
         ))}
       </ul>
     </div>
@@ -675,21 +725,23 @@ function GuideLessonPageBody({
       {errors.map((item, index) => (
         item && typeof item === 'object' ? (
           <div key={index} className="guide-error-item">
-            <p><strong>Triệu chứng: </strong>{String(item.symptom ?? '')}</p>
-            <p><strong>Nguyên nhân: </strong>{String(item.cause ?? '')}</p>
-            <p><strong>Cách sửa: </strong>{String(item.fix ?? '')}</p>
+            <p><strong>Triệu chứng: </strong>{resolveText(item.symptom ?? '')}</p>
+            <p><strong>Nguyên nhân: </strong>{resolveText(item.cause ?? '')}</p>
+            <p><strong>Cách sửa: </strong>{resolveText(item.fix ?? '')}</p>
           </div>
         ) : null
       ))}
     </details>
   );
 
+  const resolvedGoal = step.goal ? resolveText(step.goal) : '';
+
   const cardHead = (
     <>
       <p className="guide-step-stage">CHẶNG {stepIndex + 1}/{steps.length}</p>
       <p className="guide-platform-label">
         {lesson.platformLabel
-          ? lesson.platformLabel
+          ? resolveText(lesson.platformLabel)
           : platform === 'macos'
             ? 'macOS · Terminal'
             : localSetup && ['buoc-2', 'buoc-7'].includes(stepId)
@@ -698,9 +750,20 @@ function GuideLessonPageBody({
       </p>
       {showCloudShellHelp && <CloudShellHelpDialog pending={setupMutation.isPending} onClose={() => { if (!setupMutation.isPending) setShowCloudShellHelp(false); }} onConfirm={() => setupMutation.mutate({ mode: 'local' })} />}
       <h1 className="guide-step-title">{step.title}</h1>
-      {step.goal && <p className="guide-step-goal">{lesson.copyCode ? <RichText text={step.goal} /> : step.goal}</p>}
+      {resolvedGoal && <p className="guide-step-goal">{lesson.copyCode ? <RichText text={resolvedGoal} /> : resolvedGoal}</p>}
       <p><span className="guide-where-badge">{whereLabel(step)}</span></p>
       {localSetup && !lesson.skipPlatformDialog && <button type="button" className="guide-cloudshell-help" disabled={setupMutation.isPending} onClick={() => setupMutation.mutate({ mode: 'cloudshell' })}>Quay lại cách dùng CloudShell</button>}
+      {lesson.networkConfig && (
+        <GuideNetworkConfig
+          networkConfig={lesson.networkConfig}
+          values={customVars}
+          onChange={onCustomVarChange}
+          onClear={onClearCustomVars}
+          vars={labVars}
+          region={lesson.supportsRegionSwitch ? region : undefined}
+          onRegionChange={lesson.supportsRegionSwitch ? onRegionChange : undefined}
+        />
+      )}
     </>
   );
 
@@ -709,33 +772,23 @@ function GuideLessonPageBody({
   // no forms, no footer.
   if (step.requiresResult && !lab) {
     return (
-      <GuideLayout
-        courseCode={courseCode}
-        sidebar={{ lesson, steps, doneMap, activeStep: stepId, onSelect: goToStep }}
-      >
-        <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
-          <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
-            {cardHead}
-            <GuideGateWarn text={MISSING_LAB_TEXT} href={resultStepUrl} action="→ Dán kết quả ở bước 2" />
-          </section>
-        </article>
-      </GuideLayout>
+      <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
+        <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
+          {cardHead}
+          <GuideGateWarn text={MISSING_LAB_TEXT} href={resultStepUrl} action="→ Dán kết quả ở bước 2" />
+        </section>
+      </article>
     );
   }
 
   if (step.requiresDirectory && !serverWorkdir) {
     return (
-      <GuideLayout
-        courseCode={courseCode}
-        sidebar={{ lesson, steps, doneMap, activeStep: stepId, onSelect: goToStep }}
-      >
-        <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
-          <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
-            {cardHead}
-            <GuideGateWarn text={MISSING_WORKDIR_TEXT} href={folderStepUrl} action="Lưu đường dẫn ở bước 1" />
-          </section>
-        </article>
-      </GuideLayout>
+      <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
+        <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
+          {cardHead}
+          <GuideGateWarn text={MISSING_WORKDIR_TEXT} href={folderStepUrl} action="Lưu đường dẫn ở bước 1" />
+        </section>
+      </article>
     );
   }
 
@@ -743,55 +796,50 @@ function GuideLessonPageBody({
   // form — no separate save button, no "in use" line, no common footer.
   if (step.folderInput) {
     return (
-      <GuideLayout
-        courseCode={courseCode}
-        sidebar={{ lesson, steps, doneMap, activeStep: stepId, onSelect: goToStep }}
-      >
-        <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
-          <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
-            {cardHead}
-            {blocksNode}
-            {explainNode}
-            {expectNode}
-            {errorsNode}
-            <form className="guide-workdir" onSubmit={handleFolderSubmit}>
-              <h3 className="guide-workdir-title">Lưu đường dẫn thư mục của bạn</h3>
-              <label className="guide-workdir-label" htmlFor={`guide-workdir-${stepId}`}>
-                Đường dẫn thư mục làm việc
-              </label>
-              <p className="guide-workdir-hint">{platform === 'macos'
-                ? 'Dán đường dẫn thư mục vừa copy từ Finder. Website sẽ nhớ đường dẫn này và thêm sẵn lệnh vào đúng thư mục cho các khối lệnh Máy local ở bước 4.'
-                : 'Dán đường dẫn lab1 vừa copy từ File Explorer. Website sẽ nhớ đường dẫn này và thêm sẵn lệnh vào đúng thư mục cho các khối lệnh Máy local ở bước 4.'}</p>
-              <div className="guide-workdir-row">
-                <input
-                  id={`guide-workdir-${stepId}`}
-                  ref={workdirInputRef}
-                  className="guide-workdir-input"
-                  type="text"
-                  value={workdirDraft}
-                  placeholder={platform === 'macos' ? '/Users/ban/lab1' : 'C:\\thu-muc\\lab1'}
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-describedby={`guide-workdir-feedback-${stepId}`}
-                  onChange={(event) => {
-                    setWorkdirTouched(true);
-                    setWorkdirDraft(event.target.value);
-                    if (workdirError) setWorkdirError('');
-                  }}
-                />
-              </div>
-              {workdirError && <p id={`guide-workdir-feedback-${stepId}`} className="guide-workdir-error" role="alert">{workdirError}</p>}
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={folderMutation.isPending}
-              >
-                Lưu đường dẫn &amp; sang bước 2
-              </button>
-            </form>
-          </section>
-        </article>
-      </GuideLayout>
+      <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
+        <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
+          {cardHead}
+          {blocksNode}
+          {explainNode}
+          {expectNode}
+          {errorsNode}
+          <form className="guide-workdir" onSubmit={handleFolderSubmit}>
+            <h3 className="guide-workdir-title">Lưu đường dẫn thư mục của bạn</h3>
+            <label className="guide-workdir-label" htmlFor={`guide-workdir-${stepId}`}>
+              Đường dẫn thư mục làm việc
+            </label>
+            <p className="guide-workdir-hint">{platform === 'macos'
+              ? 'Dán đường dẫn thư mục vừa copy từ Finder. Website sẽ nhớ đường dẫn này và thêm sẵn lệnh vào đúng thư mục cho các khối lệnh Máy local ở bước 4.'
+              : 'Dán đường dẫn lab1 vừa copy từ File Explorer. Website sẽ nhớ đường dẫn này và thêm sẵn lệnh vào đúng thư mục cho các khối lệnh Máy local ở bước 4.'}</p>
+            <div className="guide-workdir-row">
+              <input
+                id={`guide-workdir-${stepId}`}
+                ref={workdirInputRef}
+                className="guide-workdir-input"
+                type="text"
+                value={workdirDraft}
+                placeholder={platform === 'macos' ? '/Users/ban/lab1' : 'C:\\thu-muc\\lab1'}
+                spellCheck={false}
+                autoComplete="off"
+                aria-describedby={`guide-workdir-feedback-${stepId}`}
+                onChange={(event) => {
+                  setWorkdirTouched(true);
+                  setWorkdirDraft(event.target.value);
+                  if (workdirError) setWorkdirError('');
+                }}
+              />
+            </div>
+            {workdirError && <p id={`guide-workdir-feedback-${stepId}`} className="guide-workdir-error" role="alert">{workdirError}</p>}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={folderMutation.isPending}
+            >
+              Lưu đường dẫn &amp; sang bước 2
+            </button>
+          </form>
+        </section>
+      </article>
     );
   }
 
@@ -800,122 +848,112 @@ function GuideLessonPageBody({
   // no re-paste button, no common footer.
   if (step.resultInput) {
     return (
-      <GuideLayout
-        courseCode={courseCode}
-        sidebar={{ lesson, steps, doneMap, activeStep: stepId, onSelect: goToStep }}
-      >
-        <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
-          <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
-            {cardHead}
-            {blocksNode}
-            {explainNode}
-            {expectNode}
-            {errorsNode}
-            <form className="guide-lab-form" onSubmit={handleLabSubmit}>
-              <h3 className="guide-lab-title">{localSetup ? 'Kết quả AWS CLI trên máy' : 'Kết quả CloudShell'}</h3>
-              <BlockImage block={localSetup ? LOCAL_LAB_RESULT_IMAGES[platform] : LAB_RESULT_IMAGE} />
-              <ol className="guide-lab-steps">
-                {(localSetup ? LOCAL_LAB_RESULT_GUIDE_STEPS : LAB_RESULT_GUIDE_STEPS).map((item, index) => (
-                  <li key={index}>{platform === 'macos' ? item.replace('Ctrl+V', 'Cmd+V') : item}</li>
-                ))}
-              </ol>
-              <label className="guide-lab-label" htmlFor={`guide-lab-token-${stepId}`}>
-                Dán toàn bộ chuỗi bắt đầu bằng BDU-LAB-V1: vào đây
-              </label>
-              <p className="guide-lab-hint">Website đọc kết quả và tự điền đường dẫn key, IP và địa chỉ database cho các bước sau. Kết quả được lưu vào tài khoản của bạn; không tải lên nội dung hai file PEM.</p>
-              <textarea
-                id={`guide-lab-token-${stepId}`}
-                ref={labInputRef}
-                className="guide-lab-input"
-                rows={4}
-                value={tokenDraft}
-                spellCheck={false}
-                autoComplete="off"
-                autoCapitalize="off"
-                placeholder="BDU-LAB-V1:…"
-                maxLength={100000}
-                aria-describedby={`guide-lab-feedback-${stepId}`}
-                onChange={(event) => {
-                  setTokenDraft(event.target.value);
-                  if (labError) setLabError('');
-                }}
-              />
-              {labError && <p id={`guide-lab-feedback-${stepId}`} className="guide-lab-error" role="alert">{labError}</p>}
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={labMutation.isPending}
-              >
-                Phân tích &amp; sang bước 3
-              </button>
-              {lab && (
-                <p className="guide-lab-saved">
-                  Đã có kết quả hợp lệ cho vùng {regionLabel(lab.REGION)} ({lab.REGION}).{' '}
-                  {nextStep && (
-                    <Link className="btn btn-secondary btn-sm" to={stepUrl(nextStep.id)}>
-                      Dùng kết quả đã lưu · Sang bước 3
-                    </Link>
-                  )}
-                </p>
-              )}
-            </form>
-            {prevStep && (
-              <div className="guide-step-actions">
-                <Link className="btn btn-secondary" to={stepUrl(prevStep.id)}>
-                  ← Bước trước
-                </Link>
-              </div>
+      <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
+        <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
+          {cardHead}
+          {blocksNode}
+          {explainNode}
+          {expectNode}
+          {errorsNode}
+          <form className="guide-lab-form" onSubmit={handleLabSubmit}>
+            <h3 className="guide-lab-title">{localSetup ? 'Kết quả AWS CLI trên máy' : 'Kết quả CloudShell'}</h3>
+            <BlockImage block={localSetup ? LOCAL_LAB_RESULT_IMAGES[platform] : LAB_RESULT_IMAGE} />
+            <ol className="guide-lab-steps">
+              {(localSetup ? LOCAL_LAB_RESULT_GUIDE_STEPS : LAB_RESULT_GUIDE_STEPS).map((item, index) => (
+                <li key={index}>{platform === 'macos' ? item.replace('Ctrl+V', 'Cmd+V') : item}</li>
+              ))}
+            </ol>
+            <label className="guide-lab-label" htmlFor={`guide-lab-token-${stepId}`}>
+              Dán toàn bộ chuỗi bắt đầu bằng BDU-LAB-V1: vào đây
+            </label>
+            <p className="guide-lab-hint">Website đọc kết quả và tự điền đường dẫn key, IP và địa chỉ database cho các bước sau. Kết quả được lưu vào tài khoản của bạn; không tải lên nội dung hai file PEM.</p>
+            <textarea
+              id={`guide-lab-token-${stepId}`}
+              ref={labInputRef}
+              className="guide-lab-input"
+              rows={4}
+              value={tokenDraft}
+              spellCheck={false}
+              autoComplete="off"
+              autoCapitalize="off"
+              placeholder="BDU-LAB-V1:…"
+              maxLength={100000}
+              aria-describedby={`guide-lab-feedback-${stepId}`}
+              onChange={(event) => {
+                setTokenDraft(event.target.value);
+                if (labError) setLabError('');
+              }}
+            />
+            {labError && <p id={`guide-lab-feedback-${stepId}`} className="guide-lab-error" role="alert">{labError}</p>}
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={labMutation.isPending}
+            >
+              Phân tích &amp; sang bước 3
+            </button>
+            {lab && (
+              <p className="guide-lab-saved">
+                Đã có kết quả hợp lệ cho vùng {regionLabel(lab.REGION)} ({lab.REGION}).{' '}
+                {nextStep && (
+                  <Link className="btn btn-secondary btn-sm" to={stepUrl(nextStep.id)}>
+                    Dùng kết quả đã lưu · Sang bước 3
+                  </Link>
+                )}
+              </p>
             )}
-          </section>
-        </article>
-      </GuideLayout>
+          </form>
+          {prevStep && (
+            <div className="guide-step-actions">
+              <Link className="btn btn-secondary" to={stepUrl(prevStep.id)}>
+                ← Bước trước
+              </Link>
+            </div>
+          )}
+        </section>
+      </article>
     );
   }
 
   const allDone = steps.every((item) => isStepDoneEntry(doneMap[item.id]));
 
   return (
-    <GuideLayout
-      courseCode={courseCode}
-      sidebar={{ lesson, steps, doneMap, activeStep: stepId, onSelect: goToStep }}
-    >
-      <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
-        <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
-          <InlineCopyContext.Provider value={lesson.copyCode ? labVars : null}>
-            {cardHead}
-            {blocksNode}
-          </InlineCopyContext.Provider>
-          {explainNode}
-          {expectNode}
-          {errorsNode}
-          <div className="guide-step-actions">
-            {prevStep && (
-              <Link className="btn btn-secondary" to={stepUrl(prevStep.id)}>
-                ← Bước trước
-              </Link>
-            )}
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={doneMutation.isPending || (isLast && isDone)}
-              onClick={() => doneMutation.mutate()}
-            >
-              {isLast
-                ? (isDone ? 'Đã hoàn thành bước cuối' : 'Tôi đã hoàn thành bước cuối')
-                : `Tôi đã hoàn thành · Sang bước ${stepIndex + 2}`}
-            </button>
-          </div>
-          {isLast && isDone && (
-            <div className="guide-step-completion" role="status">
-              <h3>{allDone ? 'Bạn đã hoàn thành bài thực hành!' : 'Đã hoàn thành bước cuối!'}</h3>
-              <p>Các bước đã được lưu. Sau khi dọn dẹp, hãy kiểm tra AWS Console để chắc chắn tài nguyên của lab đã được xóa.</p>
-              <Link className="btn btn-secondary" to={`/learning/${encodeURIComponent(courseCode)}/guides`}>
-                Về tổng quan
-              </Link>
-            </div>
+    <article className="guide-step" aria-label={`Chặng ${stepIndex + 1}: ${step.title}`}>
+      <section className="guide-step-card glass-panel" aria-label={`Chặng ${stepIndex + 1}/${steps.length}`}>
+        <InlineCopyContext.Provider value={lesson.copyCode ? labVars : null}>
+          {cardHead}
+          {blocksNode}
+        </InlineCopyContext.Provider>
+        {explainNode}
+        {expectNode}
+        {errorsNode}
+        <div className="guide-step-actions">
+          {prevStep && (
+            <Link className="btn btn-secondary" to={stepUrl(prevStep.id)}>
+              ← Bước trước
+            </Link>
           )}
-        </section>
-      </article>
-    </GuideLayout>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={doneMutation.isPending || (isLast && isDone)}
+            onClick={() => doneMutation.mutate()}
+          >
+            {isLast
+              ? (isDone ? 'Đã hoàn thành bước cuối' : 'Tôi đã hoàn thành bước cuối')
+              : `Tôi đã hoàn thành · Sang bước ${stepIndex + 2}`}
+          </button>
+        </div>
+        {isLast && isDone && (
+          <div className="guide-step-completion" role="status">
+            <h3>{allDone ? 'Bạn đã hoàn thành bài thực hành!' : 'Đã hoàn thành bước cuối!'}</h3>
+            <p>Các bước đã được lưu. Sau khi dọn dẹp, hãy kiểm tra AWS Console để chắc chắn tài nguyên của lab đã được xóa.</p>
+            <Link className="btn btn-secondary" to={`/learning/${encodeURIComponent(courseCode)}/guides`}>
+              Về tổng quan
+            </Link>
+          </div>
+        )}
+      </section>
+    </article>
   );
 }

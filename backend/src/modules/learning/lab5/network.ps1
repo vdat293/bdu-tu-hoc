@@ -367,36 +367,123 @@ function Read-NetworkPlan($mode) {
     }
     throw 'Chưa chốt được kế hoạch mạng sau 5 lượt trao đổi.'
 }
-function Connect-Lab($mode,$base,$compute) {
-    $current=Get-Outputs (Get-Stack link)
-    $plan=Read-NetworkPlan $mode
-    if ($plan.cancel) { return }
-    if ($plan.topo) {
-        Write-Warning "Các VPC mới, EC2 probe và $mode có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
-        Start-Board "Kết nối VPC · $mode"
-        Remove-Stack link
-        Remove-LinkKeyPairs
-        Initialize-LinkKeyPairs $plan.topo
-        $state | Add-Member -Force -NotePropertyName linkTopo -NotePropertyValue $plan.topo
-        Save-State
-        Start-Stack link (New-Topology $base $mode $plan.topo)
-        $current=Wait-Stack link
-        Test-Topology $current $compute
-        return
+function New-BranchLink($base,$mode,$cmCidr,$dnCidr) {
+    $t=New-Template "INF1003 Cau 2 VPC $mode (Ca Mau & Dong Nam -> $($state.config.Vpc))"
+    $cmParts=$cmCidr.Split('.')
+    $dnParts=$dnCidr.Split('.')
+    $cmSubCidr="$($cmParts[0]).$($cmParts[1]).1.0/24"
+    $dnSubCidr="$($dnParts[0]).$($dnParts[1]).1.0/24"
+    Add-Role BranchRole ec2 @() @('arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore')
+    Resource BranchProfile IAM::InstanceProfile @{Roles=@((Ref BranchRole))}
+    $branches=@(
+        @{key='Cm';vpc='cm-vpc';sub='cm-subnet';igw='cm-igw';rt='cm-rt';sg='cm-sg';desc='Ca Mau workstation';pc='cm-pc';peer='cm-main';cidr=$cmCidr;subCidr=$cmSubCidr;az=$state.zones[0]}
+        @{key='Dn';vpc='dn-vpc';sub='dn-subnet';igw='dn-igw';rt='dn-rt';sg='dn-sg';desc='Dong Nam workstation';pc='dn-pc';peer='dn-main';cidr=$dnCidr;subCidr=$dnSubCidr;az=$state.zones[1]}
+    )
+    foreach ($b in $branches) {
+        $k=$b.key
+        Resource "${k}Vpc" EC2::VPC @{CidrBlock=$b.cidr;EnableDnsSupport=$true;EnableDnsHostnames=$true;Tags=(Tags $b.vpc)}
+        Resource "${k}Igw" EC2::InternetGateway @{Tags=(Tags $b.igw)}
+        Resource "${k}IgwAttach" EC2::VPCGatewayAttachment @{VpcId=(Ref "${k}Vpc");InternetGatewayId=(Ref "${k}Igw")}
+        Resource "${k}Rt" EC2::RouteTable @{VpcId=(Ref "${k}Vpc");Tags=(Tags $b.rt)}
+        Resource "${k}Inet" EC2::Route @{RouteTableId=(Ref "${k}Rt");DestinationCidrBlock='0.0.0.0/0';GatewayId=(Ref "${k}Igw")} "${k}IgwAttach"
+        Resource "${k}Sub" EC2::Subnet @{VpcId=(Ref "${k}Vpc");AvailabilityZone=$b.az;CidrBlock=$b.subCidr;Tags=(Tags $b.sub)}
+        Resource "${k}Assoc" EC2::SubnetRouteTableAssociation @{SubnetId=(Ref "${k}Sub");RouteTableId=(Ref "${k}Rt")}
+        Resource "${k}Sg" EC2::SecurityGroup @{VpcId=(Ref "${k}Vpc");GroupDescription=$b.desc;Tags=(Tags $b.sg)}
+        Resource "${k}Pc" EC2::Instance @{
+            ImageId=$state.ami;InstanceType='t3.micro';IamInstanceProfile=(Ref BranchProfile);Tags=(Tags $b.pc)
+            MetadataOptions=@{HttpEndpoint='enabled';HttpTokens='required'}
+            NetworkInterfaces=@(@{DeviceIndex='0';AssociatePublicIpAddress=$true;SubnetId=(Ref "${k}Sub");GroupSet=@((Ref "${k}Sg"))})
+        } @("${k}Inet","${k}Assoc")
+        Output "${k}Id" (Ref "${k}Pc")
+        Output "${k}Ip" (Attr "${k}Pc" PrivateIp)
+        Output "${k}Cidr" $b.cidr
     }
-    if ($current.Method -ne $mode -or $current.ProbeCount) {
-        Write-Warning "Máy kiểm thử, IPv4 và Transit Gateway có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
-        if ((Read-Host "Nhập $mode để tiếp tục") -ne $mode) { return }
-        Start-Board "Kết nối VPC · $mode"
+    $mainTables=@($base.AppTable)+@(if ($base.AppTableB) { $base.AppTableB })+@(if ($base.PublicTable) { $base.PublicTable })
+    if ($mode -eq 'transit') {
+        Resource Transit EC2::TransitGateway @{DefaultRouteTableAssociation='enable';DefaultRouteTablePropagation='enable';Tags=(Tags 'bdu-tgw')}
+        Resource MainAttach EC2::TransitGatewayAttachment @{TransitGatewayId=(Ref Transit);VpcId=$base.Vpc;SubnetIds=@($base.BeA,$base.BeB)}
+        foreach ($b in $branches) {
+            $k=$b.key
+            Resource "${k}Attach" EC2::TransitGatewayAttachment @{TransitGatewayId=(Ref Transit);VpcId=(Ref "${k}Vpc");SubnetIds=@((Ref "${k}Sub"))}
+            $deps=@('MainAttach',"${k}Attach")
+            Resource "${k}ToMain" EC2::Route @{RouteTableId=(Ref "${k}Rt");DestinationCidrBlock=$state.config.Cidr;TransitGatewayId=(Ref Transit)} $deps
+            $rIdx=0
+            foreach ($rt in $mainTables) {
+                Resource "MainTo${k}${rIdx}" EC2::Route @{RouteTableId=$rt;DestinationCidrBlock=$b.cidr;TransitGatewayId=(Ref Transit)} $deps
+                $rIdx++
+            }
+            Resource "FeHttp${k}" EC2::SecurityGroupIngress @{GroupId=$base.FeSg;IpProtocol='tcp';FromPort=$state.plan.frontendPort;ToPort=$state.plan.frontendPort;CidrIp=$b.cidr}
+            Resource "FeIcmp${k}" EC2::SecurityGroupIngress @{GroupId=$base.FeSg;IpProtocol='icmp';FromPort=-1;ToPort=-1;CidrIp=$b.cidr}
+        }
+    } else {
+        foreach ($b in $branches) {
+            $k=$b.key
+            Resource "${k}Main" EC2::VPCPeeringConnection @{VpcId=(Ref "${k}Vpc");PeerVpcId=$base.Vpc;Tags=(Tags $b.peer)}
+            Resource "${k}ToMain" EC2::Route @{RouteTableId=(Ref "${k}Rt");DestinationCidrBlock=$state.config.Cidr;VpcPeeringConnectionId=(Ref "${k}Main")}
+            $rIdx=0
+            foreach ($rt in $mainTables) {
+                Resource "MainTo${k}${rIdx}" EC2::Route @{RouteTableId=$rt;DestinationCidrBlock=$b.cidr;VpcPeeringConnectionId=(Ref "${k}Main")}
+                $rIdx++
+            }
+            Resource "FeHttp${k}" EC2::SecurityGroupIngress @{GroupId=$base.FeSg;IpProtocol='tcp';FromPort=$state.plan.frontendPort;ToPort=$state.plan.frontendPort;SourceSecurityGroupId=(Ref "${k}Sg")} "${k}Main"
+            Resource "FeIcmp${k}" EC2::SecurityGroupIngress @{GroupId=$base.FeSg;IpProtocol='icmp';FromPort=-1;ToPort=-1;SourceSecurityGroupId=(Ref "${k}Sg")} "${k}Main"
+        }
+    }
+    Output BranchMode 'c2'
+    Output Method $mode
+    return $t
+}
+function Test-BranchLink($link,$compute,$ecsCompute=$null) {
+    $feIps=@(Get-Addresses $compute Fe $ecsCompute -Private)
+    if (!$feIps.Count) { throw 'Không lấy được IP riêng của Frontend.' }
+    $feIp=$feIps[0]
+    $fePort=$state.plan.frontendPort
+    $nodes=@(
+        @{label='Cà Mau';name='cm-pc';id=$link.CmId;ip=$link.CmIp}
+        @{label='Đông Nam';name='dn-pc';id=$link.DnId;ip=$link.DnIp}
+    )
+    foreach ($n in $nodes) {
+        $cmds=@(
+            'set -e'
+            "echo '$($n.label) | $($n.name) | $($n.id) | $($n.ip)'"
+            "curl --noproxy '*' -fsS --retry 5 --retry-all-errors --connect-timeout 5 --max-time 10 -o /dev/null -w 'HTTP %{http_code} -> %{remote_ip}:%{remote_port}\n' http://${feIp}:${fePort}/"
+            "ping -4 -c 2 -W 2 ${feIp} >/dev/null && echo 'PING_OK:${feIp}' || echo 'PING_SKIP'"
+        )
+        $res=Invoke-SsmCheck $n.id $cmds
+        if ($res.Status -ne 'Success') { throw "Kiểm thử từ $($n.name) ($($n.label)) thất bại:`n$($res.StandardOutputContent)`n$($res.StandardErrorContent)" }
+        foreach ($line in ($res.StandardOutputContent -split '\r?\n' | Where-Object { $_ })) { Write-Stage "$($n.name) · $line" }
+    }
+    Write-Stage "Kiểm thử Câu 2 ($($link.Method)) thành công · FE riêng ${feIp}:${fePort}"
+    Write-Host ''
+    Write-Host '  === Thông tin Câu 2 (mở EC2 → Session Manager để chụp minh chứng) ===' -ForegroundColor Cyan
+    Write-Host "  Frontend Private IP : http://${feIp}:${fePort}/" -ForegroundColor White
+    Write-Host "  Phân hiệu Cà Mau    : cm-pc ($($link.CmId)) · Private $($link.CmIp) · VPC cm-vpc ($($link.CmCidr))" -ForegroundColor White
+    Write-Host "  Cơ sở Đông Nam      : dn-pc ($($link.DnId)) · Private $($link.DnIp) · VPC dn-vpc ($($link.DnCidr))" -ForegroundColor White
+}
+function Connect-Lab($mode,$base,$compute,$ecsCompute=$null) {
+    $current=Get-Outputs (Get-Stack link)
+    $label=if ($mode -eq 'peer') { 'VPC Peering' } else { 'Transit Gateway' }
+    if ($current.Method -ne $mode -or $current.BranchMode -ne 'c2') {
+        $nets=@(Get-Networks)
+        $cmCidr=if (!(Test-Overlap '10.1.0.0/16' $nets)) { '10.1.0.0/16' } else { 1..200 | ForEach-Object { "10.$_.0.0/16" } | Where-Object { !(Test-Overlap $_ $nets) } | Select-Object -First 1 }
+        if (!$cmCidr) { throw 'Không còn dải private /16 trống cho cm-vpc.' }
+        $netsWithCm=@($nets)+@($cmCidr)
+        $dnCidr=if (!(Test-Overlap '10.2.0.0/16' $netsWithCm)) { '10.2.0.0/16' } else { 2..200 | ForEach-Object { "10.$_.0.0/16" } | Where-Object { !(Test-Overlap $_ $netsWithCm) } | Select-Object -First 1 }
+        if (!$dnCidr) { throw 'Không còn dải private /16 trống cho dn-vpc.' }
+        Write-Host ''
+        Write-Host "  Mô hình Câu 2 ($label · tự động, không cần DeepSeek):" -ForegroundColor Cyan
+        Write-Host "   + cm-vpc ($cmCidr) · cm-subnet · cm-igw · cm-rt · cm-sg · cm-pc (SSM)" -ForegroundColor White
+        Write-Host "   + dn-vpc ($dnCidr) · dn-subnet · dn-igw · dn-rt · dn-sg · dn-pc (SSM)" -ForegroundColor White
+        Write-Host "   + Kết nối cm-main & dn-main -> $($state.config.Vpc) ($($state.config.Cidr)), mở cổng FE $($state.plan.frontendPort) + ICMP trên bdu-sg-fe" -ForegroundColor White
+        Write-Warning "Hai EC2 chi nhánh (cm-pc, dn-pc), IPv4 và $label có thể phát sinh phí. Đường mạng cũ của lab $($state.runId) sẽ bị thay thế."
+        if ((Read-Host '  Nhập YES để tạo mô hình Câu 2') -cne 'YES') { return }
+        Start-Board "Câu 2 · $label"
         Remove-Stack link
         Remove-LinkKeyPairs
         $state | Add-Member -Force -NotePropertyName linkTopo -NotePropertyValue $null
         Save-State
-        $nets=@(Get-Networks)
-        $cidr=200..0 | ForEach-Object { "10.$_.0.0/16" } | Where-Object { !(Test-Overlap $_ $nets) } | Select-Object -First 1
-        if (!$cidr) { throw 'Không có dải private /16 trống.' }
-        Start-Stack link (New-Link $base $mode $cidr)
+        Start-Stack link (New-BranchLink $base $mode $cmCidr $dnCidr)
         $current=Wait-Stack link
     }
-    Test-Link $current $compute
+    Test-BranchLink $current $compute $ecsCompute
 }

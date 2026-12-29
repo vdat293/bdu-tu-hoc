@@ -88,6 +88,23 @@
         </table>
       </details>
 
+      <details class="admin-card" id="inf0983-exam-settings">
+        <summary>Phòng thi mô phỏng · INF0983 (/learning/mo-phong)</summary>
+        <form id="inf0983-exam-settings-form">
+          <fieldset disabled>
+            <label class="admin-check-label">
+              <input type="checkbox" name="antiCheatEnabled">
+              Bật chống gian lận (Anti-Cheat: chuyển tab, mất focus, DevTools, phím tắt, toàn màn hình)
+            </label>
+            <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap;">
+              <button class="admin-button admin-button-primary" type="submit">Lưu cài đặt</button>
+              <button class="admin-button admin-button-secondary" type="button" id="inf0983-exam-settings-refresh">Tải lại trạng thái</button>
+            </div>
+          </fieldset>
+        </form>
+        <p role="status" id="inf0983-exam-settings-status"></p>
+      </details>
+
       <!-- BƯỚC 1: Ô NHẬP MSSV & NÚT XEM TRẠNG THÁI -->
       <section class="admin-card search-card">
         <div class="admin-card-heading">

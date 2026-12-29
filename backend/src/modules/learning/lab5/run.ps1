@@ -61,34 +61,42 @@ function Get-Placement {
     $ami=(Aws @('ssm','get-parameter','--name','/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id')).Parameter.Value
     return @{db=$db;zones=$zones;ami=$ami}
 }
-function Get-Addresses($compute,$tier) {
-    $public=$tier -eq 'Fe'
-    if ($state.ecs) {
-        $tasks=(Aws @('ecs','list-tasks','--cluster',$compute.Cluster,'--service-name',$compute."${tier}Service",'--desired-status','RUNNING')).taskArns
-        if (!$tasks) { return }
-        $info=(Aws (@('ecs','describe-tasks','--cluster',$compute.Cluster,'--tasks')+@($tasks))).tasks
-        $ids=@($info.attachments.details | Where-Object name -eq 'networkInterfaceId' | Select-Object -ExpandProperty value)
-        if (!$ids.Count) { return }
-        $nics=(Aws (@('ec2','describe-network-interfaces','--network-interface-ids')+$ids)).NetworkInterfaces
-        if ($public) { $nics.Association.PublicIp } else { $nics.PrivateIpAddress }
-    } else {
+function Get-Addresses($compute,$tier,$ecsCompute=$null,[switch]$Private) {
+    $public=($tier -eq 'Fe') -and !$Private
+    $ips=@()
+    if ((Has-Ec2) -and $compute) {
         $ids=@($compute."${tier}Instance")
         if ($state.alb) {
             $groups=(Aws @('autoscaling','describe-auto-scaling-groups','--auto-scaling-group-names',$compute."${tier}Group")).AutoScalingGroups
             $ids=@($groups.Instances | Where-Object LifecycleState -eq 'InService' | Select-Object -ExpandProperty InstanceId)
         }
-        if (!$ids.Count) { return }
-        $instances=(Aws (@('ec2','describe-instances','--instance-ids')+$ids)).Reservations.Instances
-        if ($public) { $instances.PublicIpAddress } else { $instances.PrivateIpAddress }
+        if ($ids.Count) {
+            $instances=(Aws (@('ec2','describe-instances','--instance-ids')+$ids)).Reservations.Instances
+            $ips+=@(if ($public) { $instances.PublicIpAddress } else { $instances.PrivateIpAddress })
+        }
     }
+    $ecsOut=if (Is-Dual) { $ecsCompute } elseif (Has-Ecs) { $compute } else { $null }
+    if ((Has-Ecs) -and $ecsOut -and $ecsOut.Cluster) {
+        $tasks=(Aws @('ecs','list-tasks','--cluster',$ecsOut.Cluster,'--service-name',$ecsOut."${tier}Service",'--desired-status','RUNNING')).taskArns
+        if ($tasks) {
+            $info=(Aws (@('ecs','describe-tasks','--cluster',$ecsOut.Cluster,'--tasks')+@($tasks))).tasks
+            $ids=@($info.attachments.details | Where-Object name -eq 'networkInterfaceId' | Select-Object -ExpandProperty value)
+            if ($ids.Count) {
+                $nics=(Aws (@('ec2','describe-network-interfaces','--network-interface-ids')+$ids)).NetworkInterfaces
+                $ips+=@(if ($public) { $nics.Association.PublicIp } else { $nics.PrivateIpAddress })
+            }
+        }
+    }
+    return @($ips | Where-Object { $_ })
 }
-function Get-Website($base,$compute) {
+function Get-Website($base,$compute,$variant='') {
+    if ($variant -eq 'ecs' -and (Is-Dual)) { return "http://$($base.EcsFeAlb)" }
     if ($state.alb) { return "http://$($base.FeAlb)" }
     $ip=Get-Addresses $compute Fe | Select-Object -First 1
     if (!$ip) { throw 'Frontend chưa có IP.' }
     return "http://${ip}:$($state.plan.frontendPort)"
 }
-function Test-App($base,$compute) {
+function Test-App($base,$compute,$ecsCompute=$null) {
     Set-Job 'Kiểm tra dịch vụ' 'MySQL'
     Write-Stage 'Kiểm tra kết nối RDS'
     $db=Aws @('rds','describe-db-instances','--db-instance-identifier',(Get-Name $state.config.Db))
@@ -100,21 +108,32 @@ function Test-App($base,$compute) {
     do {
         try {
             $url=Get-Website $base $compute
+            $endpoints=if (Is-Dual) {
+                @(@{label='EC2';url=$url;tgPrefix=''},@{label='ECS';url=(Get-Website $base $compute 'ecs');tgPrefix='Ecs'})
+            } else {
+                @(@{label='';url=$url;tgPrefix=''})
+            }
             if ($state.alb) {
-                foreach ($tier in 'Fe','Be') {
-                    $targets=(Aws @('elbv2','describe-target-health','--target-group-arn',$base."${tier}Target")).TargetHealthDescriptions
-                    if ($targets.TargetHealth.State -notcontains 'healthy') { throw "$tier chưa healthy." }
+                foreach ($ep in $endpoints) {
+                    foreach ($tier in 'Fe','Be') {
+                        $targets=(Aws @('elbv2','describe-target-health','--target-group-arn',$base."$($ep.tgPrefix)${tier}Target")).TargetHealthDescriptions
+                        $tag=if ($ep.label) { "$($ep.label) $tier" } else { $tier }
+                        if ($targets.TargetHealth.State -notcontains 'healthy') { throw "$tag chưa healthy." }
+                    }
                 }
             }
-            foreach ($path in @('/',$p.health,$p.dbProbe,$p.s3Probe) | Where-Object { $_ } | Select-Object -Unique) {
-                Set-Job 'Kiểm tra dịch vụ' "GET $path"
-                Write-Stage "Kiểm tra GET $path"
-                $result=Invoke-WebRequest -UseBasicParsing -Uri "$url$path" -TimeoutSec 10 -MaximumRedirection 0
-                if ($result.StatusCode -ne 200 -or !$result.Content) { throw "HTTP $path chưa sẵn sàng." }
-                if ($path -ne '/' -and $result.Headers['Content-Type'] -match 'text/html') { throw "$path trả trang HTML. Kiểm tra proxy." }
-                if ($result.Headers['Content-Type'] -match 'json') {
-                    $json=ConvertFrom-Json -InputObject $result.Content
-                    if ($json.status -in 'error','failed','unhealthy' -or $json.success -eq $false) { throw "$path báo lỗi." }
+            foreach ($ep in $endpoints) {
+                $prefix=if ($ep.label) { "$($ep.label) " } else { '' }
+                foreach ($path in @('/',$p.health,$p.dbProbe,$p.s3Probe) | Where-Object { $_ } | Select-Object -Unique) {
+                    Set-Job 'Kiểm tra dịch vụ' "${prefix}GET $path"
+                    Write-Stage "Kiểm tra ${prefix}GET $path"
+                    $result=Invoke-WebRequest -UseBasicParsing -Uri "$($ep.url)$path" -TimeoutSec 10 -MaximumRedirection 0
+                    if ($result.StatusCode -ne 200 -or !$result.Content) { throw "${prefix}HTTP $path chưa sẵn sàng." }
+                    if ($path -ne '/' -and $result.Headers['Content-Type'] -match 'text/html') { throw "${prefix}$path trả trang HTML. Kiểm tra proxy." }
+                    if ($result.Headers['Content-Type'] -match 'json') {
+                        $json=ConvertFrom-Json -InputObject $result.Content
+                        if ($json.status -in 'error','failed','unhealthy' -or $json.success -eq $false) { throw "${prefix}$path báo lỗi." }
+                    }
                 }
             }
             $null=Aws @('s3api','list-objects-v2','--bucket',$state.bucket,'--prefix',(Get-Prefix),'--max-keys','1','--no-paginate','--expected-bucket-owner',$account)
@@ -160,21 +179,22 @@ function Test-NameConflict($config,$mode) {
     try {
         if ($config.Db -in (Aws @('rds','describe-db-instances','--query','DBInstances[].DBInstanceIdentifier'))) { return $true }
         if ("$($config.Db)-subgr" -in (Aws @('rds','describe-db-subnet-groups','--query','DBSubnetGroups[].DBSubnetGroupName'))) { return $true }
-        if ($mode -in 1,2) {
+        if ($mode -in 1,2,5) {
             $launch=Aws @('ec2','describe-launch-templates','--query','LaunchTemplates[].LaunchTemplateName')
             $roles=Aws @('iam','list-roles','--query','Roles[].RoleName')
         }
-        if ($mode -in 2,4) {
+        if ($mode -in 2,4,5) {
             $balancers=Aws @('elbv2','describe-load-balancers','--query','LoadBalancers[].LoadBalancerName')
             $targets=Aws @('elbv2','describe-target-groups','--query','TargetGroups[].TargetGroupName')
         }
-        if ($mode -eq 2) {
+        if ($mode -in 2,5) {
             $groups=Aws @('autoscaling','describe-auto-scaling-groups','--query','AutoScalingGroups[].AutoScalingGroupName')
         }
         foreach ($tier in 'fe','be') {
-            if ($mode -in 1,2 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch)) { return $true }
-            if ($mode -in 2,4 -and ("$($config.Alb)-$tier" -in $balancers -or "$($config.Target)-$tier" -in $targets)) { return $true }
-            if ($mode -eq 2 -and "$($config.Asg)-$tier" -in $groups) { return $true }
+            if ($mode -in 1,2,5 -and ("bdu-$tier-role" -in $roles -or "$($config.Launch)-$tier" -in $launch)) { return $true }
+            if ($mode -in 2,4,5 -and ("$($config.Alb)-$tier" -in $balancers -or "$($config.Target)-$tier" -in $targets)) { return $true }
+            if ($mode -eq 5 -and ("$($config.EcsAlb)-$tier" -in $balancers -or "$($config.EcsTarget)-$tier" -in $targets)) { return $true }
+            if ($mode -in 2,5 -and "$($config.Asg)-$tier" -in $groups) { return $true }
         }
         return $false
     } catch {
@@ -186,6 +206,7 @@ function Start-Lab($mode) {
     $id=[guid]::NewGuid().ToString('N').Substring(0,10)
     $page='config'
     $source=''
+    $preset=$null
     $bucket=''
     $managedBucket=$false
     $media=''
@@ -218,20 +239,36 @@ function Start-Lab($mode) {
                 $page='source'
             }
             'source' {
-                $bucketNote=if ($managedBucket) { "$bucket (tạo mới)" } else { "$bucket (dùng sẵn)" }
-                Show-Panel 4 'Mã nguồn ứng dụng' @("S3  /  $bucketNote",'Thư mục hoặc ZIP có frontend và backend. Bản gốc sẽ được giữ nguyên.','Nhập 0 để quay lại cấu hình.')
-                if ($source) { Write-Host "   Enter để giữ $source" }
-                $path=(Read-Host 'Kéo thả thư mục hoặc ZIP của bạn vào đây').Trim().Trim('"')
-                if ($path -eq '0' -or (!$path -and !$source)) { $page='config'; continue }
-                if ($path) {
-                    $item=Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
-                    if (!$item -or (!$item.PSIsContainer -and $item.Extension -ne '.zip')) {
-                        [void](Read-Host 'Cần thư mục hoặc file ZIP có thật. Enter để chọn lại')
-                        continue
-                    }
-                    $source=$item.FullName
+                Set-View 4 'Chọn mã nguồn'
+                $srcChoices=[ordered]@{}
+                foreach ($pr in $script:sourcePresets) {
+                    $srcChoices[$pr.id]=('{0,-5} · FE {1} / BE {2} · {3}' -f $pr.id,$pr.fePort,$pr.bePort,$pr.theme)
                 }
-                $page='ai'
+                $srcChoices['local']='Chọn thư mục / file ZIP có sẵn trên máy'
+                $pickedSrc=Read-Choice "Chọn mã nguồn chạy tự động (S3: $bucket)" $srcChoices
+                if (!$pickedSrc) { $page='bucket'; continue }
+                if ($pickedSrc -eq 'local') {
+                    $preset=$null
+                    $bucketNote=if ($managedBucket) { "$bucket (tạo mới)" } else { "$bucket (dùng sẵn)" }
+                    Show-Panel 4 'Mã nguồn ứng dụng' @("S3  /  $bucketNote",'Thư mục hoặc ZIP có frontend và backend. Bản gốc sẽ được giữ nguyên.','Nhập 0 để quay lại danh sách src.')
+                    if ($source) { Write-Host "   Enter để giữ $source" }
+                    $path=(Read-Host 'Kéo thả thư mục hoặc ZIP của bạn vào đây').Trim().Trim('"')
+                    if ($path -eq '0' -or (!$path -and !$source)) { continue }
+                    if ($path) {
+                        $item=Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+                        if (!$item -or (!$item.PSIsContainer -and $item.Extension -ne '.zip')) {
+                            [void](Read-Host 'Cần thư mục hoặc file ZIP có thật. Enter để chọn lại')
+                            continue
+                        }
+                        $source=$item.FullName
+                    }
+                    $page='ai'
+                } else {
+                    $preset=Get-SourcePreset $pickedSrc
+                    $source=''
+                    $ai='3'
+                    $page='review'
+                }
             }
             'ai' {
                 Set-View 4 'Phân tích ứng dụng'
@@ -252,19 +289,22 @@ function Start-Lab($mode) {
     $suffix=Test-NameConflict $config $mode
     $s3Summary=if ($managedBucket) { "$bucket (tạo mới)" } else { $bucket }
     $mediaSummary=if ($media) { $media } else { 'Ảnh mẫu trong mã nguồn (nếu có)' }
-    Show-Panel 5 'Xác nhận triển khai' @($models[$mode],"AWS  /  $account  ·  $regionLabel","Mạng  /  $($config.Vpc)  ·  $($config.Cidr)","S3  /  $s3Summary","Ảnh  /  $mediaSummary","Nguồn  /  $source","Lab  /  $id")
+    $sourceSummary=if ($preset) { "$($preset.id) · FE $($preset.fePort) / BE $($preset.bePort) · $($preset.theme) (tự tải)" } else { $source }
+    $reviewLines=@($models[$mode],"AWS  /  $account  ·  $regionLabel","Mạng  /  $($config.Vpc)  ·  $($config.Cidr)","S3  /  $s3Summary","Ảnh  /  $mediaSummary","Nguồn  /  $sourceSummary","Lab  /  $id")
+    if ($mode -eq 5) { $reviewLines+='Song song  /  EC2 (2 ALB + ASG) & ECS Fargate (2 ALB + Auto Scaling) dùng chung VPC, RDS, S3, ECR' }
+    Show-Panel 5 'Xác nhận triển khai' $reviewLines
     if ($suffix) { Write-Warning "Tên đã dùng hoặc không đủ quyền kiểm tra. Thêm hậu tố -$id cho tên cần duy nhất." }
     Write-Warning 'Website HTTP công khai. RDS, NAT, IPv4, CodeBuild, ECR, máy chủ và ALB có thể phát sinh phí cho tới khi dọn.'
     if ((Read-Host 'Nhập YES để triển khai') -cne 'YES') { return }
     Set-RunPaths $id
     [void][IO.Directory]::CreateDirectory($work)
     $script:state=[pscustomobject]@{
-        account=$account;region=$region;runId=$id;config=$config;source=$source;bucket=$bucket;managedBucket=$managedBucket;media=$media;ai=$ai
+        account=$account;region=$region;runId=$id;config=$config;source=$source;preset=$preset;bucket=$bucket;managedBucket=$managedBucket;media=$media;ai=$ai
         parallel=$true;suffix=$suffix
-        mode=$mode;alb=($mode -in 2,4);ecs=($mode -gt 2);phase='prepare';plan=$null;ami=$placement.ami
+        mode=$mode;alb=($mode -in 2,4,5);ec2=($mode -in 1,2,5);ecs=($mode -in 3,4,5);phase='prepare';plan=$null;ami=$placement.ami
         dbClass=$placement.db;zones=$placement.zones;revision='r0';retries=0;feBuild='';beBuild='';built=$false
         feKeyName='';beKeyName='';feKeyFile='';beKeyFile='';feAmiId='';beAmiId='';feTemplateIp='';beTemplateIp=''
-        stacks=[pscustomobject]@{registry='';build='';base='';database='';edge='';template='';compute='';link=''};url='';elapsed='';started=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        stacks=[pscustomobject]@{registry='';build='';base='';database='';edge='';template='';compute='';ecs='';link=''};url='';ecsUrl='';elapsed='';started=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
     }
     Save-State
     return $true
@@ -316,7 +356,7 @@ function Get-Ec2FailureLogs($compute) {
     return ''
 }
 function Initialize-KeyPairs {
-    if ($state.ecs) { return }
+    if (!(Has-Ec2)) { return }
     $dir=if ($env:BDU_BATCH_FILE -and (Test-Path -LiteralPath $env:BDU_BATCH_FILE)) { Split-Path -Parent $env:BDU_BATCH_FILE } else { Split-Path -Parent $stateFile }
     foreach ($tier in 'Fe','Be') {
         $lower=$tier.ToLowerInvariant()
@@ -401,7 +441,9 @@ function Invoke-Deployment {
     Start-Board 'Triển khai trên AWS'
     Set-Job 'Mã nguồn' 'Đang phân tích'
     if ($state.parallel) {
-        foreach ($key in 'base','registry','build','database','edge','compute') { Set-StackJob $key 'Chờ' }
+        $jobKeys=@('base','registry','build','database','edge','compute')
+        if (Is-Dual) { $jobKeys+='ecs' }
+        foreach ($key in $jobKeys) { Set-StackJob $key 'Chờ' }
     }
     Write-Stage "Chuẩn bị lượt lab $($state.runId)"
     if (!$state.plan) {
@@ -428,6 +470,7 @@ function Invoke-Deployment {
     $base=$null
     $tpl=$null
     $compute=$null
+    $ecsCompute=$null
     while ($true) {
         if (!$state.built) { Start-Stack build (New-Build $repos) }
         try {
@@ -436,7 +479,8 @@ function Invoke-Deployment {
                 if ($state.parallel) {
                     Start-Stack database (New-Database $base)
                     Start-Stack edge (New-Edge $base)
-                    if ($state.alb) { Write-Stage 'RDS chạy song song với NAT, Target Group và ALB' }
+                    if (Is-Dual) { Write-Stage 'RDS chạy song song với NAT, 2 cặp ALB và Target Group (EC2 & ECS)' }
+                    elseif ($state.alb) { Write-Stage 'RDS chạy song song với NAT, Target Group và ALB' }
                     else { Write-Stage 'RDS chạy song song với NAT' }
                 }
             }
@@ -446,7 +490,7 @@ function Invoke-Deployment {
                 Send-Samples
             }
             if ($state.parallel -and !$base.Nat) { $base+=(Wait-Stack edge) }
-            if (!$state.ecs) {
+            if (Has-Ec2) {
                 Write-Stage 'Khởi tạo EC2 · máy backend tự nhận endpoint khi RDS sẵn sàng'
                 Start-Stack compute (New-Compute $base $repos)
             }
@@ -455,28 +499,37 @@ function Invoke-Deployment {
                 $state.built=$true
                 Save-State
             }
-            if (!$state.ecs) { $compute=Wait-Stack compute }
+            if ((Has-Ec2) -and !(Is-Dual)) { $compute=Wait-Stack compute }
             if ($state.parallel) { $base.Database=(Wait-Stack database).Database }
-            if ($state.ecs) {
+            if (Is-Dual) {
+                Write-Stage 'Khởi tạo ECS Fargate song song với EC2'
+                Start-Stack ecs (New-EcsCompute $base $repos)
+                $compute=Wait-Stack compute
+                $ecsCompute=Wait-Stack ecs
+            } elseif (Has-Ecs) {
                 Start-Stack compute (New-Compute $base $repos)
                 $compute=Wait-Stack compute
             }
-            $state.url=Test-App $base $compute
+            $state.url=Test-App $base $compute $ecsCompute
+            if (Is-Dual) { $state | Add-Member -Force -NotePropertyName ecsUrl -NotePropertyValue (Get-Website $base $compute 'ecs') }
             break
         } catch {
             $failure=$_.Exception.Message
-            if ($state.retries -ge 2 -or $failure -notmatch '^(Build (fe|be):|Frontend / Backend|compute · ROLLBACK_COMPLETE.*Service)') { throw }
+            if ($state.retries -ge 2 -or $failure -notmatch '^(Build (fe|be):|Frontend / Backend|(compute|ecs) · ROLLBACK_COMPLETE.*Service)') { throw }
             $state.retries++
             Write-Stage "Phân tích lỗi và thử lại $($state.retries)/2"
             Write-Warning (Hide-Secrets $failure)
-            if ($state.ecs -and $compute.Logs) {
-                $logs=Aws @('logs','filter-log-events','--log-group-name',$compute.Logs,'--limit','20','--no-paginate')
+            $ecsOut=if (Is-Dual) { $ecsCompute } elseif (Has-Ecs) { $compute } else { $null }
+            if ((Has-Ecs) -and $ecsOut -and $ecsOut.Logs) {
+                $logs=Aws @('logs','filter-log-events','--log-group-name',$ecsOut.Logs,'--limit','20','--no-paginate')
                 $failure+="`n"+($logs.events.message -join "`n")
-            } elseif (!$state.ecs -and $compute) {
+            }
+            if ((Has-Ec2) -and $compute) {
                 $failure+=Get-Ec2FailureLogs $compute
             }
+            if (Is-Dual) { Remove-Stack ecs }
             Remove-Stack compute
-            if (!$state.ecs -and $state.alb) {
+            if ((Has-Ec2) -and $state.alb) {
                 Remove-LabAmis
                 Remove-Stack template
             }
@@ -509,32 +562,64 @@ function Show-Lab {
         $base.Database=(Wait-Stack database).Database
     }
     $compute=Wait-Stack compute
+    $ecsCompute=if (Is-Dual) { Wait-Stack ecs } else { $null }
     while ($true) {
         Stop-Board
         Set-View 7 'Triển khai thành công'
-        try { $state.url=Get-Website $base $compute }
+        try {
+            $state.url=Get-Website $base $compute
+            if (Is-Dual) { $state | Add-Member -Force -NotePropertyName ecsUrl -NotePropertyValue (Get-Website $base $compute 'ecs') }
+        }
         catch { $state.url=''; Write-Warning 'Chưa lấy được địa chỉ frontend. Thử kiểm tra lại hệ thống.' }
         Save-State
-        $title="✓ Đã triển khai · $($state.runId) · $regionLabel · $($state.elapsed)`n  $($state.url)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)"
-        if (!$state.ecs) { $title+="`n  SSM Session Manager: Đã bật sẵn trên mọi EC2 (chạy docker ps trực tiếp)" }
-        $choice=Read-Choice $title ([ordered]@{
-            '1'='1. Mở website';'2'='2. Thêm VPC Peering';'3'='3. Thêm Transit Gateway'
-            '4'='4. Kiểm tra hệ thống';'5'='5. Dọn dẹp toàn bộ tài nguyên';'0'='0. Thoát và giữ tài nguyên'
-        })
-        switch ($choice) {
-            '1' { Start-Process (Get-Website $base $compute); continue }
-            '2' { Connect-Lab peer $base $compute }
-            '3' { Connect-Lab transit $base $compute }
-            '4' {
-                Start-Board 'Kiểm tra hệ thống'
-                $url=Test-App $base $compute
-                Write-Stage "Kiểm tra thành công · $url"
-                $link=Get-Outputs (Get-Stack link)
-                if ($link.ProbeCount) { Test-Topology $link $compute }
-                elseif ($link.Probe) { Test-Link $link $compute }
+        if (Is-Dual) {
+            $title="✓ Đã triển khai song song · $($state.runId) · $regionLabel · $($state.elapsed)`n  EC2  $($state.url)`n  ECS  $($state.ecsUrl)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)`n  SSM Session Manager: Đã bật sẵn trên mọi EC2 (chạy docker ps trực tiếp)"
+            $choice=Read-Choice $title ([ordered]@{
+                '1'='1. Mở cả hai website (EC2 & ECS)';'2'='2. Mở website EC2';'3'='3. Mở website ECS'
+                '4'='4. Thêm VPC Peering (Câu 2: Cà Mau & Đông Nam)';'5'='5. Thêm Transit Gateway (Câu 2: Cà Mau & Đông Nam)'
+                '6'='6. Kiểm tra hệ thống';'7'='7. Dọn dẹp toàn bộ tài nguyên';'0'='0. Thoát và giữ tài nguyên'
+            })
+            switch ($choice) {
+                '1' { Start-Process (Get-Website $base $compute 'ec2'); Start-Process (Get-Website $base $compute 'ecs'); continue }
+                '2' { Start-Process (Get-Website $base $compute 'ec2'); continue }
+                '3' { Start-Process (Get-Website $base $compute 'ecs'); continue }
+                '4' { Connect-Lab peer $base $compute $ecsCompute }
+                '5' { Connect-Lab transit $base $compute $ecsCompute }
+                '6' {
+                    Start-Board 'Kiểm tra hệ thống'
+                    $url=Test-App $base $compute $ecsCompute
+                    Write-Stage "Kiểm tra thành công · EC2 $url · ECS $(Get-Website $base $compute 'ecs')"
+                    $link=Get-Outputs (Get-Stack link)
+                    if ($link.BranchMode -eq 'c2') { Test-BranchLink $link $compute $ecsCompute }
+                    elseif ($link.ProbeCount) { Test-Topology $link $compute }
+                    elseif ($link.Probe) { Test-Link $link $compute }
+                }
+                '7' { Remove-Lab; return }
+                default { return }
             }
-            '5' { Remove-Lab; return }
-            default { return }
+        } else {
+            $title="✓ Đã triển khai · $($state.runId) · $regionLabel · $($state.elapsed)`n  $($state.url)`n  DB $($state.plan.dbProbe) · S3 $($state.bucket)"
+            if (!$state.ecs) { $title+="`n  SSM Session Manager: Đã bật sẵn trên mọi EC2 (chạy docker ps trực tiếp)" }
+            $choice=Read-Choice $title ([ordered]@{
+                '1'='1. Mở website';'2'='2. Thêm VPC Peering (Câu 2: Cà Mau & Đông Nam)';'3'='3. Thêm Transit Gateway (Câu 2: Cà Mau & Đông Nam)'
+                '4'='4. Kiểm tra hệ thống';'5'='5. Dọn dẹp toàn bộ tài nguyên';'0'='0. Thoát và giữ tài nguyên'
+            })
+            switch ($choice) {
+                '1' { Start-Process (Get-Website $base $compute); continue }
+                '2' { Connect-Lab peer $base $compute $ecsCompute }
+                '3' { Connect-Lab transit $base $compute $ecsCompute }
+                '4' {
+                    Start-Board 'Kiểm tra hệ thống'
+                    $url=Test-App $base $compute
+                    Write-Stage "Kiểm tra thành công · $url"
+                    $link=Get-Outputs (Get-Stack link)
+                    if ($link.BranchMode -eq 'c2') { Test-BranchLink $link $compute $ecsCompute }
+                    elseif ($link.ProbeCount) { Test-Topology $link $compute }
+                    elseif ($link.Probe) { Test-Link $link $compute }
+                }
+                '5' { Remove-Lab; return }
+                default { return }
+            }
         }
         [void](Read-Host 'Enter để quay lại')
     }
@@ -551,22 +636,23 @@ function Invoke-LabMain {
             $choice=Read-Choice "AWS $account · $regionLabel" ([ordered]@{
                 '1'='1. EC2                 Không ALB';'2'='2. EC2                 Có ALB'
                 '3'='3. ECR + ECS           Không ALB';'4'='4. ECR + ECS           Có ALB'
-                '5'='5. Quản lý hoặc tiếp tục lab';'6'='6. Dọn dẹp tài nguyên';'7'='7. Đổi tài khoản hoặc Region';'0'='0. Thoát'
+                '5'='5. EC2 + ECS           Có ALB'
+                '6'='6. Quản lý hoặc tiếp tục lab';'7'='7. Dọn dẹp tài nguyên';'8'='8. Đổi tài khoản hoặc Region';'0'='0. Thoát'
             }) $selection
             if (!$choice -or $choice -eq '0') { break }
             $selection=[int]$choice-1
             try {
                 $script:state=$null
-                if ($choice -eq '7') { if (!(Select-Account)) { break }; continue }
-                if ($choice -in '5','6') {
-                    if (Select-Lab) { if ($choice -eq '6') { Remove-Lab } else { Show-Lab } }
+                if ($choice -eq '8') { if (!(Select-Account)) { break }; continue }
+                if ($choice -in '6','7') {
+                    if (Select-Lab) { if ($choice -eq '7') { Remove-Lab } else { Show-Lab } }
                 } elseif (Start-Lab ([int]$choice)) { Show-Lab }
                 else { continue }
                 if (!$state -or $state.phase -eq 'complete') { continue }
             } catch {
                 Stop-Board
                 Write-Warning (Hide-Secrets $_.Exception.Message)
-                Write-Host 'Chọn 5 để tiếp tục hoặc 6 để dọn. Nếu AWS hết phiên, chọn 7 và đăng nhập lại.'
+                Write-Host 'Chọn 6 để tiếp tục hoặc 7 để dọn. Nếu AWS hết phiên, chọn 8 và đăng nhập lại.'
             } finally { Stop-Board; $script:personal=$null; $script:access=$null }
             [void](Read-Host 'Enter để quay lại menu chính')
         }

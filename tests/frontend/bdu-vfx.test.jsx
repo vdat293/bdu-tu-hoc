@@ -121,6 +121,40 @@ describe('ImpactButton & ImpactProgress', () => {
     expect(onComplete).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps CSS progress in sync when app effects are off or toggled during a run', async () => {
+    const root = document.documentElement;
+    const previous = root.dataset.vfx;
+    root.dataset.vfx = 'off';
+    try {
+      vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
+      vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform: vi.fn(), clearRect: vi.fn() });
+      vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+      const onComplete = vi.fn();
+      const { rerender } = render(<ImpactProgress progress={0} />);
+      const bar = screen.getByRole('progressbar');
+      expect(bar).toHaveAttribute('data-renderer', 'css');
+      expect(bar.querySelector('canvas')).toBeNull();
+      rerender(<ImpactProgress isComplete onComplete={onComplete} />);
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+      expect(bar).toHaveAccessibleName(/100%/);
+      expect(bar).toHaveClass('is-complete');
+      expect(onComplete).toHaveBeenCalledTimes(1);
+      rerender(<ImpactProgress progress={20} />);
+      rerender(<ImpactProgress progress={50} />);
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
+      await act(async () => { root.dataset.vfx = 'on'; });
+      expect(bar).toHaveAttribute('data-renderer', 'canvas');
+      expect(bar).toHaveAttribute('aria-valuenow', '50');
+      rerender(<ImpactProgress progress={75} />);
+      await act(async () => { root.dataset.vfx = 'off'; });
+      expect(bar).toHaveAttribute('data-renderer', 'css');
+      expect(bar).toHaveAttribute('aria-valuenow', '75');
+    } finally {
+      if (previous === undefined) delete root.dataset.vfx;
+      else root.dataset.vfx = previous;
+    }
+  });
+
   it('responds dynamically to prefers-reduced-motion change events on mounted ImpactProgress and BduVfxBridge', () => {
     let changeHandler = null;
     let reduced = false;
@@ -173,6 +207,7 @@ describe('ImpactButton & ImpactProgress', () => {
     expect(typeof changeHandler).toBe('function');
 
     // Enable reduced motion dynamically while ImpactProgress is mounted mid-progress
+    expect(screen.getByRole('progressbar')).toHaveAttribute('data-renderer', 'canvas');
     act(() => {
       reduced = true;
       changeHandler({ matches: true });
@@ -180,6 +215,7 @@ describe('ImpactButton & ImpactProgress', () => {
 
     const bar = screen.getByRole('progressbar', { name: 'Dynamic' });
     expect(bar).toHaveAttribute('aria-valuenow', '80');
+    expect(bar).toHaveAttribute('data-renderer', 'css');
 
     // Bridge suppresses micro-pop while reduced motion is active
     fireEvent.click(regularBtn);
@@ -193,6 +229,40 @@ describe('BduVfxBridge & Kinetic Loading', () => {
     resetStageForTests();
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('releases both button types when VFX is disabled during a press and keeps clicks working', () => {
+    const root = document.documentElement;
+    const previous = root.dataset.vfx;
+    const frames = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => frames.push(cb));
+    vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const onClick = vi.fn();
+    try {
+      root.dataset.vfx = 'on';
+      const ref = createRef();
+      render(<><BduVfxBridge /><button onClick={onClick}>Regular</button><ImpactButton ref={ref} onClick={onClick}>Impact</ImpactButton></>);
+      const buttons = screen.getAllByRole('button');
+      for (const button of buttons) {
+        vi.spyOn(button, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 90, height: 40 });
+        fireEvent.pointerDown(button);
+      }
+      act(() => frames.shift()(performance.now() + 16));
+      for (const button of buttons) expect(button.style.transform).toContain('scale');
+      root.dataset.vfx = 'off';
+      act(() => frames.shift()(performance.now() + 32));
+      for (const button of buttons) {
+        expect(button.style.transform).toBe('');
+        fireEvent.click(button);
+      }
+      expect(onClick).toHaveBeenCalledTimes(2);
+      act(() => ref.current.done(0));
+      expect(buttons[1].style.getPropertyValue('--bdu-ok')).toBe('1');
+      expect(frames).toHaveLength(0);
+    } finally {
+      if (previous === undefined) delete root.dataset.vfx;
+      else root.dataset.vfx = previous;
+    }
   });
 
   it('applies .bdu-vfx-micro-pop to regular portal buttons and removes it after ~190ms', () => {

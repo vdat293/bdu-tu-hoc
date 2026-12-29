@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import RequireAuth from '../features/auth/RequireAuth.jsx';
 import AuthLayout from '../layouts/AuthLayout.jsx';
@@ -49,8 +49,17 @@ const NotFoundPage = lazy(() => import('../features/NotFoundPage.jsx'));
 
 function Lazy({ children, fallback = null }) { return <Suspense fallback={fallback}>{children}</Suspense>; }
 
+function SimulationDocument() {
+  useEffect(() => {
+    window.location.replace(window.location.href);
+  }, []);
+  return <PageSpinner />;
+}
+
 export default function AppRoutes() {
   return <Routes>
+    <Route path="/learning/mo-phong" element={<SimulationDocument />} />
+    <Route path="/learning/mo-phong/INF0983" element={<SimulationDocument />} />
     <Route element={<AuthLayout />}><Route path="/login" element={<Lazy><LoginPage /></Lazy>} /></Route>
     <Route path="/" element={<RequireAuth><AppLayout /></RequireAuth>}>
       <Route index element={<Navigate to="/gpa" replace />} />

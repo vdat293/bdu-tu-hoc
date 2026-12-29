@@ -31,8 +31,59 @@ function mountExam(exam, account) {
     const btnGuide = document.getElementById('btnExtGuide');
     if (btnGuide && huongDan) {
         btnGuide.onclick = (e) => { e.stopPropagation(); huongDan.hidden = false; };
-        huongDan.onclick = (e) => { if (e.target === huongDan) huongDan.hidden = true; };
-        document.getElementById('dongHuongDan').onclick = () => { huongDan.hidden = true; };
+        const issue = document.getElementById('issueBduKey');
+        const result = document.getElementById('bduKeyResult');
+        const field = document.getElementById('bduKey');
+        const status = document.getElementById('bduKeyStatus');
+        const closeGuide = () => {
+            huongDan.hidden = true;
+            field.value = '';
+            result.hidden = true;
+            issue.hidden = false;
+            status.textContent = '';
+        };
+        huongDan.onclick = (e) => { if (e.target === huongDan) closeGuide(); };
+        document.getElementById('dongHuongDan').onclick = closeGuide;
+        issue.onclick = async () => {
+            if (issue.disabled || issue.hidden) return;
+            issue.disabled = true;
+            status.textContent = 'Đang tạo khóa…';
+            try {
+                const response = await fetch('/api/learning/review-extension/key', {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${session.token}` },
+                    signal: window.AbortSignal.timeout(15000)
+                });
+                const body = await response.json();
+                if (huongDan.hidden) return;
+                if (!response.ok || !body.data?.key) {
+                    status.textContent = body.message || 'Không thể tạo khóa BDU. Vui lòng thử lại.';
+                    return;
+                }
+                field.value = body.data.key;
+                issue.hidden = true;
+                result.hidden = false;
+                status.textContent = '';
+                field.focus();
+                field.select();
+            } catch {
+                if (!huongDan.hidden) status.textContent = 'Không nhận được khóa. Kiểm tra kết nối và thử lại.';
+            } finally {
+                issue.disabled = false;
+            }
+        };
+        document.getElementById('copyBduKey').onclick = async () => {
+            const key = field.value;
+            try {
+                await navigator.clipboard.writeText(key);
+                if (field.value === key) status.textContent = 'Đã sao chép khóa.';
+            } catch {
+                if (field.value !== key) return;
+                field.focus();
+                field.select();
+                status.textContent = 'Nhấn Ctrl+C hoặc ⌘C để sao chép khóa.';
+            }
+        };
     }
 
     // --- TẢI TIỆN ÍCH ĐỐI CHIẾU (zip do máy chủ dựng sẵn, cần phiên đăng nhập) ---

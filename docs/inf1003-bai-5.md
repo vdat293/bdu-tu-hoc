@@ -25,7 +25,7 @@ Trình cập nhật xác minh chữ ký RSA-3072/SHA-256 của cả số phiên 
 - Ưu tiên Dockerfile của từng tầng. Có thể sinh Dockerfile cho HTML tĩnh, npm build ra dist hoặc build, npm start, server.js, index.js, FastAPI hoặc Flask có requirements.txt và biến app trong main.py hoặc app.py. Compose dùng làm dữ liệu phân tích, các dịch vụ phụ trong Compose không được triển khai tự động.
 - Frontend cần chuyển tiếp /api/ đến BACKEND_URL. Backend lắng nghe trên 0.0.0.0, đọc DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD và tự tạo schema trong MySQL trống. Cung cấp đường dẫn GET kiểm tra API và đọc DB qua frontend. Nếu dùng ảnh, ứng dụng cần sử dụng IAM role, S3_BUCKET, S3_PREFIX, AWS_REGION và hỗ trợ một đường dẫn GET đọc ảnh. Thư mục sample-images có thể chứa ảnh JPG, PNG, GIF hoặc WebP.
 - Chọn bucket cùng Region và thuộc tài khoản AWS hiện tại. Chủ tài khoản phải có quyền liệt kê phiên bản, đọc, ghi và xóa dữ liệu lab. Bucket có Object Lock, chính sách từ chối hoặc khóa KMS riêng có thể cần cấu hình quyền bổ sung. Công cụ không sửa chính sách bucket.
-- Mọi mô hình dùng CodeBuild và ECR riêng của lab để không cần Docker trên Windows. Hai bản EC2 chạy Docker trực tiếp trên máy ảo. Hai bản ECS chạy task Fargate. Mạng dùng một NAT Gateway chung. Không dùng cho dữ liệu thật vì web công khai qua HTTP.
+- Mọi mô hình dùng CodeBuild và ECR riêng của lab để không cần Docker trên Windows. Hai bản EC2 chạy Docker trực tiếp trên máy ảo. Hai bản ECS chạy task Fargate. Bản thứ 5 (`EC2 + ECS · Có ALB`) dựng song song cả hai phương án EC2 (2 ALB + ASG) và ECS Fargate (2 ALB + Auto Scaling) độc lập trong cùng VPC, dùng chung NAT, RDS MySQL, S3 và ECR. Mạng dùng một NAT Gateway chung. Không dùng cho dữ liệu thật vì web công khai qua HTTP.
 
 ## Khu vực, tên và thứ tự tạo tài nguyên
 
@@ -33,13 +33,13 @@ Menu hiển thị tên AWS kèm mã Region, mặc định là Asia Pacific (Sing
 
 Sau khi có mạng, chương trình tạo stack `database` (RDS) và `edge` (NAT, Target Group, ALB nếu có) song song. CodeBuild đẩy image lên ECR. Khi `edge` sẵn sàng, EC2 có thể khởi động, cài Docker và thử tải image trong lúc RDS còn tạo. Chỉ máy BE được đọc endpoint trong output của stack `database` đúng lượt và lấy mật khẩu từ Secrets Manager. ASG có thời gian chờ kiểm tra sức khỏe ban đầu để tránh thay máy trong lúc khởi tạo. ECS nhận endpoint qua biến môi trường nên vẫn cần RDS trước khi tạo service. Chỉ kiểm tra website sau khi RDS và ứng dụng đã sẵn sàng.
 
-Lượt cũ đã có RDS trong stack `base` giữ nguyên cấu trúc khi tiếp tục. Lượt mới xóa `compute` trước `edge` và `database`, sau đó mới xóa mạng và secret của `base`.
+Lượt cũ đã có RDS trong stack `base` giữ nguyên cấu trúc khi tiếp tục. Lượt mới xóa `ecs` (nếu có) và `compute` trước `edge` và `database`, sau đó mới xóa mạng và secret của `base`.
 
 ## Tiếp tục và dọn dẹp
 
-Trạng thái nằm trong `%LOCALAPPDATA%\BDU\INF1003\lab5\<runId>`. Giữ thư mục đến khi dọn xong. Mở lại file, chọn đúng tài khoản và Region. Mục 5 tiếp tục hoặc mở lại lab. Với ECS không ALB, dùng mục mở web để tra lại IP mới nhất sau khi AWS thay task.
+Trạng thái nằm trong `%LOCALAPPDATA%\BDU\INF1003\lab5\<runId>`. Giữ thư mục đến khi dọn xong. Mở lại file, chọn đúng tài khoản và Region. Mục 6 tiếp tục hoặc mở lại lab. Với ECS không ALB, dùng mục mở web để tra lại IP mới nhất sau khi AWS thay task.
 
-Mục 6 yêu cầu nhập DELETE. Kiểm tra đúng mã lab vì RDS bị xóa không có snapshot cuối. Bucket có sẵn được giữ lại. Chỉ dữ liệu dưới `bdu-lab/<runId>/images/` bị xóa trong bucket này. Khi AWS từ chối thao tác, khắc phục quyền rồi chọn dọn lại. Nếu mất trạng thái máy, đối chiếu các stack `bdu-lab5-<runId>-*` với tag Project và Deployment trong CloudFormation trước khi xử lý thủ công.
+Mục 7 yêu cầu nhập DELETE. Kiểm tra đúng mã lab vì RDS bị xóa không có snapshot cuối. Bucket có sẵn được giữ lại. Chỉ dữ liệu dưới `bdu-lab/<runId>/images/` bị xóa trong bucket này. Khi AWS từ chối thao tác, khắc phục quyền rồi chọn dọn lại. Nếu mất trạng thái máy, đối chiếu các stack `bdu-lab5-<runId>-*` với tag Project và Deployment trong CloudFormation trước khi xử lý thủ công.
 
 ## Kiểm thử
 

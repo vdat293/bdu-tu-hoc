@@ -2,8 +2,8 @@ $script:interactive=$Host.Name -eq 'ConsoleHost' -and ![Console]::IsOutputRedire
 $script:screen=''
 $script:jobs=[ordered]@{}
 $script:history=@()
-$script:stackLabels=@{base='VPC và mạng';database='RDS MySQL';registry='Kho ảnh ECR';build='S3 và CodeBuild';edge='NAT và ALB';template='EC2 mẫu (FE/BE)';compute='Máy chủ';link='Kết nối VPC'}
-$script:models=@('','EC2 · Trực tiếp','EC2 · ALB + ASG','ECS · Fargate','ECS · Fargate + ALB')
+$script:stackLabels=@{base='VPC và mạng';database='RDS MySQL';registry='Kho ảnh ECR';build='S3 và CodeBuild';edge='NAT và ALB';template='EC2 mẫu (FE/BE)';compute='Máy chủ';ecs='ECS Fargate';link='Kết nối VPC'}
+$script:models=@('','EC2 · Trực tiếp','EC2 · ALB + ASG','ECS · Fargate','ECS · Fargate + ALB','EC2 + ECS · Có ALB')
 function Set-View($step,$heading) {
     $script:step=$step
     $script:heading=$heading
@@ -74,8 +74,8 @@ function Show-Options($title,$choices,$selected,$edit) {
     Write-Row
     Write-Row (" $($selected+1)/$($keys.Count)   ↑ ↓ Chọn    Enter Mở    Esc Quay lại") Cyan
     if ($edit) { Write-Row ' F10 Lưu và tiếp tục    R Mặc định' Yellow }
-    elseif ($step -eq 2 -and $selected -lt 4) {
-        $info=@('IP công khai · EC2 riêng cho FE và BE','Hai ALB · Tự điều chỉnh số lượng EC2','IP công khai · ECS Service Connect','Hai ALB · Tự điều chỉnh số lượng task')
+    elseif ($step -eq 2 -and $selected -lt 5) {
+        $info=@('IP công khai · EC2 riêng cho FE và BE','Hai ALB · Tự điều chỉnh số lượng EC2','IP công khai · ECS Service Connect','Hai ALB · Tự điều chỉnh số lượng task','Song song EC2 + ALB và ECS + ALB · Chung VPC, RDS, S3, ECR')
         Write-Row " $($info[$selected])" DarkGray
     } else { Write-Row }
 }
@@ -144,7 +144,7 @@ function Wait-Refresh($seconds,$label='Đang chờ AWS') {
 }
 function Set-StackJob($part,$status) {
     $name=$stackLabels[$part]
-    if ($part -eq 'compute') { $name=if ($state.ecs) { 'ECS Fargate' } else { 'EC2' } }
+    if ($part -eq 'compute') { $name=if (Has-Ec2) { 'EC2' } else { 'ECS Fargate' } }
     if ($part -eq 'edge' -and !$state.alb) { $name='NAT Gateway' }
     $value=switch ($status) {
         'CREATE_IN_PROGRESS' {'Đang tạo'}

@@ -16,31 +16,35 @@ function withLocalDirectoryPrefix(text, block, workdir) {
 }
 
 export default function BlockCode({ block, workdir, vars }) {
+  const resolvedVars = { ...vars, SITE_ORIGIN: window.location.origin };
   const text = withLocalDirectoryPrefix(resolveBlockText(block?.text, {
-    vars: { ...vars, SITE_ORIGIN: window.location.origin }, workdir
+    vars: resolvedVars, workdir
   }), block, workdir);
+  const label = block?.label ? resolveBlockText(block.label, { vars: resolvedVars, workdir }) : '';
+  const caption = block?.caption ? resolveBlockText(block.caption, { vars: resolvedVars, workdir }) : '';
+  const error = block?.errorVar && vars?.[block.errorVar];
+  if (error) return <p className="guide-block-note is-warn" role="status">{label} · {error}</p>;
   const copyLabel = block?.copyLabel || 'Sao chép lệnh';
+  const code = <pre className="guide-block-code-pre" tabIndex={0}><code>{text}</code></pre>;
   return (
     <div className="guide-block-code">
-      {(block?.label || block?.lang) && (
+      {(label || block?.lang) && (
         <div className="guide-block-code-head">
-          {block?.label && <span className="guide-block-code-label">{block.label}</span>}
+          {label && <span className="guide-block-code-label">{label}</span>}
           {block?.lang && <span className="guide-block-code-lang">{block.lang}</span>}
           <span className="guide-block-code-spacer" />
           <CopyButton text={text} label={copyLabel} />
         </div>
       )}
-      <pre className="guide-block-code-pre" tabIndex={0}>
-        <code>{text}</code>
-      </pre>
-      {!block?.label && !block?.lang && (
+      {block?.collapseCode ? <details><summary>Xem lệnh trước khi chạy</summary>{code}</details> : code}
+      {!label && !block?.lang && (
         <div className="guide-block-code-foot">
           <CopyButton text={text} label={copyLabel} />
         </div>
       )}
-      {block?.caption && (
+      {caption && (
         <p className="guide-block-code-caption">
-          <RichText text={block.caption} copyCode={block?.copyCode} />
+          <RichText text={caption} copyCode={block?.copyCode} />
         </p>
       )}
     </div>

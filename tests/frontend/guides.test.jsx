@@ -99,6 +99,7 @@ import { applyScriptRegion, normalizeRegion, regionLabel } from '../../frontend/
 import { BAI_1_MACOS_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-1-macos.js';
 import { BAI_3_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-3.js';
 import { BAI_4_LESSON } from '../../frontend/src/features/learning/guides/inf1003/bai-4.js';
+import { INF1003_SOURCE_PRESETS } from '../../frontend/src/features/learning/guides/inf1003/source-presets.js';
 import { adaptLesson } from '../../frontend/src/features/learning/guides/inf1003/local-setup.js';
 import CourseLearningPage from '../../frontend/src/features/learning/CourseLearningPage.jsx';
 
@@ -433,6 +434,16 @@ describe('GuideLessonPage original-flow wiring', () => {
     renderLessonRoutes([`/learning/INF1003/guides/bai-1/${stepId}`]);
     await screen.findByText(/CHẶNG \d\/7/);
   }
+
+  it('preserves sidebar scroll when selecting another step', async () => {
+    await openStep();
+    const nav = screen.getByRole('navigation', { name: 'Các chặng' });
+    nav.scrollTop = 185;
+    const next = nav.querySelectorAll('button')[1];
+    fireEvent.click(next);
+    await waitFor(() => expect(next).toHaveAttribute('aria-current', 'step'));
+    expect(screen.getByRole('navigation', { name: 'Các chặng' }).scrollTop).toBe(185);
+  });
 
   it.each(['windows', 'macos'])('switches %s from the CloudShell help dialog, keeps the folder and remembers the selection', async (platform) => {
     const directory = platform === 'macos' ? '/Users/ban/lab1' : 'C:\\lab1';
@@ -1079,6 +1090,10 @@ describe('GuideIndexPage resume', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ECR + ECS' }));
     expect(screen.getByText('Service Connect')).toBeVisible();
     expect(screen.queryByText('ALB nội bộ')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'EC2 + ECS + ALB' }));
+    expect(screen.getByText('2 ALB public')).toBeVisible();
+    expect(screen.getByText('2 ALB nội bộ')).toBeVisible();
+    expect(screen.getByText(/Để dựng mô hình này, chọn mục/i)).toHaveTextContent('5');
     expect(screen.queryByRole('button', { name: 'Tạo key' })).not.toBeInTheDocument();
   });
 
@@ -1391,7 +1406,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     }));
   }
 
-  it('opens the 12-step Fargate guide with its source download and no lab result', async () => {
+  it('opens the 23-step Fargate guide with its source download and no lab result', async () => {
     mocks.getCourseGuide.mockResolvedValue({
       enabled: true,
       lessons: [{
@@ -1403,13 +1418,119 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     mocks.getGuideProgress.mockResolvedValue({ steps: {}, workdir: null });
     const index = renderConsoleIndex();
     expect(await screen.findByText(BAI_4_LESSON.title)).toBeInTheDocument();
-    expect(screen.getByText(/Đã xong 0\/12/)).toBeInTheDocument();
+    expect(screen.getByText(/Đã xong 0\/23/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Bắt đầu' }));
     expect(await screen.findByText('Đi tới: /learning/INF1003/guides/bai-4/buoc-1')).toBeInTheDocument();
     index.unmount();
-    renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-1');
+    const firstStep = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-1');
     expect(await screen.findByRole('link', { name: 'Tải mã nguồn ecs-alb-asg.zip' }))
       .toHaveAttribute('href', '/guides/inf1003/ecs-alb-asg.zip');
+    expect(screen.getByRole('region', { name: /Sơ đồ Bài 4/ })).toHaveTextContent('bdu-svc-be');
+    expect(screen.getByText(/1.4 Xác nhận PowerShell/)).toBeInTheDocument();
+    expect(screen.getByText(/Test-Path/, { selector: 'code' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cổng Frontend (FE_PORT)'), { target: { value: '3680' } });
+    fireEvent.change(screen.getByLabelText('Cổng Backend (BE_PORT)'), { target: { value: '9680' } });
+    const diagram = screen.getByRole('region', { name: /Sơ đồ Bài 4/ });
+    expect(diagram).toHaveTextContent('Nginx :3680');
+    expect(diagram).toHaveTextContent('FastAPI :9680');
+    expect(diagram).toHaveTextContent('ALB nội bộ :80');
+    expect(BAI_4_LESSON.steps).toHaveLength(23);
+    const branches = BAI_4_LESSON.steps.slice(11, 22);
+    expect(branches[7].blocks[0].rows).toHaveLength(6);
+    expect(JSON.stringify(branches)).toContain('HoTen_De02.pdf');
+    for (const [index, source] of [[9, '{{CM_SUBNET_GLOB}}'], [10, '{{DN_SUBNET_GLOB}}']]) {
+      const command = branches[index].blocks.find(block => block.type === 'code');
+      expect(command.text).toContain(source);
+      expect(command.text).toContain('%{remote_ip}');
+      expect(command.text).toContain('%{http_code}');
+    }
+    expect(BAI_4_LESSON.deriveVars({ PEER_FE_IP: '10.42.11.25' }).PEER_ERROR).toBe('');
+    expect(BAI_4_LESSON.deriveVars({ PEER_FE_IP: '10.42.1.25' }).PEER_ERROR).toBeTruthy();
+    for (const step of BAI_4_LESSON.steps) {
+      expect(step.goal).toBeTruthy();
+      expect(step.expect.length).toBeGreaterThan(0);
+      expect(step.errors.length).toBeGreaterThan(0);
+    }
+    firstStep.unmount();
+    const build = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-2');
+    expect(await screen.findByText(/listen 3680;/, { selector: 'code' })).toHaveTextContent('EXPOSE 9680');
+    fireEvent.change(screen.getByLabelText('Cổng Backend (BE_PORT)'), { target: { value: '65536' } });
+    expect(screen.getByText(/Sửa BE_PORT/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cổng Backend (BE_PORT)'), { target: { value: '9680' } });
+    build.unmount();
+    const peer = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-21');
+    fireEvent.change(await screen.findByLabelText(/IPv4 riêng của task Frontend/), { target: { value: '10.42.11.25' } });
+    expect(screen.getByText(/10.42.11.25:3680/, { selector: 'code' })).toBeInTheDocument();
+    peer.unmount();
+    const network = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-3');
+    expect(await screen.findByRole('button', { name: 'Sao chép VPC only' })).toBeInTheDocument();
+    const subnetTable = screen.getByText('Tên subnet').closest('table');
+    expect(subnetTable.querySelectorAll('tbody tr')).toHaveLength(6);
+    expect(subnetTable).toHaveTextContent('bdu-db-b');
+    expect(screen.getByRole('button', { name: 'Sao chép 10.42.10.0/24' })).toBeInTheDocument();
+    network.unmount();
+    const groups = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-4');
+    const sg = (await screen.findByText('Inbound Type / Port')).closest('table');
+    expect(sg.querySelectorAll('tbody tr')).toHaveLength(5);
+    for (const name of ['bdu-sg-public-alb', 'bdu-sg-fe', 'bdu-sg-internal-alb', 'bdu-sg-be', 'bdu-sg-db']) {
+      expect(sg).toHaveTextContent(name);
+    }
+    expect(sg).toHaveTextContent('3680');
+    expect(sg).toHaveTextContent('9680');
+    groups.unmount();
+    const lb = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-7');
+    const targets = (await screen.findByText('BE (Backend)')).closest('table');
+    expect(targets).toHaveTextContent('IP addresses');
+    expect(targets).toHaveTextContent('/api/health');
+    expect(screen.getByText('ALB nội bộ (BE)').closest('table')).toHaveTextContent('bdu-app-a');
+    fireEvent.change(screen.getByLabelText('DNS của ALB nội bộ (bdu-alb-be)'), {
+      target: { value: 'http://internal-bdu-be.ap-southeast-1.elb.amazonaws.com/' }
+    });
+    fireEvent.change(screen.getByLabelText('DNS của ALB công khai (bdu-alb-fe)'), {
+      target: { value: 'http://bdu-alb-fe-123.ap-southeast-1.elb.amazonaws.com/' }
+    });
+    lb.unmount();
+    const tasks = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-8');
+    expect(await screen.findByRole('button', { name: 'Sao chép http://internal-bdu-be.ap-southeast-1.elb.amazonaws.com' })).toBeInTheDocument();
+    const taskJson = () => [...tasks.container.querySelectorAll('pre code')].map(node => node.textContent).join('\n');
+    expect(screen.getByText('Kiểm tra nhóm log trước khi dùng JSON')).toBeInTheDocument();
+    expect(taskJson().match(/"awslogs-group": "\/ecs\/bdu-bai4"/g)).toHaveLength(2);
+    expect(taskJson()).toContain('/bdu-be:latest');
+    expect(taskJson()).toContain('/bdu-fe:latest');
+    expect(taskJson()).toContain('"DB_NAME", "value": "todo_db"');
+    const dbNameInput = screen.getByLabelText('Tên database (DB_NAME)');
+    fireEvent.change(dbNameInput, { target: { value: 'bad-db!' } });
+    expect(taskJson()).not.toContain('/bdu-be:latest');
+    fireEvent.change(dbNameInput, { target: { value: 'todo_db_7' } });
+    expect(taskJson()).toContain('"DB_NAME", "value": "todo_db_7"');
+    expect(taskJson()).toContain('"S3_PREFIX", "value": "images/"');
+    const prefix = screen.getByLabelText('Thư mục ảnh trên S3 (S3_PREFIX)');
+    fireEvent.change(prefix, { target: { value: 'uploads/*' } });
+    expect(taskJson()).not.toContain('/bdu-be:latest');
+    fireEvent.change(prefix, { target: { value: '/uploads/2026' } });
+    expect(taskJson()).toContain('"S3_PREFIX", "value": "uploads/2026/"');
+    tasks.unmount();
+    const rdsStep = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-5');
+    expect(await screen.findByLabelText('Tên database (DB_NAME)')).toHaveValue('todo_db_7');
+    expect(rdsStep.container.textContent).toContain('todo_db_7');
+    rdsStep.unmount();
+    const cwStep = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-11');
+    expect(await screen.findByRole('heading', { name: 'Cấu hình CloudWatch Alarm & Auto Scaling' })).toBeInTheDocument();
+    for (const token of ['bdu-fe-cpu-high', 'bdu-fe-cpu-low', 'bdu-be-cpu-high', 'bdu-be-cpu-low', 'fe-scale-out', 'fe-scale-in', 'be-scale-out', 'be-scale-in']) {
+      expect(cwStep.container.textContent).toContain(token);
+    }
+    cwStep.unmount();
+    const policy = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-6');
+    await screen.findByLabelText('Thư mục ảnh trên S3 (S3_PREFIX)');
+    expect(policy.container.textContent).toContain('/uploads/2026/*');
+    policy.unmount();
+    renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-10');
+    await screen.findByLabelText('DNS công khai của ALB Frontend');
+    for (const path of ['/', '/api/health', '/api/todos', '/api/images']) {
+      expect(screen.getByRole('button', {
+        name: `Sao chép http://bdu-alb-fe-123.ap-southeast-1.elb.amazonaws.com${path}`
+      })).toBeInTheDocument();
+    }
     expect(mocks.getLabResult).not.toHaveBeenCalled();
   });
 
@@ -1486,8 +1607,23 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
   it('switches BlockCodeTabs between Windows CMD and Git Bash and copies active tab command', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
-    const tabsBlock = BAI_3_LESSON.steps[6].blocks.find((b) => b.type === 'code-tabs');
-    renderWithClient(<BlockRenderer block={tabsBlock} workdir="" vars={BAI_3_LESSON.varDefaults} usesLabResult={false} />);
+    const tabsBlock = {
+      type: 'code-tabs',
+      title: 'Chọn terminal',
+      tabs: [
+        {
+          id: 'win-cmd',
+          label: 'Windows · CMD',
+          code: { lang: 'cmd', label: 'CMD', copyLabel: 'Sao chép lệnh CMD', text: 'icacls "key.pem" /inheritance:r' }
+        },
+        {
+          id: 'unix-bash',
+          label: 'Git Bash / macOS / Linux',
+          code: { lang: 'bash', label: 'Bash', copyLabel: 'Sao chép lệnh Bash', text: 'chmod 400 "key.pem"' }
+        }
+      ]
+    };
+    renderWithClient(<BlockRenderer block={tabsBlock} workdir="" vars={{}} usesLabResult={false} />);
 
     expect(screen.getByRole('tabpanel')).toHaveTextContent('icacls');
     fireEvent.click(screen.getByRole('button', { name: 'Sao chép lệnh CMD' }));
@@ -1502,7 +1638,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
   it('opens Bài 3 step 1 without calling getLabResult and advances to step 2', async () => {
     mockBai3GuideAPIs();
     renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-1');
-    expect(await screen.findByText('CHẶNG 1/16')).toBeInTheDocument();
+    expect(await screen.findByText('CHẶNG 1/27')).toBeInTheDocument();
     expect(screen.getByText('AWS Console · Singapore (ap-southeast-1)')).toBeInTheDocument();
     expect(mocks.getLabResult).not.toHaveBeenCalled();
 
@@ -1510,7 +1646,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     await waitFor(() => expect(mocks.saveGuideProgress).toHaveBeenCalledWith(
       'test-token', 'INF1003', 'bai-3', expect.objectContaining({ stepId: 'buoc-1', done: true })
     ));
-    expect(await screen.findByText('CHẶNG 2/16')).toBeInTheDocument();
+    expect(await screen.findByText('CHẶNG 2/27')).toBeInTheDocument();
   });
 
   it('copies inline resource names, CIDRs and nested values without a copy icon', async () => {
@@ -1518,7 +1654,7 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: { writeText } });
     mockBai3GuideAPIs();
     const page = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-2');
-    await screen.findByText('CHẶNG 2/16');
+    await screen.findByText('CHẶNG 2/27');
     for (const value of ['bdu-vpc', '10.0.0.0/16', '10.0.1.0/24', 'bdu-public-b', 'bdu-three-tier-alb']) {
       const button = screen.getAllByRole('button', { name: `Sao chép ${value}` })[0];
       expect(button.textContent).toBe(value);
@@ -1527,9 +1663,12 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
       expect(writeText).toHaveBeenLastCalledWith(value);
     }
     page.unmount();
-    renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-6');
-    await screen.findByText('CHẶNG 6/16');
-    for (const name of ['bdu-key', 'bdu-fe-ec2', 'bdu-be-ec2', 'bdu-sg-fe']) {
+    renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-8');
+    await screen.findByText('CHẶNG 8/27');
+    expect(screen.getByText('Chọn phiên bản Ubuntu cho cả BE và FE')).toBeInTheDocument();
+    expect(screen.getByText('26.04 LTS')).toBeInTheDocument();
+    expect(screen.getAllByText('Ubuntu Server 24.04 LTS')).toHaveLength(2);
+    for (const name of ['bdu-fe-ec2', 'bdu-be-ec2', 'bdu-sg-fe', 'bdu-fe-role', 'bdu-be-role']) {
       const button = screen.getAllByRole('button', { name: `Sao chép ${name}` })[0];
       fireEvent.click(button);
       await waitFor(() => expect(button).toHaveClass('is-done'));
@@ -1537,83 +1676,492 @@ describe('Bài 3 — Web 3 tầng có cân bằng tải (ALB + ASG)', () => {
     }
   });
 
-  it('prepares both machines before IAM/ALB and passes saved values to launch templates and test URLs', async () => {
+  it('creates IAM and ALB before pure-SSM EC2 templates and passes saved values to install, launch templates and test URLs', async () => {
     const varsKey = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
     window.localStorage.removeItem(varsKey);
     mockBai3GuideAPIs();
     const open = async (number) => {
       const page = renderConsoleLesson(`/learning/INF1003/guides/bai-3/buoc-${number}`);
-      await screen.findByText(`CHẶNG ${number}/16`);
+      await screen.findByText(`CHẶNG ${number}/27`);
       return page;
     };
     const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    const ec2 = await open(6);
-    fill('Public IPv4 của bdu-fe-ec2', '192.0.2.42');
-    fill('Private IPv4 của bdu-be-ec2', '10.0.20.42');
-    ec2.unmount();
 
-    const install = await open(7);
-    expect(screen.getAllByText(/ubuntu@192\.0\.2\.42/)[0]).toBeInTheDocument();
-    expect(screen.getByText(/ubuntu@10\.0\.20\.42/)).toBeInTheDocument();
-    expect(screen.getByText(/S3_BUCKET=\s+AWS_REGION=ap-southeast-1/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/DNS của ALB/)).toBeNull();
-    fill('RDS Endpoint (DB_HOST)', 'http://bdu-db.xyz.ap-southeast-1.rds.amazonaws.com:3306/');
-    expect(screen.getByText(/DB_HOST=bdu-db\.xyz\.ap-southeast-1\.rds\.amazonaws\.com/)).toBeInTheDocument();
-    install.unmount();
-
-    const iam = await open(9);
-    fill('Tên S3 Bucket (S3_BUCKET)', 'bdu-todo-images-888');
+    const iam = await open(6);
+    fill('Tên S3 Bucket chứa mã nguồn (SRC_S3_BUCKET)', 'bdu-src-code-777');
+    fill('Tên S3 Bucket chứa ảnh minh chứng (S3_BUCKET — tùy chọn)', 'bdu-todo-images-888');
+    expect(screen.getAllByText('AmazonS3ReadOnlyAccess').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/bdu-(fe|be)-src-read/)).not.toBeInTheDocument();
     expect(screen.getByText(/"arn:aws:s3:::bdu-todo-images-888"/)).toBeInTheDocument();
+    fill('Thư mục ảnh (S3_PREFIX)', '/minh-chung/2026');
+    expect(screen.getByText(/bdu-todo-images-888\/minh-chung\/2026\/\*/)).toBeInTheDocument();
     iam.unmount();
 
-    const alb = await open(10);
+    const alb = await open(7);
     fill('DNS của ALB nội bộ (bdu-alb-be)', 'http://internal-bdu-alb-be-999.ap-southeast-1.elb.amazonaws.com/');
     fill('DNS của ALB công khai (bdu-alb-fe)', 'http://bdu-alb-fe-999.ap-southeast-1.elb.amazonaws.com/');
     alb.unmount();
 
+    const install = await open(9);
+    fill('Cổng Frontend (FE_PORT)', '3680');
+    fill('Cổng Backend (BE_PORT)', '9680');
+    const beManual = screen.getByText('9.2B · Cài Backend thủ công');
+    const feManual = screen.getByText('9.3B · Cài Frontend thủ công');
+    const beCommand = screen.getByText('nano /home/ubuntu/backend/.env');
+    const feCheck = screen.getByText(/^9\.4 Trên bdu-fe-ec2/);
+    expect(beCommand).not.toBeVisible();
+    expect(feCheck).not.toBeVisible();
+    fireEvent.click(beManual);
+    expect(beCommand).toBeVisible();
+    expect(feCheck).not.toBeVisible();
+    fireEvent.click(beManual);
+    fireEvent.click(feManual);
+    expect(beCommand).not.toBeVisible();
+    expect(feCheck).toBeVisible();
+    fireEvent.click(feManual);
+    expect(feCheck).not.toBeVisible();
+    const scripts = BAI_3_LESSON.steps[8].blocks.flatMap(block => block.blocks ?? [])
+      .filter(block => block.lang === 'bash').map(block => block.text);
+    const lessonText = JSON.stringify(BAI_3_LESSON);
+    expect(lessonText).not.toMatch(/~\/|\$HOME|Path\.home\(\)|--env-file \.env/);
+    for (const app of ['backend', 'frontend']) {
+      const dir = `/home/ubuntu/${app}`;
+      expect(scripts).toContain(`nano ${dir}/.env`);
+      expect(scripts.join('\n')).toContain(`mv "$src" "${dir}"`);
+      expect(scripts.join('\n')).toContain(`docker build -t todo_${app} ${dir}`);
+      expect(scripts.join('\n')).toContain(`--restart unless-stopped --env-file ${dir}/.env`);
+    }
+    const installers = scripts.filter(script => script.includes('awscli-exe-linux'));
+    expect(installers).toHaveLength(2);
+    for (const installer of [...installers, ...BAI_3_LESSON.steps[8].blocks.filter(block => block.collapseCode).map(block => block.text)]) {
+      expect(installer).toContain('mktemp -d /home/ubuntu/.awscli.XXXXXXXX');
+      expect(installer).not.toContain('/tmp/awscli.');
+      expect(installer).toContain('unzip -q "$tmp/aws.zip" -d "$tmp" </dev/null');
+      expect(installer).not.toMatch(/^sudo -iu ubuntu/m);
+      expect(installer).toContain('install -y ca-certificates curl unzip nano python3');
+      expect(installer).toContain('aws --version');
+    }
+    const builds = scripts.filter(text => text.includes('sudo docker build -t'));
+    expect(builds).toHaveLength(2);
+    for (const script of [...installers, ...builds]) {
+      expect(script).toContain('set -e');
+      expect(script).toContain('install -y docker.io docker-buildx');
+      expect(script).toContain('sudo systemctl enable --now docker');
+      expect(script).toContain('sudo docker info');
+    }
+    for (const script of builds) {
+      expect(script.indexOf('sudo docker info')).toBeLessThan(script.indexOf('sudo docker build -t'));
+      expect(script.indexOf('sudo docker build -t')).toBeLessThan(script.indexOf('sudo docker rm -f'));
+    }
+    for (const script of scripts.filter(text => text.includes('aws s3 cp'))) {
+      expect(script).toContain('set -e');
+      expect(script).toContain('for tool in aws unzip docker');
+      expect(script).not.toContain('rm -rf ~/');
+      expect(script).toContain('[ -f "$src/Dockerfile" ]');
+      expect(script.indexOf('[ -f "$src/Dockerfile" ]')).toBeLessThan(script.indexOf('mv "$src"'));
+    }
+    expect(screen.getByText(/aws s3 cp s3:\/\/bdu-src-code-777\/backend\.zip/)).toBeInTheDocument();
+    const quickFE = () => screen.queryByRole('button', { name: 'Sao chép lệnh cài nhanh Frontend' });
+    const feScript = quickFE().closest('.guide-block-code').querySelector('code').textContent;
+    expect(feScript).toContain('aws s3 cp s3://bdu-src-code-777/frontend.zip');
+    expect(feScript).toContain('BACKEND_URL=http://internal-bdu-alb-be-999.ap-southeast-1.elb.amazonaws.com');
+    expect(feScript).toContain('-p 3680:3680 todo_frontend');
+    expect(feScript).toContain('http://127.0.0.1:3680/');
+    expect(feScript).not.toMatch(/DB_PASSWORD|backend\.zip|\{\{[A-Z_]/);
+    expect(feScript).toContain('[ "$status" = 200 ]');
+    const checkFE = scripts.find(script => script.includes('Trang chủ FE: HTTP'));
+    expect(feScript).toContain(checkFE.replaceAll('{{FE_PORT}}', '3680'));
+    expect(checkFE).toContain('true unless-stopped');
+    expect(checkFE).not.toContain('docker rm');
+    expect(feScript.slice(feScript.indexOf('sudo docker run'))).not.toContain('docker rm');
+    fill('Cổng Frontend (FE_PORT)', '65536');
+    expect(quickFE()).toBeNull();
+    fill('Cổng Frontend (FE_PORT)', '3680');
+    fill('DNS của ALB nội bộ (bdu-alb-be)', '');
+    expect(quickFE()).toBeNull();
+    fill('DNS của ALB nội bộ (bdu-alb-be)', 'internal-bdu-alb-be-999.ap-southeast-1.elb.amazonaws.com');
+    expect(quickFE()).toBeInTheDocument();
+    expect(screen.getByText(/-p 9680:9680 todo_backend/)).toBeInTheDocument();
+    const quick = () => screen.queryByRole('button', { name: 'Sao chép lệnh cài nhanh Backend' });
+    expect(quick()).toBeNull();
+    expect(screen.getByText(/S3_BUCKET=bdu-todo-images-888\s+S3_PREFIX=minh-chung\/2026\//)).toBeInTheDocument();
+    fill('RDS Endpoint (DB_HOST)', 'http://bdu-db.xyz.ap-southeast-1.rds.amazonaws.com:3306/');
+    fill('Master username (DB_USER)', 'admin');
+    expect(quick()).toBeInTheDocument();
+    const setup = () => quick().closest('.guide-block-code').querySelector('code').textContent;
+    expect(setup()).toContain('DB_HOST=bdu-db.xyz.ap-southeast-1.rds.amazonaws.com');
+    expect(setup()).toContain('DB_NAME=appdb');
+    fill('Tên database (DB_NAME)', 'bad-db!');
+    expect(quick()).toBeNull();
+    fill('Tên database (DB_NAME)', 'todo_db_9');
+    expect(quick()).toBeInTheDocument();
+    expect(setup()).toContain('DB_NAME=todo_db_9');
+    expect(setup()).toContain('S3_PREFIX=minh-chung/2026/');
+    expect(setup()).toContain('getpass(');
+    expect(setup()).toContain('S3_ENDPOINT_URL=https://s3.ap-southeast-1.amazonaws.com');
+    expect(setup()).toContain('-p 9680:9680 todo_backend');
+    fill('Thư mục ảnh (S3_PREFIX)', 'images/');
+    expect(setup()).toContain('S3_PREFIX=images/');
+    fill('Tên S3 Bucket chứa ảnh minh chứng (S3_BUCKET — tùy chọn)', 'bdu-src-code-777');
+    expect(quick()).toBeNull();
+    fill('Tên S3 Bucket chứa ảnh minh chứng (S3_BUCKET — tùy chọn)', '');
+    expect(setup()).toContain('S3_BUCKET=\nS3_PREFIX=images/');
+    install.unmount();
+
     const launch = await open(11);
-    expect(screen.getByText(/S3_BUCKET=bdu-todo-images-888/)).toBeInTheDocument();
-    expect(screen.getByText(/BACKEND_URL=http:\/\/internal-bdu-alb-be-999\.ap-southeast-1\.elb\.amazonaws\.com/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Xóa các giá trị đã điền' }));
-    expect(screen.getByText(/BACKEND_URL=http:\/\/<DNS_CUA_BDU_ALB_BE>/)).toBeInTheDocument();
+    expect(screen.queryByText(/S3_BUCKET=/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/-p 9680:9680 todo_backend/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/User data|docker run|BACKEND_URL=/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('DNS của ALB nội bộ (bdu-alb-be)')).not.toBeInTheDocument();
+    expect(screen.getByText(/11\.2 Tạo 2 Launch Template/)).toBeInTheDocument();
     launch.unmount();
 
-    await open(14);
+    const appCheck = await open(14);
     expect(screen.getByRole('button', { name: 'Sao chép http://bdu-alb-fe-999.ap-southeast-1.elb.amazonaws.com/api/health' })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/PEER_FE_IP/)).not.toBeInTheDocument();
+    appCheck.unmount();
+    for (let step = 15; step <= 22; step++) {
+      const page = await open(step);
+      expect(screen.queryByLabelText(/PEER_FE_IP/)).toBeNull();
+      page.unmount();
+    }
+    const target = await open(23);
+    const peerField = 'IPv4 riêng của Frontend (PEER_FE_IP)';
+    fill(peerField, '10.0.10.25');
+    target.unmount();
+    const peerButton = pc => screen.queryByRole('button', { name: 'Sao chép lệnh cho ' + pc });
+    const ping = pc => screen.queryByRole('button', { name: 'Sao chép lệnh ping cho ' + pc });
+    const cm = await open(24);
+    expect(ping('cm-pc').closest('.guide-block-code').querySelector('code').textContent).toBe('ping -4 -c 4 -W 2 10.0.10.25');
+    expect(ping('dn-pc')).toBeNull();
+    expect(peerButton('dn-pc')).toBeNull();
+    expect(peerButton('cm-pc').closest('.guide-block-code').querySelector('code').textContent).toContain('http://10.0.10.25:3680/');
+    fill(peerField, '10.0.20.20');
+    expect(ping('cm-pc')).toBeNull();
+    expect(peerButton('cm-pc')).toBeNull();
+    fill(peerField, '10.0.11.104');
+    const command = peerButton('cm-pc').closest('.guide-block-code').querySelector('code').textContent;
+    expect(command).toContain('10.1.1.*');
+    expect(command).toContain('meta-data/instance-id');
+    expect(command).toContain('%{local_ip}');
+    expect(command).toContain('%{remote_ip}');
+    expect(command).toContain('head -c 600');
+    cm.unmount();
+    await open(25);
+    expect(ping('dn-pc').closest('.guide-block-code').querySelector('code').textContent).toBe('ping -4 -c 4 -W 2 10.0.11.104');
+    expect(ping('cm-pc')).toBeNull();
+    expect(peerButton('cm-pc')).toBeNull();
+    const dn = peerButton('dn-pc').closest('.guide-block-code').querySelector('code').textContent;
+    expect(dn).toContain('10.2.1.*');
+    expect(dn).toContain('http://10.0.11.104:3680/');
+    const routes = BAI_3_LESSON.steps[21].blocks.find(b => b.title?.startsWith('2.2 ·')).rows;
+    expect(routes).toHaveLength(6);
+    for (const [branch, cidrVar] of [['cm', '{{CM_VPC_CIDR}}'], ['dn', '{{DN_VPC_CIDR}}']]) {
+      expect(routes.filter(row => row[2].includes(branch + '-main')).map(row => row[1])).toEqual([
+        '`{{VPC_CIDR}}`', '`' + cidrVar + '`', '`' + cidrVar + '`'
+      ]);
+    }
     window.localStorage.removeItem(varsKey);
   });
 
-  it('uses a single zonal NAT for both private routes and keeps the two public subnets', () => {
+  it('uses a single zonal NAT, pure SSM without key pairs or SSH SG, and keeps the two public subnets', () => {
     const { steps } = BAI_3_LESSON;
-    expect(JSON.stringify(BAI_3_LESSON)).not.toMatch(/bdu-nat-b|bdu-(fe|be)-template/);
+    expect(JSON.stringify(BAI_3_LESSON)).not.toMatch(/bdu-nat-b|bdu-(fe|be)-template|bdu-key|bdu-sg-ssh-temp/);
     const tables = steps[2].blocks.filter((b) => b.type === 'table');
     expect(tables[0].rows[0][3]).toBe('`bdu-public-a`, `bdu-public-b`');
     expect(tables[1].rows).toHaveLength(1);
     expect(tables[2].rows.slice(0, 2).map((row) => row[1])).toEqual(Array(2).fill('`0.0.0.0/0` → `bdu-nat-a`'));
     expect(tables[2].rows[2][1]).not.toContain('bdu-nat-a');
-    expect(JSON.stringify(steps.slice(5, 8))).not.toMatch(/ALB_BE_DNS|bdu-(fe|be)-role/);
-    expect(steps[7].blocks.find((b) => b.type === 'table').rows.slice(0, 2)).toEqual([
+    expect(steps[9].blocks.find((b) => b.type === 'table').rows.slice(0, 2)).toEqual([
       ['Instance nguồn', '`bdu-be-ec2`', '`bdu-fe-ec2`'],
       ['Image name', '`bdu-ami-be`', '`bdu-ami-fe`']
     ]);
     expect(steps[10].blocks[0].title).toContain('Available');
   });
 
-  it('adaptLesson leaves BAI_3_LESSON untouched in local mode and covers all 16 separated steps', () => {
+  it('adaptLesson leaves BAI_3_LESSON untouched in local mode and covers all 27 separated steps', () => {
     expect(adaptLesson(BAI_3_LESSON, 'local', 'windows')).toBe(BAI_3_LESSON);
-    expect(BAI_3_LESSON.steps).toHaveLength(16);
+    expect(BAI_3_LESSON.steps).toHaveLength(27);
     expect(BAI_3_LESSON.steps.map((s) => s.id)).toEqual(
-      Array.from({ length: 16 }, (_, index) => `buoc-${index + 1}`)
+      Array.from({ length: 27 }, (_, index) => `buoc-${index + 1}`)
     );
     expect(BAI_3_LESSON.steps.slice(4, 12).map((s) => s.title)).toEqual([
       'Tạo RDS MySQL riêng tư (bdu-db)',
-      'Tạo Key Pair và 2 EC2 mẫu (bdu-fe-ec2, bdu-be-ec2)',
-      'Cài đặt Backend & Frontend trên 2 EC2 mẫu',
-      'Tạo 2 AMI (bdu-ami-be & bdu-ami-fe)',
-      'Tạo IAM Role cho EC2 & S3 tùy chọn',
+      'Tạo S3 mã nguồn, IAM Role cho EC2 & S3 ảnh tùy chọn',
       'Tạo Target Group và 2 ALB',
+      'Tạo 2 EC2 mẫu thuần SSM (bdu-fe-ec2, bdu-be-ec2)',
+      'Cài đặt Backend & Frontend qua SSM Session Manager',
+      'Tạo 2 AMI (bdu-ami-be & bdu-ami-fe)',
       'Kiểm tra AMI, dọn máy mẫu và tạo 2 Launch Template',
       'Tạo 2 Auto Scaling Group (bdu-asg-be & bdu-asg-fe)'
     ]);
+  });
+
+  it('supports quick src1..src13 selection and manual port overrides in Bài 3 and Bài 4', async () => {
+    expect(INF1003_SOURCE_PRESETS).toHaveLength(14);
+    const srcPresets = INF1003_SOURCE_PRESETS.filter((item) => item.id !== 'default');
+    expect(srcPresets).toHaveLength(13);
+    for (const preset of srcPresets) {
+      expect(preset.driveUrl).toMatch(/^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{33}$/);
+      expect(Number(preset.fePort)).toBeGreaterThanOrEqual(4000);
+      expect(Number(preset.bePort)).toBeGreaterThanOrEqual(7000);
+    }
+
+    const b3Key = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
+    const b4Key = `bdu:guide-vars:24050001:INF1003:bai-4:${BAI_4_LESSON.progressVersion}`;
+    window.localStorage.removeItem(b3Key);
+    window.localStorage.removeItem(b4Key);
+
+    mocks.getCourseGuide.mockResolvedValue({
+      enabled: true,
+      courseCode: 'INF1003',
+      lessons: [
+        { id: 'bai-3', title: BAI_3_LESSON.title, progressVersion: BAI_3_LESSON.progressVersion, stepIds: BAI_3_LESSON.steps.map((s) => s.id), doneCount: 0 },
+        { id: 'bai-4', title: BAI_4_LESSON.title, progressVersion: BAI_4_LESSON.progressVersion, stepIds: BAI_4_LESSON.steps.map((s) => s.id), doneCount: 0 }
+      ]
+    });
+    mocks.getGuideProgress.mockResolvedValue({ steps: {}, workdir: '' });
+
+    const renderLesson = (path) => renderWithClient(
+      <Routes>
+        <Route path="/learning/:courseCode/guides/:lessonId/:stepId" element={<GuideLessonPage />} />
+      </Routes>,
+      [path]
+    );
+
+    // Bài 3: click src6 -> updates inputs, diagram, and Drive link; then manually override FE_PORT
+    const b3 = renderLesson('/learning/INF1003/guides/bai-3/buoc-1');
+    const src6Btn = await screen.findByRole('button', { name: /src6\s*4620\/7620/i });
+    fireEvent.click(src6Btn);
+    expect(src6Btn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Cổng Frontend (FE_PORT)')).toHaveValue('4620');
+    expect(screen.getByLabelText('Cổng Backend (BE_PORT)')).toHaveValue('7620');
+    expect(screen.getByRole('link', { name: /Mở Drive src6/i })).toHaveAttribute(
+      'href',
+      'https://drive.google.com/drive/folders/1gaw3PaXuq-M7xaUzBhJrhfsPmKeyZr_B'
+    );
+    const b3Arch = screen.getByRole('region', { name: /Sơ đồ kiến trúc 3 tầng/i });
+    expect(b3Arch).toHaveTextContent(':4620');
+    expect(b3Arch).toHaveTextContent(':7620');
+
+    // Manual override while keeping src6 selected
+    fireEvent.change(screen.getByLabelText('Cổng Frontend (FE_PORT)'), { target: { value: '4699' } });
+    expect(screen.getByText(/Đang dùng cổng tùy chỉnh \(4699\/7620\)/)).toBeInTheDocument();
+    expect(b3Arch).toHaveTextContent(':4699');
+    fireEvent.click(screen.getByRole('button', { name: /Khôi phục cổng src6/i }));
+    expect(screen.getByLabelText('Cổng Frontend (FE_PORT)')).toHaveValue('4620');
+    b3.unmount();
+
+    // Bài 4: click src7 -> shows keep-alive note, updates diagram & Step 2 script, supports manual override & reset to default
+    const b4 = renderLesson('/learning/INF1003/guides/bai-4/buoc-2');
+    const src7Btn = await screen.findByRole('button', { name: /src7\s*4710\/7710/i });
+    fireEvent.click(src7Btn);
+    expect(screen.getByLabelText('Cổng Frontend (FE_PORT)')).toHaveValue('4710');
+    expect(screen.getByLabelText('Cổng Backend (BE_PORT)')).toHaveValue('7710');
+    expect(screen.getByText(/--timeout-keep-alive 65/)).toBeInTheDocument();
+    expect(screen.getByText(/listen 4710;/, { selector: 'code' })).toHaveTextContent('EXPOSE 7710');
+
+    // Manual override on BE_PORT
+    fireEvent.change(screen.getByLabelText('Cổng Backend (BE_PORT)'), { target: { value: '7999' } });
+    expect(screen.getByText(/listen 4710;/, { selector: 'code' })).toHaveTextContent('EXPOSE 7999');
+
+    // Reset to default
+    fireEvent.click(screen.getByRole('button', { name: /Mặc định\s*80\/8000/i }));
+    expect(screen.getByLabelText('Cổng Frontend (FE_PORT)')).toHaveValue('');
+    expect(screen.getByLabelText('Cổng Backend (BE_PORT)')).toHaveValue('');
+    expect(screen.getByText(/listen 80;/, { selector: 'code' })).toHaveTextContent('EXPOSE 8000');
+    b4.unmount();
+
+    window.localStorage.removeItem(b3Key);
+    window.localStorage.removeItem(b4Key);
+  });
+
+  it('always allows configuring VPC and subnet CIDRs in Bài 3 and Bài 4 with auto-derivation and validation', async () => {
+    const b3Key = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
+    const b4Key = `bdu:guide-vars:24050001:INF1003:bai-4:${BAI_4_LESSON.progressVersion}`;
+    window.localStorage.removeItem(b3Key);
+    window.localStorage.removeItem(b4Key);
+
+    mocks.getCourseGuide.mockResolvedValue({
+      enabled: true,
+      courseCode: 'INF1003',
+      lessons: [
+        { id: 'bai-3', title: BAI_3_LESSON.title, progressVersion: BAI_3_LESSON.progressVersion, stepIds: BAI_3_LESSON.steps.map((s) => s.id), doneCount: 0 },
+        { id: 'bai-4', title: BAI_4_LESSON.title, progressVersion: BAI_4_LESSON.progressVersion, stepIds: BAI_4_LESSON.steps.map((s) => s.id), doneCount: 0 }
+      ]
+    });
+    mocks.getGuideProgress.mockResolvedValue({ steps: {}, workdir: '' });
+
+    const renderLesson = (path) => renderWithClient(
+      <Routes>
+        <Route path="/learning/:courseCode/guides/:lessonId/:stepId" element={<GuideLessonPage />} />
+      </Routes>,
+      [path]
+    );
+
+    // Bài 3 Step 2: change main VPC CIDR -> all 8 subnets auto-derive; override one subnet individually
+    const b3 = renderLesson('/learning/INF1003/guides/bai-3/buoc-2');
+    const openNetConfig = async () => {
+      const summary = await screen.findByText('Tùy chỉnh IP VPC & Subnet');
+      fireEvent.click(summary);
+    };
+    await openNetConfig();
+    const vpcInput = await screen.findByLabelText(/VPC chính/i);
+    fireEvent.change(vpcInput, { target: { value: '10.50.0.0/16' } });
+    expect(screen.getAllByRole('button', { name: 'Sao chép 10.50.0.0/16' }).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: 'Sao chép 10.50.10.0/24' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sao chép 10.50.31.0/24' })).toBeInTheDocument();
+
+    const feAInput = screen.getByLabelText(/bdu-fe-a/i, { selector: 'input' });
+    fireEvent.change(feAInput, { target: { value: '10.50.100.0/24' } });
+    expect(screen.getByRole('button', { name: 'Sao chép 10.50.100.0/24' })).toBeInTheDocument();
+
+    // Outside VPC -> shows inline validation error and keeps auto-derived fallback
+    fireEvent.change(feAInput, { target: { value: '10.99.10.0/24' } });
+    expect(screen.getByText(/nằm ngoài VPC 10\.50\.0\.0\/16/i)).toBeInTheDocument();
+    fireEvent.change(feAInput, { target: { value: '10.50.100.0/24' } });
+
+    // Customize Cà Mau peering VPC & subnet
+    fireEvent.change(screen.getByLabelText(/VPC Cà Mau/i, { selector: 'input' }), { target: { value: '10.61.0.0/16' } });
+    fireEvent.change(screen.getByLabelText(/cm-subnet/i, { selector: 'input' }), { target: { value: '10.61.5.0/24' } });
+    b3.unmount();
+
+    // Bài 3 Step 24: peering bash script & PEER_FE_IP validation reflect custom VPC & subnets
+    const b3Peer = renderLesson('/learning/INF1003/guides/bai-3/buoc-24');
+    const peerInput = await screen.findByLabelText(/IPv4 riêng của Frontend/i);
+    expect(peerInput).toHaveAttribute('placeholder', '10.50.100.25');
+    fireEvent.change(peerInput, { target: { value: '10.50.100.42' } });
+    const cmBtn = screen.getByRole('button', { name: 'Sao chép lệnh cho cm-pc' });
+    const cmCode = cmBtn.closest('.guide-block-code').querySelector('code').textContent;
+    expect(cmCode).toContain('10.61.5.*');
+    expect(cmCode).toContain('http://10.50.100.42:80/');
+
+    // Reset back to default
+    await openNetConfig();
+    fireEvent.click(screen.getByRole('button', { name: /Khôi phục IP mặc định/i }));
+    expect(screen.getByLabelText(/VPC chính/i)).toHaveValue('');
+    b3Peer.unmount();
+
+    // Bài 4 Step 1 & Step 3: customize VPC CIDR -> updates architecture diagram and subnet table
+    const b4 = renderLesson('/learning/INF1003/guides/bai-4/buoc-1');
+    await openNetConfig();
+    const b4Vpc = await screen.findByLabelText(/VPC chính/i);
+    fireEvent.change(b4Vpc, { target: { value: '172.16.0.0/16' } });
+    const b4Arch = screen.getByRole('region', { name: /Sơ đồ Bài 4/i });
+    expect(b4Arch).toHaveTextContent('172.16.0.0/16');
+    expect(b4Arch).toHaveTextContent('172.16.10.0/24');
+    b4.unmount();
+
+    const b4Net = renderLesson('/learning/INF1003/guides/bai-4/buoc-3');
+    expect((await screen.findAllByRole('button', { name: 'Sao chép 172.16.0.0/16' })).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: 'Sao chép 172.16.21.0/24' })).toBeInTheDocument();
+    b4Net.unmount();
+
+    window.localStorage.removeItem(b3Key);
+    window.localStorage.removeItem(b4Key);
+  });
+
+  it('switches AWS region in Bài 3 (e.g. ap-southeast-2) and syncs platform label, diagram, AZs, backend .env, peering and cleanup steps', async () => {
+    const regionKey = `bdu:guide-region:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
+    const varsKey = `bdu:guide-vars:24050001:INF1003:bai-3:${BAI_3_LESSON.progressVersion}`;
+    window.localStorage.removeItem(regionKey);
+    window.localStorage.removeItem(varsKey);
+    mockBai3GuideAPIs();
+
+    const step1 = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-1');
+    expect(await screen.findByText('AWS Console · Singapore (ap-southeast-1)')).toBeInTheDocument();
+    const regionSelect = screen.getByRole('combobox', { name: 'Vùng AWS' });
+    expect(regionSelect).toHaveValue('ap-southeast-1');
+    fireEvent.change(regionSelect, { target: { value: 'ap-southeast-2' } });
+    expect(regionSelect).toHaveValue('ap-southeast-2');
+    expect(window.localStorage.getItem(regionKey)).toBe('ap-southeast-2');
+    expect(screen.getByText('AWS Console · Sydney (ap-southeast-2)')).toBeInTheDocument();
+    const arch = screen.getByRole('region', { name: /Sơ đồ kiến trúc 3 tầng/i });
+    expect(arch).toHaveTextContent('ap-southeast-2');
+    expect(arch).toHaveTextContent('Sydney');
+    expect(arch).toHaveTextContent('ap-southeast-2a');
+    expect(arch).toHaveTextContent('ap-southeast-2b');
+    step1.unmount();
+
+    const step2 = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-2');
+    await screen.findByText('CHẶNG 2/27');
+    expect(screen.getAllByRole('button', { name: 'Sao chép ap-southeast-2a' }).length).toBeGreaterThanOrEqual(4);
+    expect(screen.getAllByRole('button', { name: 'Sao chép ap-southeast-2b' }).length).toBeGreaterThanOrEqual(4);
+    fireEvent.click(screen.getByText('Tùy chỉnh IP VPC & Subnet'));
+    const netRegionSelect = await screen.findByLabelText('Vùng AWS (Region) cho toàn bài');
+    expect(netRegionSelect).toHaveValue('ap-southeast-2');
+    step2.unmount();
+
+    const step9 = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-9');
+    await screen.findByText('CHẶNG 9/27');
+    fireEvent.change(screen.getByLabelText('Tên S3 Bucket chứa mã nguồn (SRC_S3_BUCKET)'), { target: { value: 'bdu-src-syd-123' } });
+    fireEvent.change(screen.getByLabelText('RDS Endpoint (DB_HOST)'), { target: { value: 'bdu-db.xyz.ap-southeast-2.rds.amazonaws.com' } });
+    fireEvent.change(screen.getByLabelText('Master username (DB_USER)'), { target: { value: 'admin' } });
+    const quickBtn = screen.getByRole('button', { name: 'Sao chép lệnh cài nhanh Backend' });
+    const quickCode = quickBtn.closest('.guide-block-code').querySelector('code').textContent;
+    expect(quickCode).toContain('AWS_REGION=ap-southeast-2');
+    expect(quickCode).toContain('S3_ENDPOINT_URL=https://s3.ap-southeast-2.amazonaws.com');
+    expect(screen.getByLabelText('RDS Endpoint (DB_HOST)')).toHaveAttribute('placeholder', 'bdu-db.xxxxxx.ap-southeast-2.rds.amazonaws.com');
+    step9.unmount();
+
+    const step16 = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-16');
+    await screen.findByText('CHẶNG 16/27');
+    expect(screen.getByRole('button', { name: 'Sao chép ap-southeast-2a' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sao chép ap-southeast-2b' })).toBeInTheDocument();
+    step16.unmount();
+
+    const step27 = renderConsoleLesson('/learning/INF1003/guides/bai-3/buoc-27');
+    await screen.findByText('CHẶNG 27/27');
+    expect(screen.getByText(/Xóa đúng Region Sydney/)).toBeInTheDocument();
+    expect(screen.getByText(/trong Region ap-southeast-2\./)).toBeInTheDocument();
+    step27.unmount();
+
+    window.localStorage.removeItem(regionKey);
+    window.localStorage.removeItem(varsKey);
+  });
+
+  it('switches AWS region in Bài 4 (e.g. ap-southeast-2) and syncs console links, PowerShell, ECR URI, awslogs-region and AZs', async () => {
+    const regionKey = `bdu:guide-region:24050001:INF1003:bai-4:${BAI_4_LESSON.progressVersion}`;
+    const varsKey = `bdu:guide-vars:24050001:INF1003:bai-4:${BAI_4_LESSON.progressVersion}`;
+    window.localStorage.removeItem(regionKey);
+    window.localStorage.removeItem(varsKey);
+    mocks.getCourseGuide.mockResolvedValue({
+      enabled: true,
+      courseCode: 'INF1003',
+      lessons: [
+        { id: 'bai-4', title: BAI_4_LESSON.title, progressVersion: BAI_4_LESSON.progressVersion, stepIds: BAI_4_LESSON.steps.map((s) => s.id), doneCount: 0 }
+      ]
+    });
+    mocks.getGuideProgress.mockResolvedValue({ steps: {}, workdir: '' });
+
+    const step1 = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-1');
+    expect(await screen.findByText('AWS Console · Singapore (ap-southeast-1) · Windows PowerShell')).toBeInTheDocument();
+    const select = screen.getByRole('combobox', { name: 'Vùng AWS' });
+    fireEvent.change(select, { target: { value: 'ap-southeast-2' } });
+    expect(screen.getByText('AWS Console · Sydney (ap-southeast-2) · Windows PowerShell')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'AWS Console Sydney' })).toHaveAttribute(
+      'href',
+      'https://ap-southeast-2.console.aws.amazon.com/console/home?region=ap-southeast-2'
+    );
+    expect(screen.getByText(/\$env:AWS_REGION = 'ap-southeast-2'/)).toBeInTheDocument();
+    const arch = screen.getByRole('region', { name: /Sơ đồ Bài 4/i });
+    expect(arch).toHaveTextContent('Sydney');
+    expect(arch).toHaveTextContent('ap-southeast-2a và ap-southeast-2b');
+    step1.unmount();
+
+    const step8 = renderConsoleLesson('/learning/INF1003/guides/bai-4/buoc-8');
+    await screen.findByText('CHẶNG 8/23');
+    const beJsonBtn = screen.getByRole('button', { name: 'Sao chép JSON BE' });
+    const beJson = beJsonBtn.closest('.guide-block-code').querySelector('code').textContent;
+    expect(beJson).toContain('.dkr.ecr.ap-southeast-2.amazonaws.com/bdu-be:latest');
+    expect(beJson).toContain('"awslogs-region": "ap-southeast-2"');
+    const feJsonBtn = screen.getByRole('button', { name: 'Sao chép JSON FE' });
+    const feJson = feJsonBtn.closest('.guide-block-code').querySelector('code').textContent;
+    expect(feJson).toContain('.dkr.ecr.ap-southeast-2.amazonaws.com/bdu-fe:latest');
+    expect(feJson).toContain('"awslogs-region": "ap-southeast-2"');
+    step8.unmount();
+
+    window.localStorage.removeItem(regionKey);
+    window.localStorage.removeItem(varsKey);
   });
 });

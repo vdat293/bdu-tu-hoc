@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { buildExercises } from '../backend/src/modules/learning/inf0983-exercises.js';
 import { attemptView, buildInf0983Exam } from '../backend/src/modules/learning/inf0983-exam.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,6 +38,29 @@ const supplementary = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/practice-
 const byText = new Map([...parsed.questions, ...parsePracticeBankPayload(supplementary, 'INF0983').questions]
   .map(q => [q.question_text, q]));
 const examQuestions = await buildInf0983Exam();
+{
+  const topics = ['quartiles', 'tukey', 'zScore', 'interpolation', 'scalingFormula', 'modelFormula',
+    'entropy', 'gain', 'id3', 'bayes', 'activation', 'reinforcement', 'pearson', 'histogram',
+    'pie', 'duplicates', 'fill', 'missing', 'filter', 'plot'].sort();
+  for (const rng of [() => 0, () => 0.99999, Math.random]) {
+    const questions = buildExercises(rng);
+    assert.equal(questions.length, 20);
+    assert.deepEqual(questions.map(q => q.topic).sort(), topics);
+    for (const q of questions) {
+      assert.equal(new Set(Object.values(q.options)).size, 4);
+      assert.ok(q.options[q.correctAnswer]);
+    }
+    const now = new Date();
+    const attempt = { status: 'active', questions, answers: [], expires_at: new Date(+now + 1200000) };
+    const view = attemptView(attempt, now, { includeQuestions: true });
+    assert.equal(view.mode, 'exercises');
+    assert.equal(view.remainingMs, 1200000);
+    assert.deepEqual(view.questions, questions.map(({ text, options }) => ({ text, options })));
+    attempt.status = 'submitted';
+    attempt.answers = questions.map(q => q.correctAnswer);
+    assert.equal(attemptView(attempt, now).score, 10);
+  }
+}
 const simulation = examQuestions.map(q => byText.get(q.text));
 {
   const now = new Date();

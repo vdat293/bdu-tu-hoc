@@ -39,6 +39,11 @@ export function registerLab5(router, admin) {
       .set('X-Content-Type-Options','nosniff').send(Buffer.from(file));
   }));
   router.post(root + '/updates', endpoint(req => lab.patch(bearer(req),req.body?.version)));
+  router.get(root + '/presets/:id', endpoint(async (req,res) => {
+    const data = await lab.presetZip(bearer(req), req.params.id);
+    res.attachment(`${req.params.id}.zip`).type('application/zip')
+      .set('X-Content-Type-Options','nosniff').send(data);
+  }));
   router.post(root + '/device', endpoint(lab.startDevice));
   router.post(root + '/approve', endpoint(async req => lab.approve(await student(req), req.body?.code)));
   router.post(root + '/token', endpoint(req => lab.poll(bearer(req))));

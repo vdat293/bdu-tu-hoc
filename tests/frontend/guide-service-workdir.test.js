@@ -59,31 +59,31 @@ describe('local guide result storage', () => {
 });
 
 describe('bai-3 guide progress', () => {
-  it('allows buoc-1..buoc-16 without lab result or workdir and rejects buoc-17', async () => {
+  it('allows buoc-1..buoc-27 without lab result or workdir and rejects buoc-28', async () => {
     db.query.mockReset();
     db.query.mockResolvedValueOnce({ rows: [{ lesson_id: 'bai-3', progress_version: 'three-tier-alb-v2' }] });
     db.query.mockResolvedValue({ rows: [] });
     expect(await GuideService.saveProgress('student', 'INF1003', 'bai-3', {
-      stepId: 'buoc-16', done: true
-    })).toEqual({ stepId: 'buoc-16', done: true, workdir: '' });
+      stepId: 'buoc-27', done: true
+    })).toEqual({ stepId: 'buoc-27', done: true, workdir: '' });
 
     await expect(GuideService.saveProgress('student', 'INF1003', 'bai-3', {
-      stepId: 'buoc-17', done: true
+      stepId: 'buoc-28', done: true
     })).rejects.toMatchObject({ code: 'GUIDE_STEP_INVALID' });
   });
 });
 
 describe('bai-4 guide progress', () => {
-  it('allows buoc-1..buoc-12 without lab result or workdir and rejects buoc-13', async () => {
+  it('allows buoc-1..buoc-23 without lab result or workdir and rejects buoc-24', async () => {
     db.query.mockReset();
-    db.query.mockResolvedValueOnce({ rows: [{ lesson_id: 'bai-4', progress_version: 'ecs-fargate-v1' }] });
+    db.query.mockResolvedValueOnce({ rows: [{ lesson_id: 'bai-4', progress_version: 'ecs-fargate-v2' }] });
     db.query.mockResolvedValue({ rows: [] });
     expect(await GuideService.saveProgress('student', 'INF1003', 'bai-4', {
-      stepId: 'buoc-12', done: true
-    })).toEqual({ stepId: 'buoc-12', done: true, workdir: '' });
+      stepId: 'buoc-23', done: true
+    })).toEqual({ stepId: 'buoc-23', done: true, workdir: '' });
 
     await expect(GuideService.saveProgress('student', 'INF1003', 'bai-4', {
-      stepId: 'buoc-13', done: true
+      stepId: 'buoc-24', done: true
     })).rejects.toMatchObject({ code: 'GUIDE_STEP_INVALID' });
   });
 });

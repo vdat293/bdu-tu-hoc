@@ -1,7 +1,8 @@
-function Get-AppEnv($tier,$base) {
+function Get-AppEnv($tier,$base,$runtime='') {
     $p=$state.plan
     if ($tier -eq 'Fe') {
-        $url=if ($state.alb) { "http://$($base.BeAlb)" }
+        $beAlb=if ($runtime -eq 'ecs' -and (Is-Dual)) { $base.EcsBeAlb } else { $base.BeAlb }
+        $url=if ($state.alb) { "http://$beAlb" }
              elseif ($state.ecs) { "http://backend:$($p.port)" }
              else { "http://$($state.config.Cidr.Split('.')[0]).$($state.config.Cidr.Split('.')[1]).20.10:$($p.port)" }
         $values=@{BACKEND_URL=$url}
@@ -23,8 +24,9 @@ function Get-StorageRules {
     $list
     Allow 's3:GetObject','s3:PutObject','s3:DeleteObject' "$arn/$prefix*"
 }
-function Add-Scaling($tier,$svc) {
-    if ($state.ecs) {
+function Add-Scaling($tier,$svc,$runtime='') {
+    $isEcs=if ($runtime) { $runtime -eq 'ecs' } else { $state.ecs }
+    if ($isEcs) {
         Resource "${tier}Scale" ApplicationAutoScaling::ScalableTarget @{
             MaxCapacity=4;MinCapacity=1;ServiceNamespace='ecs';ScalableDimension='ecs:service:DesiredCount'
             ResourceId=@{'Fn::Join'=@('/',@('service',(Ref Cluster),(Attr $svc Name)))}
@@ -55,7 +57,7 @@ function Add-Fargate($base,$repos) {
     foreach ($tier in 'Be','Fe') {
         $fe=$tier -eq 'Fe'
         $port=if ($fe) { $p.frontendPort } else { $p.port }
-        $values=Get-AppEnv $tier $base
+        $values=Get-AppEnv $tier $base 'ecs'
         $envList=foreach ($k in $values.Keys) { @{Name=$k;Value=$values[$k]} }
         $container=@{
             Name=$tier;Essential=$true;Image="$($repos.$tier):$($state.revision)"
@@ -80,7 +82,8 @@ function Add-Fargate($base,$repos) {
             DeploymentConfiguration=@{DeploymentCircuitBreaker=@{Enable=$true;Rollback=$true}}}
         $deps=@()
         if ($state.alb) {
-            $svc.LoadBalancers=@(@{ContainerName=$tier;ContainerPort=$port;TargetGroupArn=$base."${tier}Target"})
+            $tgKey=if (Is-Dual) { "Ecs${tier}Target" } else { "${tier}Target" }
+            $svc.LoadBalancers=@(@{ContainerName=$tier;ContainerPort=$port;TargetGroupArn=$base.$tgKey})
             $svc.HealthCheckGracePeriodSeconds=90
         } else {
             $connect=@{Enabled=$true;Namespace=(Attr Namespace Arn)}
@@ -95,7 +98,7 @@ function Add-Fargate($base,$repos) {
         }
         Resource "${tier}Service" ECS::Service $svc $deps
         Output "${tier}Service" (Attr "${tier}Service" Name)
-        if ($state.alb) { Add-Scaling $tier "${tier}Service" }
+        if ($state.alb) { Add-Scaling $tier "${tier}Service" 'ecs' }
     }
 }
 function Add-Ec2Roles($base,$repos) {
@@ -142,7 +145,7 @@ done
             $password+='; echo "'+$p.env.DB_PASSWORD+'=$pw" >> /etc/bdu.env'
         }
     }
-    $values=Get-AppEnv $tier $base
+    $values=Get-AppEnv $tier $base 'ec2'
     if ($endpoint) {
         foreach ($k in @('DB_HOST',$p.env.DB_HOST) | Select-Object -Unique) {
             if (!$k) { continue }
@@ -244,7 +247,7 @@ function Add-Instances($base,$repos,$tpl=$null) {
                 TargetGroupARNs=@($base."${tier}Target");HealthCheckType='ELB';HealthCheckGracePeriod=1800
                 Tags=@(@{Key='Name';Value=$instanceName;PropagateAtLaunch=$true})
             }
-            Add-Scaling $tier "${tier}Group"
+            Add-Scaling $tier "${tier}Group" 'ec2'
             Output "${tier}Group" (Ref "${tier}Group")
         } else {
             Resource "${tier}Instance" EC2::Instance @{LaunchTemplate=$lt}
@@ -254,6 +257,11 @@ function Add-Instances($base,$repos,$tpl=$null) {
 }
 function New-Compute($base,$repos,$tpl=$null) {
     $t=New-Template 'INF1003 frontend and backend using private images from the lab registry'
-    if ($state.ecs) { Add-Fargate $base $repos } else { Add-Instances $base $repos $tpl }
+    if (Has-Ec2) { Add-Instances $base $repos $tpl } else { Add-Fargate $base $repos }
+    return $t
+}
+function New-EcsCompute($base,$repos) {
+    $t=New-Template 'INF1003 ECS Fargate frontend and backend using private images from the lab registry'
+    Add-Fargate $base $repos
     return $t
 }

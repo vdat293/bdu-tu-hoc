@@ -33,7 +33,7 @@ export function GuideGateWarn({ text, href, action }) {
 
 function Troubleshoot({
   block, workdir, vars, connection, keys, lab, labHref, workdirHref,
-  region, onRegionChange, savedRegion, usesLabResult, customVars, onCustomVarChange, onClearCustomVars
+  region, onRegionChange, savedRegion, usesLabResult, customVars, onCustomVarChange, onCustomVarsPatch, onClearCustomVars
 }) {
   // Original troubleshoot titles carry a leading "+ " marker that is not shown.
   const title = typeof block?.title === 'string' ? block.title.replace(/^\+\s*/, '') : 'Gặp sự cố?';
@@ -58,6 +58,7 @@ function Troubleshoot({
             usesLabResult={usesLabResult}
             customVars={customVars}
             onCustomVarChange={onCustomVarChange}
+            onCustomVarsPatch={onCustomVarsPatch}
             onClearCustomVars={onClearCustomVars}
           />
         ))}
@@ -78,25 +79,25 @@ function needsLabResult(block) {
 export default function BlockRenderer({
   block, workdir, vars, connection, keys, lab, labHref, workdirHref,
   platform, onCloudShellHelp, region, onRegionChange, savedRegion,
-  usesLabResult = true, customVars, onCustomVarChange, onClearCustomVars
+  usesLabResult = true, customVars, onCustomVarChange, onCustomVarsPatch, onClearCustomVars
 }) {
   if (!block?.type) return null;
   switch (block.type) {
     case 'note':
       return <>
-        <BlockNote block={block} feIp={lab?.FE_IP ?? vars?.FE_IP} />
+        <BlockNote block={block} feIp={lab?.FE_IP ?? vars?.FE_IP} vars={vars} workdir={workdir} />
         {block.cloudshellFallback && onCloudShellHelp && <button type="button" className="guide-cloudshell-help" onClick={onCloudShellHelp}>Bạn không mở được CloudShell?</button>}
       </>;
     case 'list':
-      return <BlockList block={block} />;
+      return <BlockList block={block} vars={vars} workdir={workdir} />;
     case 'table':
-      return <BlockTable block={block} />;
+      return <BlockTable block={block} vars={vars} workdir={workdir} />;
     case 'architecture':
-      return <BlockArchitecture block={block} />;
+      return <BlockArchitecture block={block} vars={vars} />;
     case 'code-tabs':
       return <BlockCodeTabs block={block} workdir={workdir} vars={vars} />;
     case 'quick-vars':
-      return <BlockQuickVars block={block} values={customVars} onChange={onCustomVarChange} onClear={onClearCustomVars} />;
+      return <BlockQuickVars block={block} vars={vars} values={customVars} onChange={onCustomVarChange} onPatch={onCustomVarsPatch} onClear={onClearCustomVars} />;
     case 'region':
       return <BlockRegion block={block} region={region} onChange={onRegionChange} savedRegion={savedRegion} />;
     case 'local-bootstrap':
@@ -151,6 +152,7 @@ export default function BlockRenderer({
           usesLabResult={usesLabResult}
           customVars={customVars}
           onCustomVarChange={onCustomVarChange}
+          onCustomVarsPatch={onCustomVarsPatch}
           onClearCustomVars={onClearCustomVars}
         />
       );

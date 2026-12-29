@@ -54,7 +54,7 @@ $account='123456789012'
 $repos=@{fe='fe';be='be';feArn='feArn';beArn='beArn'}
 Assert-True ((Format-Region 'ap-southeast-2') -match 'Asia Pacific \(Sydney\).*ap-southeast-2') 'Sydney'
 Assert-True ((Format-Region 'us-west-1') -match 'US West \(N. California\)') 'California'
-$base=@{DbSg='sg-db';AppTableB='rtb-b';FeAlbSg='sg-fe-alb';BeAlbSg='sg-be-alb';BeAlb='internal';FeTarget='tg1';BeTarget='tg2';Database='database';Password='secret';Vpc='vpc';AppTable='rtb';FeSg='sg1';BeSg='sg2'}
+$base=@{DbSg='sg-db';AppTableB='rtb-b';FeAlbSg='sg-fe-alb';BeAlbSg='sg-be-alb';FeAlb='ec2-public';BeAlb='internal';EcsFeAlb='ecs-public';EcsBeAlb='ecs-internal';FeTarget='tg1';BeTarget='tg2';EcsFeTarget='tg3';EcsBeTarget='tg4';Database='database';Password='secret';Vpc='vpc';AppTable='rtb';FeSg='sg1';BeSg='sg2'}
 foreach ($sub in 'PublicA','PublicB','FeA','FeB','BeA','BeB','DataA','DataB') { $base[$sub]="subnet-$sub" }
 $script:access='bdu'
 $script:personal=ConvertTo-SecureString 'personal' -AsPlainText -Force
@@ -78,8 +78,8 @@ foreach ($ai in '1','2','3') {
     Assert-True ((Read-Source "$source\frontend\index.html") -match 'localhost') 'Original changed'
     Assert-True (!(Test-Path -LiteralPath "$work\r1\be\.env")) 'env copied'
     $state=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($stateFile))
-    foreach ($mode in 1..4) {
-        $state | Add-Member -Force -NotePropertyMembers @{config=(Get-Defaults $mode);ecs=($mode -gt 2);alb=($mode -in 2,4)}
+    foreach ($mode in 1..5) {
+        $state | Add-Member -Force -NotePropertyMembers @{mode=$mode;config=(Get-Defaults $mode);ec2=($mode -in 1,2,5);ecs=($mode -in 3,4,5);alb=($mode -in 2,4,5)}
         $state.config.Cidr='10.126.0.0/16'
         $network=New-Base
         Assert-True ($network.Resources.BeB.Properties.CidrBlock -eq '10.126.21.0/24') 'Subnet'
@@ -96,24 +96,50 @@ foreach ($ai in '1','2','3') {
             Assert-True ($edge.Resources.BeAlb.Properties.Subnets[1] -eq $base.BeB) 'Internal subnets'
             Assert-True ($edge.Resources.FeTarget.Properties.Name -ceq 'bdu-tg-fe') 'TG name'
         }
+        if ($mode -eq 5) {
+            Assert-True ($edge.Resources.FeTarget.Properties.TargetType -eq 'instance' -and $edge.Resources.EcsFeTarget.Properties.TargetType -eq 'ip') 'Dual TG types'
+            Assert-True ($edge.Resources.EcsFeAlb.Properties.Name -ceq 'bdu-ecs-alb-fe' -and $edge.Resources.EcsBeAlb.Properties.Name -ceq 'bdu-ecs-alb-be') 'Dual ECS ALB names'
+            Assert-True ($edge.Resources.EcsFeTarget.Properties.Name -ceq 'bdu-ecs-tg-fe' -and $edge.Resources.EcsBeTarget.Properties.Name -ceq 'bdu-ecs-tg-be') 'Dual ECS TG names'
+        } else {
+            Assert-True (!$edge.Resources.Contains('EcsFeAlb')) 'Unexpected dual ALB'
+        }
         $compute=New-Compute $base $repos
-        Assert-True ($compute.Resources.Contains('Cluster') -eq $state.ecs) 'ECS'
+        Assert-True ($compute.Resources.Contains('Cluster') -eq ($mode -in 3,4)) 'ECS'
         if ($mode -eq 3) { Assert-True ($compute.Resources.BeService.Properties.ServiceConnectConfiguration.Enabled) 'ServiceConnect' }
-        if (!$state.ecs) {
+        if (Has-Ec2) {
             $be=$utf8.GetString([Convert]::FromBase64String($compute.Resources.BeLaunch.Properties.LaunchTemplateData.UserData))
             $fe=$utf8.GetString([Convert]::FromBase64String($compute.Resources.FeLaunch.Properties.LaunchTemplateData.UserData))
             Assert-True ($be.Contains($state.stacks.database) -and $be.Contains('DB_HOST=$host') -and !$be.Contains('DB_HOST=database')) 'Lazy DB'
             Assert-True (!$fe.Contains('describe-stacks') -and !$fe.Contains('secretsmanager')) 'FE privilege'
             Assert-True ($compute.Resources.BeLaunch.Properties.LaunchTemplateName -ceq 'bdu-lt-be') 'Launch'
         }
-        if ($mode -eq 2) {
+        if ($mode -in 2,5) {
             Assert-True ($network.Resources.FeSg.Properties.SecurityGroupIngress.Count -eq 1 -and $network.Resources.BeSg.Properties.SecurityGroupIngress.Count -eq 1) 'Least-privilege SGs without SSH'
             Assert-True ($compute.Resources.FeGroup.Properties.AutoScalingGroupName -ceq 'bdu-asg-fe') 'ASG'
             Assert-True ($compute.Resources.FeGroup.Properties.Tags[0].Value -ceq 'bdu-fe') 'ASG tag'
+            Assert-True ($compute.Resources.FePolicy.Type -eq 'AWS::AutoScaling::ScalingPolicy') 'EC2 ASG policy'
+        }
+        if ($mode -eq 5) {
+            $ecsTpl=New-EcsCompute $base $repos
+            Assert-True ($ecsTpl.Resources.Contains('Cluster') -and $ecsTpl.Resources.FeService.Properties.LoadBalancers[0].TargetGroupArn -eq $base.EcsFeTarget) 'Dual ECS target group'
+            $ecsFeEnv=@{}
+            foreach ($e in $ecsTpl.Resources.FeTask.Properties.ContainerDefinitions[0].Environment) { $ecsFeEnv[$e.Name]=$e.Value }
+            Assert-True ($ecsFeEnv.BACKEND_URL -eq "http://$($base.EcsBeAlb)") 'Dual ECS FE points to ECS internal ALB'
+            Assert-True ($fe.Contains("BACKEND_URL=http://$($base.BeAlb)")) 'Dual EC2 FE points to EC2 internal ALB'
+            Assert-True ($ecsTpl.Resources.FePolicy.Type -eq 'AWS::ApplicationAutoScaling::ScalingPolicy') 'Dual ECS scaling policy'
+            Assert-True ((Get-Website $base $compute 'ec2') -eq "http://$($base.FeAlb)" -and (Get-Website $base $compute 'ecs') -eq "http://$($base.EcsFeAlb)") 'Dual website URLs'
         }
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('ToAdminB')) 'Route B'
         Assert-True ((New-Link $base peer '10.200.0.0/16').Resources.Contains('Peer')) 'Peering'
         Assert-True ((New-Link $base transit '10.200.0.0/16').Resources.Contains('AppAttach')) 'TGW'
+        $c2Peer=New-BranchLink $base peer '10.1.0.0/16' '10.2.0.0/16'
+        Assert-True ($c2Peer.Resources.CmVpc.Properties.Tags[0].Value -ceq 'cm-vpc' -and $c2Peer.Resources.DnVpc.Properties.Tags[0].Value -ceq 'dn-vpc') 'Cau 2 VPC names'
+        Assert-True ($c2Peer.Resources.CmSub.Properties.CidrBlock -eq '10.1.1.0/24' -and $c2Peer.Resources.DnSub.Properties.CidrBlock -eq '10.2.1.0/24') 'Cau 2 Subnets'
+        Assert-True ($c2Peer.Resources.CmPc.Properties.Tags[0].Value -ceq 'cm-pc' -and $c2Peer.Resources.DnPc.Properties.Tags[0].Value -ceq 'dn-pc') 'Cau 2 EC2 names'
+        Assert-True ($c2Peer.Resources.CmMain.Type -eq 'AWS::EC2::VPCPeeringConnection' -and $c2Peer.Resources.DnMain.Type -eq 'AWS::EC2::VPCPeeringConnection') 'Cau 2 Peerings'
+        Assert-True ($c2Peer.Resources.FeHttpCm.Properties.FromPort -eq $state.plan.frontendPort -and $c2Peer.Resources.FeHttpDn.Properties.FromPort -eq $state.plan.frontendPort) 'Cau 2 FE SG rules'
+        $c2Tgw=New-BranchLink $base transit '10.1.0.0/16' '10.2.0.0/16'
+        Assert-True ($c2Tgw.Resources.Contains('Transit') -and $c2Tgw.Resources.Contains('MainAttach') -and $c2Tgw.Resources.Contains('CmAttach') -and $c2Tgw.Resources.Contains('DnAttach')) 'Cau 2 TGW'
         if ($mode -eq 2) {
             $topo=Resolve-Topology @{
                 ready=$true;summary='Hub admin-vpc'
@@ -162,7 +188,9 @@ $state.source=$custom
 Clear-Work
 [void][IO.Directory]::CreateDirectory($work)
 Prepare-Source
+Assert-True ($script:sourcePresets.Count -eq 13 -and (Get-SourcePreset 'src1').fePort -eq 4130 -and (Get-SourcePreset 'src1').bePort -eq 7130 -and (Get-SourcePreset 'src13').fePort -eq 4510 -and (Get-SourcePreset 'src13').bePort -eq 7510) '13 source presets'
 Assert-True ($state.plan.port -eq 8080) 'CMD port overrides stale EXPOSE'
+Assert-True ((Read-Source "$work\r1\be\Dockerfile") -match '--timeout-keep-alive') 'Keep-alive injected for uvicorn'
 Assert-True ($state.plan.env.DB_HOST -eq 'APP_MYSQL_HOST' -and $state.plan.env.DB_PASSWORD -eq 'APP_MYSQL_PASS' -and $state.plan.env.DB_NAME -eq 'APP_MYSQL_SCHEMA') 'Custom DB env aliases'
 Assert-True ($state.plan.env.S3_BUCKET -eq 'STORAGE_BUCKET_NAME' -and $state.plan.env.S3_PREFIX -eq 'STORAGE_OBJECT_PREFIX' -and $state.plan.env.AWS_REGION -eq 'STORAGE_REGION') 'Custom S3 env aliases'
 Assert-True ($state.plan.env.BACKEND_URL -eq 'UPSTREAM_API_ORIGIN') 'Custom FE upstream alias'
@@ -233,11 +261,17 @@ function Read-Host($message) {
     if ($message -match 'ZIP') { return $script:source }
     throw 'Unexpected prompt'
 }
+function Get-PresetZip($presetId) {
+    Assert-True ($presetId -eq 'src1') "Unexpected preset $presetId"
+    return "$script:source.zip"
+}
 Assert-True (!(Test-NameConflict (Get-Defaults 2) 2)) 'Unexpected collision'
 $script:collision=$true
 Assert-True (Test-NameConflict (Get-Defaults 2) 2) 'Existing ALB'
+Assert-True (Test-NameConflict (Get-Defaults 5) 5) 'Existing ALB in dual mode'
 $script:collision=$false
 Assert-True (Start-Lab 4) 'Start lab'
+Assert-True ($state.preset.id -eq 'src1' -and $state.ai -eq '3') 'Preset auto flow'
 $state.suffix=$true
 Assert-True ((Get-Name 'bdu-db') -ceq "bdu-db-$($state.runId)") 'Suffix protection'
 $state.suffix=$false
@@ -258,8 +292,13 @@ function Start-Stack($part,$template) {
     }
     if ($part -eq 'compute') {
         Assert-True $script:edgeReady 'Missing listener'
-        Assert-True ($script:dbReady -eq $state.ecs) 'EC2 must launch before DB, ECS requires the endpoint'
+        Assert-True ($script:dbReady -eq !(Has-Ec2)) 'EC2 must launch before DB, ECS requires the endpoint'
         $script:launched=$true
+    }
+    if ($part -eq 'ecs') {
+        Assert-True $script:edgeReady 'Missing listener for ECS'
+        Assert-True $script:dbReady 'ECS requires RDS endpoint'
+        $script:ecsLaunched=$true
     }
 }
 function Wait-Stack($part) {
@@ -278,7 +317,7 @@ function Remove-Stack($part) { $script:created.Remove($part) }
 function Remove-Build { $script:created.Remove('build') }
 function Start-Builds {}
 function Wait-Builds {
-    if (!$state.ecs) { Assert-True $script:launched 'EC2 waited for image' }
+    if (Has-Ec2) { Assert-True $script:launched 'EC2 waited for image' }
     $script:buildRuns++
     if ($script:buildRuns -eq 1) { throw 'Build be: npm error' }
 }
@@ -294,14 +333,18 @@ Assert-True ($state.runId -eq $savedId) 'Wrong restored run'
 Invoke-Deployment
 Assert-True ($state.phase -eq 'complete' -and $script:buildRuns -eq 2) 'Unexpected rebuild'
 Assert-True (!(Test-Path -LiteralPath $work)) 'Temporary source remains'
-foreach ($mode in 1,2) {
-    Assert-True (Start-Lab $mode) 'EC2 lab'
+foreach ($mode in 1,2,5) {
+    Assert-True (Start-Lab $mode) 'EC2/Dual lab'
     $script:dbReady=$false
     $script:edgeReady=$false
     $script:launched=$false
+    $script:ecsLaunched=$false
     $script:created=@{}
     Invoke-Deployment
     Assert-True ($script:launched -and $script:dbReady -and $state.phase -eq 'complete') 'EC2 launch order'
+    if ($mode -eq 5) {
+        Assert-True ($script:ecsLaunched -and $state.ecsUrl -eq "http://$($script:base.EcsFeAlb)") 'Dual ECS launch and URL'
+    }
 }
 function Aws { return @{Account=$account} }
 function Read-Host { return 'DELETE' }
@@ -311,6 +354,10 @@ function Remove-LabAmis {}
 function Remove-KeyPairs {}
 function Remove-Stack($part) { $script:removed+=$part }
 $state.feAmiId=''; $state.beAmiId=''; $state.feKeyName=''; $state.beKeyName=''; $state.stacks.template=''
+$script:removed=@()
+Remove-Lab
+Assert-True (($script:removed -join ' ') -eq 'link ecs compute edge database base registry') 'Dual deletion order'
+$state.ec2=$true; $state.ecs=$false; $state.mode=2; $state.stacks.ecs=''
 foreach ($parallel in $true,$false) {
     $state.parallel=$parallel
     $script:removed=@()

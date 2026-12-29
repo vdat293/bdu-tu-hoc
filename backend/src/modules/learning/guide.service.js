@@ -2,14 +2,9 @@ import { isDatabaseConfigured, query, transaction } from '../../db/database.js';
 import { findAccessibleCourse, normalizeCourseCode } from '../../services/learning.service.js';
 import { parseLabResult } from './lab-result.js';
 
-const BAI_3_STEPS = [
-  'buoc-1', 'buoc-2', 'buoc-3', 'buoc-4', 'buoc-5',
-  'buoc-6', 'buoc-7', 'buoc-8', 'buoc-9', 'buoc-10',
-  'buoc-11', 'buoc-12', 'buoc-13', 'buoc-14', 'buoc-15',
-  'buoc-16'
-];
+const BAI_3_STEPS = Array.from({ length: 27 }, (_, i) => `buoc-${i + 1}`);
 
-const BAI_4_STEPS = Array.from({ length: 12 }, (_, i) => `buoc-${i + 1}`);
+const BAI_4_STEPS = Array.from({ length: 23 }, (_, i) => `buoc-${i + 1}`);
 
 const KNOWN_STEPS = {
   'bai-1': ['buoc-1', 'buoc-2', 'buoc-3', 'buoc-4', 'buoc-5', 'buoc-6', 'buoc-7'],

@@ -1,7 +1,7 @@
 import { clearStoredSession, readStoredSession } from '../../auth/session.js';
 
 const ENDPOINT = '/api/learning/courses/INF0983/exam-simulation';
-const EXAM_PATH = '/learning/INF0983/mo-phong';
+const EXAM_PATH = '/learning/mo-phong';
 const CHOICES = ['A', 'B', 'C', 'D'];
 
 function requireLogin() {

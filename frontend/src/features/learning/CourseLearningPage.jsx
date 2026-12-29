@@ -313,6 +313,7 @@ function CommentsInline({ postId, courseCode, token, user }) {
 
 export default function CourseLearningPage() {
   const { courseCode } = useParams();
+  const isNlp = courseCode?.toUpperCase() === 'INF1073';
   const auth = useAuth();
   const navigate = useNavigate();
   const { notify } = useToasts();
@@ -604,14 +605,18 @@ export default function CourseLearningPage() {
         {/* Phòng Ôn tập Trắc nghiệm riêng theo phong cách Claymorphism (tách biệt với Bộ đề cũ) */}
         <PracticeBankEntryCard courseCode={courseCode} />
 
-        {courseCode?.toUpperCase() === 'INF0983' && (
+        {(isNlp || courseCode?.toUpperCase() === 'INF0983') && (
           <section className="course-exam-banner" aria-labelledby="course-exam-title">
             <div className="course-exam-banner-copy">
               <h2 id="course-exam-title">Mô phỏng thi thật</h2>
-              <p><strong>50 câu · 25 phút</strong> <span>Đề ngẫu nhiên từ hai ngân hàng câu hỏi.</span></p>
+              {isNlp ? (
+                <p>Chưa có đề thi mô phỏng cho môn này.</p>
+              ) : (
+                <p><strong>50 câu · 25 phút</strong> <span>Đề ngẫu nhiên từ hai ngân hàng câu hỏi.</span></p>
+              )}
             </div>
-            <Link className="course-exam-banner-link" to="/learning/INF0983/mo-phong" reloadDocument>
-              Vào phòng thi <span aria-hidden="true">→</span>
+            <Link className="course-exam-banner-link" to="/learning/mo-phong" reloadDocument>
+              Chọn môn thi <span aria-hidden="true">→</span>
             </Link>
           </section>
         )}

@@ -3,20 +3,22 @@ import { useNavigate } from 'react-router-dom';
 import { getPracticeBankSummary } from '../../../api/practice-bank.js';
 import { useAuth } from '../../../app/providers.jsx';
 import { chapterTone, shortChapterTitle } from './practice-bank.utils.js';
+import { inf1073Summary } from './inf1073.js';
 import './practice-bank.css';
 
 export default function PracticeBankEntryCard({ courseCode }) {
   const auth = useAuth();
   const navigate = useNavigate();
 
+  const isNlp = courseCode?.toUpperCase() === 'INF1073';
   const summaryQuery = useQuery({
     queryKey: ['practice-bank-summary', courseCode, auth.user?.mssv, ''],
     queryFn: ({ signal }) => getPracticeBankSummary(auth.token, courseCode, { signal }),
-    enabled: Boolean(auth.token && courseCode),
+    enabled: Boolean(auth.token && courseCode && !isNlp),
     retry: false
   });
 
-  const data = summaryQuery.data;
+  const data = isNlp ? inf1073Summary : summaryQuery.data;
   if (!data?.enabled || !data?.bank) {
     return null;
   }
@@ -55,9 +57,10 @@ export default function PracticeBankEntryCard({ courseCode }) {
           <button
             type="button"
             className="clay-pb-btn clay-pb-btn-secondary"
+            disabled={!total}
             onClick={() => navigate(`${basePath}?mode=exam`)}
           >
-            Thi thử nhanh (50 câu · 25p)
+            {total ? 'Thi thử nhanh (50 câu · 25p)' : 'Thi thử nhanh · Chưa có đề'}
           </button>
           {supplementaryBanks.map((sub) => (
             <button

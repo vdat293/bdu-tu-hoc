@@ -44,6 +44,8 @@ export function registerLearningRoutes(router, deps = {}) {
   router.post('/learning/courses/INF0983/exam-simulation/validate', Inf0983ExamController.validate);
   router.post('/learning/courses/INF0983/exam-simulation/block', Inf0983ExamController.block);
   router.post('/learning/courses/INF0983/exam-simulation/:attemptId', Inf0983ExamController.update);
+  router.get('/admin/inf0983/exam-settings', ApiController.requireIdentityAdmin, Inf0983ExamController.getAdminSettings);
+  router.put('/admin/inf0983/exam-settings', ApiController.requireIdentityAdmin, Inf0983ExamController.updateAdminSettings);
 
   // Tiện ích đối chiếu kho câu hỏi + AI BDU (zip tải từ trang thi mô phỏng)
   registerReviewExtension(router, ApiController.requireIdentityAdmin);

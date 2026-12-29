@@ -209,7 +209,8 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
 
     const modes = await screen.findByRole('region', { name: 'Chế độ ôn tập nhanh' });
     expect(within(modes).getByRole('heading', { name: 'Mô phỏng thi thật' })).toBeInTheDocument();
-    expect(within(modes).getByRole('link', { name: /Vào phòng thi/ })).toHaveAttribute('href', '/learning/INF0983/mo-phong');
+    expect(within(modes).getByText(/Bài tập 20 câu · 20 phút/)).toBeInTheDocument();
+    expect(within(modes).getByRole('link', { name: /Chọn môn thi/ })).toHaveAttribute('href', '/learning/mo-phong');
     const board = screen.getByRole('region', { name: 'Bảng xếp hạng thi mô phỏng' });
     expect(await within(board).findByText(/xếp hạng 12 · 35 điểm sau 2 lượt thi/)).toBeInTheDocument();
     fireEvent.click(within(board).getByText('Xem 10 hạng đầu'));
@@ -902,4 +903,25 @@ describe('PracticeBankPage (Hub, Practice Runner, Mock Exam)', () => {
       'DGốc 1D'
     ]);
   });
+});
+
+it('keeps INF1073 practice and simulation empty without loading another course', () => {
+  vi.clearAllMocks();
+  renderWithRouter(
+    <Routes>
+      <Route path="/learning/INF1073" element={<PracticeBankEntryCard courseCode="INF1073" />} />
+      <Route path="/learning/:courseCode/practice" element={<PracticeBankPage />} />
+    </Routes>,
+    ['/learning/INF1073']
+  );
+  expect(screen.getByRole('button', { name: /Thi thử nhanh/ })).toBeDisabled();
+  fireEvent.click(screen.getByRole('button', { name: /Vào phòng ôn tập/ }));
+  expect(screen.getByText('Chưa có chương ôn tập.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Bắt đầu ôn/ })).toBeDisabled();
+  expect(screen.queryByText(/50 câu/)).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Chọn môn thi/ })).toHaveAttribute('href', '/learning/mo-phong');
+  expect(screen.getByText('Chưa có kết quả thi.')).toBeInTheDocument();
+  expect(mocks.getInf0983Leaderboard).not.toHaveBeenCalled();
+  expect(mocks.getPracticeBankSummary).not.toHaveBeenCalled();
+  expect(mocks.getPracticeBankQuestions).not.toHaveBeenCalled();
 });

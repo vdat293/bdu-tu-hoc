@@ -42,6 +42,12 @@ export function regionLabel(code) {
     || (isValidRegion(code) ? code : 'Asia Pacific (Singapore)');
 }
 
+export function regionShortName(code) {
+  const label = regionLabel(code);
+  const match = label.match(/\(([^)]+)\)/);
+  return match ? match[1] : label;
+}
+
 // Rewrite the region baked into the CloudShell scripts so the copied one-liner
 // creates resources where the student chose. CloudShell already exports its own
 // AWS_DEFAULT_REGION/AWS_REGION for the console region, so the `${VAR:-default}`

@@ -1,5 +1,6 @@
 import { randomBytes, createCipheriv, createDecipheriv, createHash, createPublicKey, verify, createHmac, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { query, transaction } from '../../../db/database.js';
 import { findAccessibleCourse } from '../../../services/learning.service.js';
 
@@ -154,7 +155,7 @@ export async function analyze(token, evidence, task = 'source') {
   }
 }
 
-const read = file => readFile(new URL(file, import.meta.url), 'utf8');
+const read = file => readFile(new URL(file, import.meta.url), 'utf8').then(text => text.replace(/^\uFEFF/, ''));
 const crlf = text => text.replace(/\r?\n/g,'\r\n');
 export async function appSource() {
   const parts = ['ui.ps1','common.ps1','source.ps1','infra.ps1','compute.ps1','network.ps1','stacks.ps1','run.ps1'];
@@ -182,13 +183,31 @@ async function release() {
   }
   return { source, version, modulus, signature };
 }
+function verifyUpdateTicket(ticket) {
+  if (!/^[a-f0-9]{64}$/.test(ticket) || !timingSafeEqual(Buffer.from(ticket),Buffer.from(updateTicket()))) {
+    fail(401,'Bản cài không hợp lệ.');
+  }
+}
 export async function patch(ticket, current) {
-  if (!/^[a-f0-9]{64}$/.test(ticket) || !timingSafeEqual(Buffer.from(ticket),Buffer.from(updateTicket()))) fail(401,'Bản cài không hợp lệ.');
+  verifyUpdateTicket(ticket);
   if (!Number.isSafeInteger(current) || current < 1) fail(400,'Phiên bản không hợp lệ.');
   await checkLesson();
   const {source,version,signature}=await release();
   if (current >= version) return {version};
   return {version,signature,body:Buffer.from(source).toString('base64')};
+}
+export async function presetZip(ticket, id) {
+  verifyUpdateTicket(ticket);
+  if (typeof id !== 'string' || !/^src([1-9]|1[0-3])$/.test(id)) fail(400,'Mã nguồn không hợp lệ.');
+  await checkLesson();
+  const baseDir = process.env.INF1003_SCRIPT_DIR || path.resolve(process.cwd(), 'data', 'inf1003-scripts');
+  const filePath = path.join(baseDir, 'presets', `${id}.zip`);
+  try {
+    await access(filePath);
+  } catch {
+    fail(404, `Chưa có gói ${id}.zip trên máy chủ.`);
+  }
+  return readFile(filePath);
 }
 export async function launcher(origin) {
   if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$|^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {

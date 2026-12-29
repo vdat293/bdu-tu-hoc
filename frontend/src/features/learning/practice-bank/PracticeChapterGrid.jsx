@@ -93,12 +93,13 @@ export default function PracticeChapterGrid({
         <article className="clay-pb-mode-card">
           <div>
             <div className="clay-pb-mode-icon" aria-hidden="true">🎯</div>
-            <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>Ôn toàn bộ {total} câu</h2>
-            <p className="clay-pb-mode-desc">Làm tuần tự hoặc trộn ngẫu nhiên qua tất cả các chương.</p>
+            <h2 className="clay-pb-mode-title" style={{ marginTop: 10 }}>{total ? `Ôn toàn bộ ${total} câu` : 'Ôn toàn bộ'}</h2>
+            <p className="clay-pb-mode-desc">{total ? 'Làm tuần tự hoặc trộn ngẫu nhiên qua tất cả các chương.' : 'Chưa có câu hỏi để ôn tập.'}</p>
           </div>
           <button
             type="button"
             className="clay-pb-btn clay-pb-btn-primary clay-pb-btn-sm"
+            disabled={!total}
             onClick={() => onStartPractice({ chapter: 'all', filter: 'all', title: `Toàn bộ ${total} câu` })}
           >
             Bắt đầu ôn →
@@ -112,7 +113,7 @@ export default function PracticeChapterGrid({
             <p className="clay-pb-mode-desc">
               {wrong > 0
                 ? `Làm lại ${wrong} câu bạn từng chọn sai để sửa lỗi và nắm chắc kiến thức.`
-                : 'Tuyệt vời! Hiện chưa có câu nào bị làm sai.'}
+                : !total ? 'Chưa có câu làm sai.' : 'Tuyệt vời! Hiện chưa có câu nào bị làm sai.'}
             </p>
           </div>
           <button
@@ -155,12 +156,12 @@ export default function PracticeChapterGrid({
               {simulationPath ? 'Mô phỏng thi thật' : 'Thi thử tổng hợp'}
             </h2>
             <p className="clay-pb-mode-desc">
-              {simulationPath ? '50 câu · 25 phút · 6 chương. Mỗi câu đúng cộng 1 điểm xếp hạng.' : mockExamDescription}
+              {!total ? 'Chưa có đề thi mô phỏng.' : simulationPath ? 'Tổng hợp 50 câu · 25 phút · 6 chương hoặc Bài tập 20 câu · 20 phút. Mỗi câu đúng cộng 1 điểm xếp hạng.' : mockExamDescription}
             </p>
           </div>
           {simulationPath ? (
             <Link to={simulationPath} reloadDocument className="clay-pb-btn clay-pb-btn-mint clay-pb-btn-sm">
-              Vào phòng thi →
+              Chọn môn thi →
             </Link>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -189,7 +190,12 @@ export default function PracticeChapterGrid({
         </article>
       </section>
 
-      {simulationPath && <ExamLeaderboard />}
+      {simulationPath && (total > 0 ? <ExamLeaderboard /> : (
+        <section className="clay-pb-state-card">
+          <h2 className="clay-pb-section-title">Bảng xếp hạng</h2>
+          <p>Chưa có kết quả thi.</p>
+        </section>
+      ))}
 
       {/* Lưới 6 chương học */}
       <section aria-label="Ôn tập theo từng chương">
@@ -197,6 +203,7 @@ export default function PracticeChapterGrid({
           <h2 className="clay-pb-section-title">Ôn tập theo chương ({chapters.length} chương)</h2>
         </div>
 
+        {!chapters.length && <p className="clay-pb-mode-desc">Chưa có chương ôn tập.</p>}
         <div className="clay-pb-chapters-grid">
           {chapters.map((ch) => (
             <article

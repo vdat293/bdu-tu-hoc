@@ -12,7 +12,8 @@ const models = [
   ['EC2', 'IP công khai', 'EC2 frontend', 'EC2 backend', 'IP riêng'],
   ['EC2 + ALB', 'ALB public', 'EC2 · ASG', 'EC2 · ASG', 'ALB nội bộ'],
   ['ECR + ECS', 'IP công khai', 'Fargate', 'Fargate', 'Service Connect'],
-  ['ECS + ALB', 'ALB public', 'Fargate', 'Fargate', 'ALB nội bộ']
+  ['ECS + ALB', 'ALB public', 'Fargate', 'Fargate', 'ALB nội bộ'],
+  ['EC2 + ECS + ALB', '2 ALB public', 'EC2 ASG + Fargate', 'EC2 ASG + Fargate', '2 ALB nội bộ']
 ];
 
 function ModelPreview() {
@@ -94,12 +95,12 @@ export default function Lab5Page() {
               <ol className={styles.steps}>
                 <li>Dùng tài khoản AWS có quyền tạo mạng, IAM, CloudFormation, RDS, EC2, ECR, ECS, CodeBuild và S3.</li>
                 <li>Nhập tên bucket S3 (tạo mới tự động cùng lab hoặc dùng bucket sẵn có) và chọn thư mục/ảnh muốn đẩy lên S3.</li>
-                <li>Chuẩn bị thư mục hoặc ZIP chứa frontend và backend của bạn. Chỉ dùng mã nguồn tin cậy và dữ liệu mẫu.</li>
+                <li>Chọn nhanh mã nguồn có sẵn (<code>src1</code>–<code>src13</code> kèm đúng cổng FE/BE để tự tải và triển khai) hoặc chọn thư mục/ZIP trên máy của bạn.</li>
               </ol>
               <p>Nhấp đúp file, đăng nhập AWS rồi dùng ↑ ↓ và Enter để chọn. Bạn có thể dùng AI BDU, key DeepSeek cá nhân hoặc phân tích cục bộ. Khi dùng AI, các đoạn mã và log đã lọc được gửi tới DeepSeek.</p>
               <details className={styles.help}>
                 <summary>Cập nhật và tiếp tục lab</summary>
-                <p>Mở lại cùng tệp để nhận bản vá đã ký. Nếu không kết nối được máy chủ cập nhật, chương trình dùng phiên bản đã lưu. Chọn mục 5 trên cùng máy, tài khoản và khu vực để tiếp tục lab.</p>
+                <p>Mở lại cùng tệp để nhận bản vá đã ký. Nếu không kết nối được máy chủ cập nhật, chương trình dùng phiên bản đã lưu. Chọn mục 6 trên cùng máy, tài khoản và khu vực để tiếp tục lab.</p>
                 <p>Nếu menu chưa có số phiên bản, hãy tải bản mới một lần để bật cập nhật tự động.</p>
               </details>
               <p className={styles.warning}><strong>Chi phí AWS</strong> phát sinh từ lúc tạo tài nguyên, kể cả khi đóng cửa sổ. Website lab dùng HTTP công khai. Mục tiêu dựng trong 10 phút phụ thuộc thời gian cấp RDS và build ứng dụng.</p>

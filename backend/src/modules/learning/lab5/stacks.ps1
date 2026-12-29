@@ -19,15 +19,20 @@ function Get-Outputs($stack) {
 function Start-Stack($part,$template) {
     $current=Get-Stack $part
     if ($current) {
-        if (!$state.stacks.$part) { $state.stacks.$part=$current.StackId; Save-State }
+        if (!$state.stacks.$part) {
+            if ($state.stacks.PSObject.Properties[$part]) { $state.stacks.$part=$current.StackId }
+            else { $state.stacks | Add-Member -Force -NotePropertyName $part -NotePropertyValue $current.StackId }
+            Save-State
+        }
         return
     }
-    $state.stacks.$part=''
+    if ($state.stacks.PSObject.Properties[$part]) { $state.stacks.$part='' }
+    else { $state.stacks | Add-Member -Force -NotePropertyName $part -NotePropertyValue '' }
     Save-State
     $name=Stack-Name $part
     Set-StackJob $part 'CREATE_IN_PROGRESS'
     Write-Stage "Tạo $name"
-    $capability=if ($part -in 'compute','template' -and $state.parallel -and !$state.ecs) { 'CAPABILITY_NAMED_IAM' } else { 'CAPABILITY_IAM' }
+    $capability=if ($part -in 'compute','template' -and $state.parallel -and (Has-Ec2)) { 'CAPABILITY_NAMED_IAM' } else { 'CAPABILITY_IAM' }
     $result=Send-Aws cloudformation create-stack @{
         StackName=$name;TemplateBody=(ConvertTo-Json $template -Depth 60 -Compress)
         Tags=(Tags $name);Capabilities=@($capability);OnFailure='ROLLBACK'
@@ -52,17 +57,22 @@ function Update-AppPorts {
                 $sg.Properties.SecurityGroupIngress[0].ToPort=$port
                 $changed=$true
             }
-            $tg=$template.Resources."${tier}Target"
-            if (!$tg) { continue }
-            if ($tg.Properties.Port -ne $port) {
-                # A named target group cannot be replaced with the same physical name.
-                if ($tg.Properties.Name) { $tg.Properties.Name="bdu-tg-$tier-$($state.runId)-$($state.revision)".ToLowerInvariant() }
-                $tg.Properties.Port=$port
-                $changed=$true
-            }
-            if ($tier -eq 'Be' -and $tg.Properties.HealthCheckPath -ne $state.plan.health) {
-                $tg.Properties.HealthCheckPath=$state.plan.health
-                $changed=$true
+            foreach ($pre in '','Ecs') {
+                $tg=$template.Resources."${pre}${tier}Target"
+                if (!$tg) { continue }
+                if ($tg.Properties.Port -ne $port) {
+                    # A named target group cannot be replaced with the same physical name.
+                    if ($tg.Properties.Name) {
+                        $tgBase=if ($pre) { 'bdu-etg' } else { 'bdu-tg' }
+                        $tg.Properties.Name="$tgBase-$tier-$($state.runId)-$($state.revision)".ToLowerInvariant()
+                    }
+                    $tg.Properties.Port=$port
+                    $changed=$true
+                }
+                if ($tier -eq 'Be' -and $tg.Properties.HealthCheckPath -ne $state.plan.health) {
+                    $tg.Properties.HealthCheckPath=$state.plan.health
+                    $changed=$true
+                }
             }
         }
         if ($changed) {
@@ -223,7 +233,9 @@ function Remove-Lab {
     $state.phase='cleanup'
     Save-State
     $errors=@()
-    $parts=@('link','compute','build')
+    $parts=@('link')
+    if ($state.stacks.ecs -or (Is-Dual)) { $parts+='ecs' }
+    $parts+=@('compute','build')
     if ($state.feAmiId -or $state.beAmiId) { $parts+='amis' }
     if ($state.stacks.template -or (Get-Stack template)) { $parts+='template' }
     if ($state.parallel) { $parts+=@('edge','database') }
@@ -237,13 +249,13 @@ function Remove-Lab {
                 'keys' { Remove-KeyPairs; Remove-LinkKeyPairs }
                 'base' {
                     if ($state.managedBucket) {
-                        if (!(Get-Stack compute) -and !(Get-Stack template)) { Clear-LabImages -AllInManaged } else { throw 'Chờ compute dừng.' }
+                        if (!(Get-Stack compute) -and !(Get-Stack ecs) -and !(Get-Stack template)) { Clear-LabImages -AllInManaged } else { throw 'Chờ compute dừng.' }
                     }
                     Remove-Stack base
                 }
                 'images' {
                     if ($state.managedBucket) { continue }
-                    if (!(Get-Stack compute) -and !(Get-Stack template)) { Clear-LabImages } else { throw 'Chờ compute dừng.' }
+                    if (!(Get-Stack compute) -and !(Get-Stack ecs) -and !(Get-Stack template)) { Clear-LabImages } else { throw 'Chờ compute dừng.' }
                 }
                 'build' { Remove-Build }
                 'local' { Clear-Work }

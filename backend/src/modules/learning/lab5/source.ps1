@@ -1,3 +1,35 @@
+$script:sourcePresets=@(
+    @{id='src1';fePort=4130;bePort=7130;theme='Bản 1 (Emerald)';hasKeepAlive=$true}
+    @{id='src2';fePort=4240;bePort=7240;theme='Bản 2 (Violet)';hasKeepAlive=$true}
+    @{id='src3';fePort=4350;bePort=7350;theme='Bản 3 (Crimson)';hasKeepAlive=$true}
+    @{id='src4';fePort=4470;bePort=7470;theme='Bản 4 (Teal)';hasKeepAlive=$true}
+    @{id='src5';fePort=4580;bePort=7580;theme='Bản 5 (Graphite)';hasKeepAlive=$true}
+    @{id='src6';fePort=4620;bePort=7620;theme='Bản 6 (Indigo)';hasKeepAlive=$true}
+    @{id='src7';fePort=4710;bePort=7710;theme='Bản 7';hasKeepAlive=$false}
+    @{id='src8';fePort=4830;bePort=7830;theme='Bản 8';hasKeepAlive=$false}
+    @{id='src9';fePort=4940;bePort=7940;theme='Bản 9';hasKeepAlive=$false}
+    @{id='src10';fePort=4160;bePort=7160;theme='Bản 10';hasKeepAlive=$false}
+    @{id='src11';fePort=4270;bePort=7270;theme='Bản 11';hasKeepAlive=$false}
+    @{id='src12';fePort=4390;bePort=7390;theme='Bản 12';hasKeepAlive=$false}
+    @{id='src13';fePort=4510;bePort=7510;theme='Bản 13';hasKeepAlive=$false}
+)
+function Get-SourcePreset($id) {
+    $script:sourcePresets | Where-Object { $_.id -eq $id } | Select-Object -First 1
+}
+function Get-PresetZip($presetId) {
+    $cacheDir=Join-Path $homeLab 'presets'
+    [void][IO.Directory]::CreateDirectory($cacheDir)
+    $dest=Join-Path $cacheDir "$presetId.zip"
+    if ([IO.File]::Exists($dest) -and (Get-Item -LiteralPath $dest).Length -gt 1024) { return $dest }
+    Write-Stage "Đang tải mã nguồn $presetId từ BDU…"
+    $tmp="$dest.$([guid]::NewGuid()).tmp"
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "$remoteApi/presets/$presetId" -Headers @{Authorization="Bearer $updateTicket"} -OutFile $tmp -TimeoutSec 60 -MaximumRedirection 0
+        if (!(Test-Path -LiteralPath $tmp) -or (Get-Item -LiteralPath $tmp).Length -lt 1024) { throw "Gói $presetId tải về không hợp lệ." }
+        if ([IO.File]::Exists($dest)) { [IO.File]::Replace($tmp,$dest,$null) } else { [IO.File]::Move($tmp,$dest) }
+        return $dest
+    } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+}
 function Skip-File($name) {
     $name -match '^(?:\.|node_modules$|venv$|__pycache__$|credentials|secrets?|id_rsa|id_ed25519|awsconfig|service[-_]?account)|\.(?:pem|key|pfx|p12|crt|env|log|zip|sqlite|db|bat|ps1)$'
 }
@@ -266,6 +298,10 @@ function Resolve-EnvAliases($advice,$ev,$beInfo,$feInfo) {
     return $aliases
 }
 function Prepare-Source($failure='') {
+    if ($state.preset -and (!$state.source -or !(Test-Path -LiteralPath $state.source))) {
+        $state.source=Get-PresetZip $state.preset.id
+        Save-State
+    }
     $raw=Join-Path $work 'raw'
     if (!(Test-Path -LiteralPath $raw)) { Expand-Source $state.source $raw }
     Write-Stage 'Đọc cấu trúc và lọc dữ liệu nhạy cảm'
@@ -280,8 +316,15 @@ function Prepare-Source($failure='') {
     $root=Join-Path $work $state.revision
     Copy-Tree $fe "$root\fe"
     Copy-Tree $be "$root\be"
-    $port=New-Backend "$root\be" $advice.port ($failure -match 'be:|Backend')
-    $fp=New-Frontend "$root\fe" $advice.frontendPort ($failure -match 'fe:|Frontend')
+    $beDocker=Read-Source "$root\be\Dockerfile"
+    if ($beDocker -match 'uvicorn' -and $beDocker -notmatch '--timeout-keep-alive') {
+        $patchedDocker=$beDocker -replace '(?m)^(\s*CMD\s*\[[^\r\n\]]+)(\]\s*)$','$1, "--timeout-keep-alive", "65"$2'
+        if ($patchedDocker -cne $beDocker) { Write-Source "$root\be\Dockerfile" $patchedDocker }
+    }
+    $beHint=if ($state.preset) { $state.preset.bePort } else { $advice.port }
+    $feHint=if ($state.preset) { $state.preset.fePort } else { $advice.frontendPort }
+    $port=New-Backend "$root\be" $beHint ($failure -match 'be:|Backend')
+    $fp=New-Frontend "$root\fe" $feHint ($failure -match 'fe:|Frontend')
     if ($port -lt 1 -or $port -gt 65535 -or $fp -lt 1 -or $fp -gt 65535) { throw 'Cổng ứng dụng không hợp lệ.' }
     Set-AppBindings "$root\fe" fe
     Set-AppBindings "$root\be" be

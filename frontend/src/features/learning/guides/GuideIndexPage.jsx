@@ -50,9 +50,10 @@ export default function GuideIndexPage() {
         const storage = window.localStorage;
         const prefix = `bdu:guide-setup:${user?.mssv ?? ''}:${courseCode}:${lessonId}:`;
         const varsPrefix = `bdu:guide-vars:${user?.mssv ?? ''}:${courseCode}:${lessonId}:`;
+        const regionPrefix = `bdu:guide-region:${user?.mssv ?? ''}:${courseCode}:${lessonId}:`;
         for (let index = storage.length - 1; index >= 0; index--) {
           const key = storage.key(index);
-          if (key?.startsWith(prefix) || key?.startsWith(varsPrefix)) storage.removeItem(key);
+          if (key?.startsWith(prefix) || key?.startsWith(varsPrefix) || key?.startsWith(regionPrefix)) storage.removeItem(key);
         }
       } catch { /* The reset URL explicitly selects CloudShell if storage is blocked. */ }
       client.invalidateQueries({ queryKey: ['course-guide', courseCode] });

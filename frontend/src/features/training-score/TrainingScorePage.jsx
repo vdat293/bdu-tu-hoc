@@ -434,10 +434,13 @@ export default function TrainingScorePage() {
                 {summary.xepLoai && <span className="dgrl-score-tag">{summary.xepLoai}</span>}
               </div>
               <div className="dgrl-score-arrow" aria-hidden="true">→</div>
-              <div className="dgrl-score-item dgrl-score-after">
+              <div className="dgrl-score-item dgrl-score-after" aria-live="polite" aria-atomic="true">
                 <span className="dgrl-score-label">Sau khi chấm</span>
                 <strong className="dgrl-score-value">{preview.total}<small>/100</small></strong>
-                <span className="dgrl-score-tag">Mục 5: {preview.muc5}/{preview.muc5Max || 10}{bonus616 !== null ? ` · 6.16: ${bonus616}đ` : ''}</span>
+                <span className="dgrl-score-tag">
+                  <span>Mục 5: {preview.muc5}/{preview.muc5Max || 10}</span>
+                  {bonus616 !== null && <span>6.16: {bonus616}đ</span>}
+                </span>
               </div>
             </div>
 

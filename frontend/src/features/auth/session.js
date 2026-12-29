@@ -76,14 +76,15 @@ export function isInternalReturnTo(value) {
   return true;
 }
 
-// /admin, /admin-tool và phòng thi INF0983 có tài liệu HTML riêng ngoài router của
+// /admin, /admin-tool và trang thi mô phỏng có tài liệu HTML riêng ngoài router của
 // portal. Điều hướng bằng router sẽ rơi vào trang 404 của cổng sinh viên, nên
 // các đường dẫn này phải được tải lại toàn trang.
 export function isStandaloneReturnTo(target) {
   const path = String(target).split(/[?#]/, 1)[0];
   return path === '/admin' || path.startsWith('/admin/')
     || path === '/admin-tool' || path.startsWith('/admin-tool/')
-    || /^\/learning\/INF0983\/mo-phong\/?$/i.test(path);
+    || /^\/(?:learning\/)?mo-phong(?:\/INF0983)?\/?$/i.test(path)
+    || /^\/learning\/INF(?:0983|1073)\/mo-phong\/?$/i.test(path);
 }
 
 export function goToReturnTo(target, navigate, hardNavigate = (url) => window.location.assign(url)) {

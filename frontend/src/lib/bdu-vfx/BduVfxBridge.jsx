@@ -54,7 +54,13 @@ export function BduVfxBridge() {
 
     const runRig = (el) => {
       const rig = getOrCreateRig(el);
-      addFrameUpdater((dt) => rig.step(dt));
+      addFrameUpdater((dt, _time, cancelled) => {
+        if (cancelled) {
+          rig.reset();
+          return false;
+        }
+        return rig.step(dt);
+      });
       return rig;
     };
 
@@ -72,7 +78,7 @@ export function BduVfxBridge() {
       const rig = elementRigs.get(el);
       if (rig) {
         rig.release();
-        addFrameUpdater((dt) => rig.step(dt));
+        runRig(el);
       }
     };
 

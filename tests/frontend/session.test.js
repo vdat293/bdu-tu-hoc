@@ -33,6 +33,8 @@ describe('standalone return targets', () => {
     for (const target of [
       '/admin', '/admin/', '/admin?tab=logs',
       '/admin-tool', '/admin-tool/',
+      '/learning/mo-phong', '/learning/mo-phong/', '/learning/mo-phong/INF0983?attempt=1',
+      '/mo-phong', '/mo-phong/', '/mo-phong/INF0983', '/learning/INF1073/mo-phong',
       '/learning/INF0983/mo-phong', '/learning/INF0983/mo-phong?attempt=1'
     ]) {
       expect(isStandaloneReturnTo(target), target).toBe(true);

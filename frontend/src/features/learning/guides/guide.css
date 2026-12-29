@@ -1580,6 +1580,299 @@ body.theme-dark .guide-inline-link {
   color: var(--text-muted, inherit);
 }
 
+.guide-quick-vars-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--border-color, rgba(17, 17, 17, 0.35));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-card, rgba(255, 255, 255, 0.65));
+}
+
+.guide-preset-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guide-preset-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.guide-preset-restore {
+  padding: 3px 8px;
+  border: 1.5px solid var(--border-color, #111111);
+  border-radius: 6px;
+  background: var(--bg-surface-alt, #f4efe0);
+  color: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.guide-preset-restore:hover {
+  filter: brightness(0.96);
+}
+
+.guide-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 6px;
+}
+
+.guide-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1.5px solid var(--border-color, #cbd5e1);
+  border-radius: 8px;
+  background: var(--bg-input, var(--bg-card, #ffffff));
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.12s ease;
+}
+
+.guide-preset-btn:hover {
+  border-color: var(--accent, #2563eb);
+}
+
+.guide-preset-btn.is-active {
+  border-color: var(--border-color, #111111);
+  background: var(--accent, #2563eb);
+  color: #ffffff;
+  box-shadow: 2px 2px 0 var(--border-color, #111111);
+}
+
+.guide-preset-btn.is-active.is-modified {
+  background: var(--warn-bg, #b45309);
+  color: #ffffff;
+}
+
+.guide-preset-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.guide-preset-ports {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  opacity: 0.85;
+}
+
+.guide-preset-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle, rgba(17, 17, 17, 0.12));
+  font-size: 0.8rem;
+}
+
+.guide-preset-meta-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.4;
+}
+
+.guide-preset-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(180, 83, 9, 0.15);
+  color: #92400e;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.guide-preset-note {
+  color: var(--text-muted, inherit);
+}
+
+.guide-preset-drive {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1.5px solid var(--border-color, #111111);
+  border-radius: 6px;
+  background: var(--bg-surface-alt, #f4efe0);
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.guide-preset-drive:hover {
+  filter: brightness(0.95);
+}
+
+/* GuideNetworkConfig (VPC & Subnet CIDR configurator for Bài 3 & Bài 4) */
+.guide-network-config {
+  margin-top: 10px;
+  border: 2px solid var(--border-color, #111111);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-surface-alt, #f4efe0);
+}
+
+.guide-network-config.is-custom {
+  border-color: var(--accent, #2563eb);
+}
+
+.guide-network-config.is-error {
+  border-color: #dc2626;
+}
+
+.guide-network-config-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.86rem;
+}
+
+.guide-network-config-summary::-webkit-details-marker {
+  display: none;
+}
+
+.guide-network-config-summary-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.guide-network-config-summary-main::before {
+  content: '▸';
+  display: inline-block;
+  font-size: 0.78rem;
+  transition: transform 0.14s ease;
+}
+
+.guide-network-config[open] .guide-network-config-summary-main::before {
+  transform: rotate(90deg);
+}
+
+.guide-network-config-summary-preview {
+  font-size: 0.8rem;
+  color: var(--text-muted, inherit);
+}
+
+.guide-network-config-summary-preview code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.guide-network-config-summary-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.guide-network-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color, rgba(17, 17, 17, 0.25));
+  background: var(--bg-card, #ffffff);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.guide-network-badge.is-custom {
+  border-color: var(--accent, #2563eb);
+  background: var(--accent, #2563eb);
+  color: #ffffff;
+}
+
+.guide-network-badge.is-error {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.guide-network-config-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1.5px dashed var(--border-color, rgba(17, 17, 17, 0.3));
+  background: var(--bg-card, rgba(255, 255, 255, 0.7));
+}
+
+.guide-network-config-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.guide-network-config-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted, inherit);
+  flex: 1 1 280px;
+}
+
+.guide-network-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.guide-network-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border-color, rgba(17, 17, 17, 0.22));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-surface-alt, #f4efe0);
+}
+
+.guide-network-vpc-row {
+  max-width: 360px;
+}
+
+.guide-network-subnet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 10px;
+}
+
+.guide-network-az {
+  font-weight: 500;
+  font-size: 0.76rem;
+  color: var(--text-muted, inherit);
+}
+
+.guide-quick-vars-input.is-invalid {
+  border-color: #dc2626;
+}
+
+.guide-network-field-error {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #dc2626;
+}
+
 @media (max-width: 640px) {
   .guide-arch-pair,
   .guide-arch-split-arrows {

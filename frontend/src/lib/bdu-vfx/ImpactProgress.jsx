@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { isVfxDisabled, readVfxPalette, subscribeVfxDisabled } from './palette.js';
+import { readVfxPalette, subscribeVfxDisabled } from './palette.js';
 import { addPersistentRenderer, clipContextToScrollContainer, hasLiveCanvas, registerBackLayer } from './stage.js';
 import { renderProgressOverlay, spawnProgressCompleteBurst } from './effects.js';
 import { Spring, clamp, lerp } from './spring.js';
@@ -60,7 +60,7 @@ export function ImpactProgress({
 
   const [displayPct, setDisplayPct] = useState(0);
   const [doneState, setDoneState] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(() => isVfxDisabled());
+  const [useCanvas, setUseCanvas] = useState(hasLiveCanvas);
 
   const syncDom = useCallback((nextP, markComplete) => {
     const pct = markComplete ? 100 : Math.floor(clamp(nextP, 0, 1) * 100);
@@ -79,7 +79,7 @@ export function ImpactProgress({
       doneTriggeredRef.current = true;
       setDoneState(true);
       badgeSpringRef.current.x = 1.48;
-      if (barRef.current && !isVfxDisabled()) {
+      if (barRef.current && hasLiveCanvas()) {
         spawnProgressCompleteBurst(barRef.current, tone, backLayerRef.current);
       }
       onCompleteRef.current?.();
@@ -142,13 +142,14 @@ export function ImpactProgress({
   }), [set, reset]);
 
   useEffect(() => {
+    if (!useCanvas) return undefined;
     const { layer, dispose } = registerBackLayer(backCanvasRef.current);
     backLayerRef.current = layer;
     return () => {
       dispose();
       backLayerRef.current = null;
     };
-  }, []);
+  }, [useCanvas]);
 
   useEffect(() => {
     if (progress === undefined && !isComplete) return;
@@ -156,15 +157,15 @@ export function ImpactProgress({
       if (pRef.current < 0.05 && hasLiveCanvas()) {
         set(0.92, true);
       }
-      set(1, !hasLiveCanvas());
+      set(1);
     } else {
       const clamped = clamp(Number.isFinite(progress) ? progress : 0, 0, 100);
-      set(clamped / 100, !hasLiveCanvas());
+      set(clamped / 100);
     }
   }, [progress, isComplete, set]);
 
   useEffect(() => {
-    if (reducedMotion || !hasLiveCanvas()) return undefined;
+    if (!useCanvas) return undefined;
     const dispose = addPersistentRenderer((ctx, dt, tt) => {
       const s = overlayStateRef.current;
       const prevP = pRef.current;
@@ -197,17 +198,18 @@ export function ImpactProgress({
       renderProgressOverlay(ctx, rect, s, readVfxPalette(tone), dt, tt, bar);
     });
     return dispose;
-  }, [tone, syncDom, reducedMotion]);
+  }, [tone, syncDom, useCanvas]);
 
-  useEffect(() => subscribeVfxDisabled((next) => {
-    setReducedMotion(next);
-    if (next) {
+  useEffect(() => subscribeVfxDisabled(() => {
+    const enabled = hasLiveCanvas();
+    setUseCanvas(enabled);
+    if (!enabled) {
       pRef.current = goalRef.current;
       overlayStateRef.current.p = goalRef.current;
       overlayStateRef.current.done = goalRef.current >= 1;
       syncDom(goalRef.current, goalRef.current >= 1);
       if (badgeRef.current) {
-        badgeRef.current.style.transform = 'skewX(-10deg) scale(1)';
+        badgeRef.current.style.removeProperty('transform');
       }
     }
   }), [syncDom]);
@@ -221,15 +223,16 @@ export function ImpactProgress({
       id={id}
       className={`bdu-impact-progress${doneState ? ' is-complete' : ''}${className ? ` ${className}` : ''}`}
       data-tone={tone}
+      data-renderer={useCanvas ? 'canvas' : 'css'}
       role="progressbar"
-      aria-label={label}
+      aria-label={doneState ? doneLabel : label}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={visualPct}
       style={style}
     >
       <div className="bdu-impact-progress__stage">
-        <canvas ref={backCanvasRef} className="bdu-vfx-back-canvas" aria-hidden="true" />
+        {useCanvas && <canvas ref={backCanvasRef} className="bdu-vfx-back-canvas" aria-hidden="true" />}
         <div ref={barRef} className="bdu-impact-progress__bar">
           <span
             className="bdu-impact-progress__fill"

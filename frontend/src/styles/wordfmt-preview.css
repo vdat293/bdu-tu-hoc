@@ -79,7 +79,7 @@ body.theme-dark #tab-wordfmt {
   font-weight: 800;
 }
 
-#tab-wordfmt .wf-hero-stepper .is-done {
+#tab-wordfmt .wf-hero-stepper span.is-done {
   color: var(--color-emerald, #10b981);
 }
 

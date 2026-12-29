@@ -1,15 +1,17 @@
+import { resolveBlockText } from './BlockNote.jsx';
 import RichText from './RichText.jsx';
 
-export default function BlockTable({ block }) {
+export default function BlockTable({ block, vars, workdir }) {
   const headers = Array.isArray(block?.headers) ? block.headers : [];
   const rows = Array.isArray(block?.rows) ? block.rows : [];
   const copyCode = block?.copyCode;
+  const resolve = (value) => resolveBlockText(value, { vars, workdir });
 
   return (
     <div className="guide-block-table-card">
       {block?.title && (
         <p className="guide-block-table-title">
-          <RichText text={block.title} copyCode={copyCode} />
+          <RichText text={resolve(block.title)} copyCode={copyCode} />
         </p>
       )}
       <div className="guide-block-table-wrap">
@@ -19,7 +21,7 @@ export default function BlockTable({ block }) {
               <tr>
                 {headers.map((header, index) => (
                   <th key={index} scope="col">
-                    <RichText text={header} copyCode={false} />
+                    <RichText text={resolve(header)} copyCode={false} />
                   </th>
                 ))}
               </tr>
@@ -30,7 +32,7 @@ export default function BlockTable({ block }) {
               <tr key={rowIndex}>
                 {(Array.isArray(row) ? row : []).map((cell, cellIndex) => (
                   <td key={cellIndex}>
-                    <RichText text={cell} copyCode={copyCode} />
+                    <RichText text={resolve(cell)} copyCode={copyCode} />
                   </td>
                 ))}
               </tr>
@@ -40,7 +42,7 @@ export default function BlockTable({ block }) {
       </div>
       {block?.caption && (
         <p className="guide-block-table-caption">
-          <RichText text={block.caption} copyCode={copyCode} />
+          <RichText text={resolve(block.caption)} copyCode={copyCode} />
         </p>
       )}
     </div>

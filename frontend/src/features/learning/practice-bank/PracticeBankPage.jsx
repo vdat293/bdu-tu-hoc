@@ -16,6 +16,7 @@ import { useConfirm } from '../../../components/feedback/ConfirmDialog.jsx';
 import PracticeChapterGrid from './PracticeChapterGrid.jsx';
 import PracticeExamSummary from './PracticeExamSummary.jsx';
 import PracticeRunner from './PracticeRunner.jsx';
+import { inf1073Summary } from './inf1073.js';
 import './practice-bank.css';
 
 const DISCLAIMER_STORAGE_PREFIX = 'bdu_practice_disclaimer_ack_v1';
@@ -43,6 +44,25 @@ function writePracticeDisclaimerAck(mssv, courseCode) {
 }
 
 export default function PracticeBankPage() {
+  const { courseCode } = useParams();
+  if (courseCode?.toUpperCase() !== 'INF1073') return <ActivePracticeBankPage />;
+
+  const courseUrl = '/learning/INF1073';
+  return (
+    <section className="clay-pb-scope clay-pb-page">
+      <nav className="clay-pb-breadcrumb" aria-label="Đường dẫn phòng ôn tập">
+        <Link className="clay-pb-breadcrumb-link" to="/learning">Kho Tài Liệu</Link>
+        <span aria-hidden="true">/</span>
+        <Link className="clay-pb-breadcrumb-link" to={courseUrl}>INF1073</Link>
+        <span aria-hidden="true">/</span>
+        <span>Phòng Ôn Tập Trắc Nghiệm</span>
+      </nav>
+      <PracticeChapterGrid summary={inf1073Summary} simulationPath="/learning/mo-phong" />
+    </section>
+  );
+}
+
+function ActivePracticeBankPage() {
   const { courseCode } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -468,7 +488,7 @@ export default function PracticeBankPage() {
           )}
           <PracticeChapterGrid
             summary={summaryQuery.data}
-            simulationPath={courseCode?.toUpperCase() === 'INF0983' ? `${courseUrl}/mo-phong` : undefined}
+            simulationPath={courseCode?.toUpperCase() === 'INF0983' ? '/learning/mo-phong' : undefined}
             initialExamMode={initialModeParam === 'exam'}
             startingExam={startExamMutation.isPending}
             resettingChapter={resettingTarget}

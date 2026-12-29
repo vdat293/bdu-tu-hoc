@@ -175,6 +175,52 @@
     f.apiKey.value = '';
   });
 
+  const examSettingsForm = $('#inf0983-exam-settings-form');
+  async function syncInf0983ExamSettings(method = 'GET', body = null) {
+    if (!examSettingsForm) return;
+    const token = sessionToken;
+    const status = $('#inf0983-exam-settings-status');
+    const fields = examSettingsForm.elements;
+    const box = examSettingsForm.querySelector('fieldset');
+    if (box) box.disabled = true;
+    if (status) status.textContent = 'Đang xử lý…';
+    try {
+      const { data } = await BduApi.request('/api/admin/inf0983/exam-settings', {
+        method,
+        token,
+        body
+      }, 'Không thể đồng bộ cài đặt phòng thi INF0983.');
+      if (sessionToken !== token) return;
+      const enabled = Boolean(data?.antiCheatEnabled);
+      if (fields.antiCheatEnabled) fields.antiCheatEnabled.checked = enabled;
+      if (status) {
+        const updatedInfo = data?.updatedAt
+          ? ` (cập nhật lúc ${new Date(data.updatedAt).toLocaleString('vi-VN')}${data.updatedBy ? ` bởi ${data.updatedBy}` : ''})`
+          : '';
+        status.textContent = enabled
+          ? `Trạng thái: ĐANG BẬT chống gian lận (Anti-Cheat)${updatedInfo}.`
+          : `Trạng thái: ĐANG TẮT chống gian lận (Anti-Cheat)${updatedInfo}.`;
+      }
+    } catch (error) {
+      if (status) status.textContent = error.message || 'Không thể tải cài đặt phòng thi INF0983.';
+    } finally {
+      if (box) box.disabled = !sessionToken;
+    }
+  }
+  $('#inf0983-exam-settings')?.addEventListener('toggle', e => {
+    if (e.target.open && sessionToken) syncInf0983ExamSettings();
+  });
+  $('#inf0983-exam-settings-refresh')?.addEventListener('click', () => {
+    if (sessionToken) syncInf0983ExamSettings();
+  });
+  examSettingsForm?.addEventListener('submit', e => {
+    e.preventDefault();
+    if (!sessionToken) return;
+    syncInf0983ExamSettings('PUT', {
+      antiCheatEnabled: Boolean(examSettingsForm.elements.antiCheatEnabled?.checked)
+    });
+  });
+
   const escapeHtml = (value) => String(value ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
@@ -641,7 +687,7 @@
       items = await BduApi.getAdminIdentityItems(sessionToken, { includeInactive: true });
       setAuthenticatedUi(true);
       renderCatalog();
-      await Promise.all([loadAudit(), loadAvatarList(), loadBroadcast()]);
+      await Promise.all([loadAudit(), loadAvatarList(), loadBroadcast(), syncInf0983ExamSettings()]);
       showAlert('Kết nối thành công với quyền quản trị viên.');
     } catch (error) {
       console.warn('Xác thực quyền quản trị thất bại:', error.message);
@@ -766,7 +812,7 @@
       $('#admin-identity').textContent = `${result.name || 'Quản trị viên'} · ${result.mssv || ''}`;
       setAuthenticatedUi(true);
       renderCatalog();
-      await Promise.all([loadAudit(), loadAvatarList(), loadBroadcast()]);
+      await Promise.all([loadAudit(), loadAvatarList(), loadBroadcast(), syncInf0983ExamSettings()]);
       showAlert('Đăng nhập thành công với quyền quản trị viên.');
     } catch (error) {
       showAlert(error.message || 'Đăng nhập không thành công. Vui lòng kiểm tra lại tài khoản và mật khẩu.', true);

@@ -33,7 +33,7 @@ export default function BlockRegion({ block, region, onChange, savedRegion }) {
         </select>
       </div>
       <p className="guide-block-region-current">
-        Lệnh tạo hạ tầng bên dưới đang dùng <strong>{regionLabel(region)} ({region})</strong>.
+        {block?.currentPrefix || 'Lệnh tạo hạ tầng bên dưới đang dùng'} <strong>{regionLabel(region)} ({region})</strong>.
       </p>
       {mismatch && (
         <p className="guide-block-region-warning" role="status">

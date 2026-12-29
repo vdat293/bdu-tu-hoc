@@ -1,3 +1,10 @@
 *.sql text eol=lf
 *.sh text eol=lf
 frontend/public/guides/inf1003/scripts/* text eol=lf
+# Keep Vite entry points, CSS module names and copied assets stable across OSes.
+frontend/*.html text eol=lf
+frontend/src/**/*.module.css text eol=lf
+frontend/public/css/*.css text eol=lf
+frontend/public/js/interactions.js text eol=lf
+frontend/public/assets/frames/*.svg text eol=lf
+frontend/public/assets/models/*.txt text eol=lf

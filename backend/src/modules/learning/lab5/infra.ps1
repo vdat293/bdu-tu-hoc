@@ -134,30 +134,36 @@ function New-Edge($base) {
     }
     Output Nat (Ref Nat)
     if ($state.alb) {
-        foreach ($tier in 'Fe','Be') {
-            $fe=$tier -eq 'Fe'
-            $subnets=if ($fe) { $base.PublicA,$base.PublicB } else { $base.BeA,$base.BeB }
-            $scheme=if ($fe) { 'internet-facing' } else { 'internal' }
-            $alb="${tier}Alb"
-            $tg="${tier}Target"
-            Resource $alb ElasticLoadBalancingV2::LoadBalancer @{
-                Name=(Get-Name "$($c.Alb)-$tier");Scheme=$scheme;Type='application'
-                Subnets=$subnets;SecurityGroups=@($base."${tier}AlbSg")
+        $groups=@(@{prefix='';alb=$c.Alb;target=$c.Target;type=$(if (Has-Ec2) { 'instance' } else { 'ip' })})
+        if (Is-Dual) {
+            $groups+=@{prefix='Ecs';alb=$c.EcsAlb;target=$c.EcsTarget;type='ip'}
+        }
+        foreach ($g in $groups) {
+            $pre=$g.prefix
+            foreach ($tier in 'Fe','Be') {
+                $fe=$tier -eq 'Fe'
+                $subnets=if ($fe) { $base.PublicA,$base.PublicB } else { $base.BeA,$base.BeB }
+                $scheme=if ($fe) { 'internet-facing' } else { 'internal' }
+                $alb="${pre}${tier}Alb"
+                $tg="${pre}${tier}Target"
+                Resource $alb ElasticLoadBalancingV2::LoadBalancer @{
+                    Name=(Get-Name "$($g.alb)-$tier");Scheme=$scheme;Type='application'
+                    Subnets=$subnets;SecurityGroups=@($base."${tier}AlbSg")
+                }
+                $path=if ($fe) { '/' } else { $p.health }
+                Resource $tg ElasticLoadBalancingV2::TargetGroup @{
+                    Name=(Get-Name "$($g.target)-$tier");TargetType=$g.type
+                    Port=$(if ($fe) { $p.frontendPort } else { $p.port });Protocol='HTTP';VpcId=$base.Vpc;HealthCheckPath=$path
+                    HealthyThresholdCount=2;HealthCheckIntervalSeconds=10;Matcher=@{HttpCode='200-399'}
+                    TargetGroupAttributes=@(@{Key='deregistration_delay.timeout_seconds';Value='15'})
+                }
+                Resource "${pre}${tier}Listener" ElasticLoadBalancingV2::Listener @{
+                    LoadBalancerArn=(Ref $alb);Protocol='HTTP';Port=80
+                    DefaultActions=@(@{Type='forward';TargetGroupArn=(Ref $tg)})
+                }
+                Output $tg (Ref $tg)
+                Output $alb (Attr $alb DNSName)
             }
-            $type=if ($state.ecs) { 'ip' } else { 'instance' }
-            $path=if ($fe) { '/' } else { $p.health }
-            Resource $tg ElasticLoadBalancingV2::TargetGroup @{
-                Name=(Get-Name "$($c.Target)-$tier");TargetType=$type
-                Port=$(if ($fe) { $p.frontendPort } else { $p.port });Protocol='HTTP';VpcId=$base.Vpc;HealthCheckPath=$path
-                HealthyThresholdCount=2;HealthCheckIntervalSeconds=10;Matcher=@{HttpCode='200-399'}
-                TargetGroupAttributes=@(@{Key='deregistration_delay.timeout_seconds';Value='15'})
-            }
-            Resource "${tier}Listener" ElasticLoadBalancingV2::Listener @{
-                LoadBalancerArn=(Ref $alb);Protocol='HTTP';Port=80
-                DefaultActions=@(@{Type='forward';TargetGroupArn=(Ref $tg)})
-            }
-            Output $tg (Ref $tg)
-            Output $alb (Attr $alb DNSName)
         }
     }
     return $t
