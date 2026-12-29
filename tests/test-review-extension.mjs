@@ -8,9 +8,10 @@ import { extensionZip } from '../backend/src/modules/learning/review-extension/r
 const Zip = createRequire(new URL('../backend/package.json', import.meta.url))('adm-zip');
 const zip = new Zip(await extensionZip());
 const manifest = JSON.parse(zip.readAsText('manifest.json'));
-assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage']);
-assert.deepEqual(manifest.host_permissions, ['https://sv.bdu.io.vn/*', 'https://api.deepseek.com/*']);
-assert.equal(zip.getEntries().length, 7);
+assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage', 'tabs']);
+assert.deepEqual(manifest.host_permissions, ['https://sv.bdu.io.vn/*', 'https://api.deepseek.com/*', 'http://*/*', 'https://*/*']);
+assert.equal(zip.getEntries().length, 8);
+assert.ok(zip.getEntries().some(entry => entry.entryName === 'acb-main.js'), 'anti-cheat script trong gói');
 assert.doesNotMatch(zip.readAsText('popup.js'), /bdu_token|localStorage|sessionStorage|eval\(/);
 const web = new URL('../backend/src/modules/learning/review-extension/web/', import.meta.url);
 const read = file => readFileSync(new URL(file, web), 'utf8');

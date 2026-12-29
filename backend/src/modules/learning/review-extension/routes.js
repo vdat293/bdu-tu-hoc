@@ -14,7 +14,7 @@ function reject(status, message) {
 
 export async function extensionZip() {
   const zip = new AdmZip();
-  for (const file of ['manifest.json', 'popup.html', 'popup.css', 'popup.js', 'worker.js', 'solve.js', 'reader.js']) {
+  for (const file of ['manifest.json', 'popup.html', 'popup.css', 'popup.js', 'worker.js', 'solve.js', 'reader.js', 'acb-main.js']) {
     zip.addFile(file, await readFile(new URL('./client/' + file, import.meta.url)));
   }
   return zip.toBuffer();

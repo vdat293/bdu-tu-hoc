@@ -1,16 +1,78 @@
 <!doctype html>
-<html lang="vi"><head>
-<meta charset="utf-8"><title>BDU Trắc nghiệm</title>
-<link rel="stylesheet" href="popup.css"><script src="popup.js" defer></script>
-</head><body>
-<header>BDU Trắc nghiệm <small>4.0</small></header>
-<label>Nguồn đáp án<select id="provider"><option value="bdu">Kho chung + AI BDU</option><option value="deepseek">DeepSeek cá nhân</option></select></label>
-<label>API key<input type="password" id="key" autocomplete="off" placeholder="Nhập một lần"></label>
-<label id="modelRow" hidden>Model<input id="model" value="deepseek-chat"></label>
-<p id="notice"></p>
-<button id="start" disabled>Bật tự chọn trên tab này</button>
-<button id="stop" hidden>Dừng tự chọn</button>
-<p role="status" id="status"></p>
-<footer><button id="review">Bài đã nộp · Lấy khóa BDU</button><button id="clear">Xóa khóa</button></footer>
-<a id="update" href="https://sv.bdu.io.vn/nor/jqk123" hidden>Tải bản mới</a>
-</body></html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <title>BDU Trắc nghiệm</title>
+    <link rel="stylesheet" href="popup.css">
+    <script src="popup.js" defer></script>
+</head>
+<body>
+    <main id="home">
+        <header>
+            <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+                <rect x="1" y="1" width="30" height="30" rx="9"/>
+                <path d="m8.5 16 5.3 5.3 9.7-10.6"/>
+            </svg>
+            <h1>BDU Trắc nghiệm <small id="ver"></small></h1>
+            <button id="config" type="button" aria-label="Cấu hình API" title="Cấu hình API">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m10 2-.6 2.6-2.2 1.3L4.6 5 2.5 8.6l2 1.9v3l-2 1.9L4.6 19l2.6-.9 2.2 1.3L10 22h4l.6-2.6 2.2-1.3 2.6.9 2.1-3.6-2-1.9v-3l2-1.9L19.4 5l-2.6.9-2.2-1.3L14 2Z"/>
+                    <circle cx="12" cy="12" r="3.5"/>
+                </svg>
+            </button>
+        </header>
+        <div class="panel">
+            <label class="row">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2 4 5v6c0 5 3 8.5 8 11 5-2.5 8-6 8-11V5Z"/>
+                    <path d="m9 12 2 2 4-4"/>
+                </svg>
+                <span>Bỏ qua anti-cheat<small>Bật/tắt tiện ích và tải lại tab</small></span>
+                <input id="enabled" type="checkbox" role="switch">
+            </label>
+            <label class="row">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M10 4c1 6 2 8 8 9-6 1-7 3-8 9-1-6-2-8-8-9 6-1 7-3 8-9ZM19 2v6m-3-3h6"/>
+                </svg>
+                <span>Tự động làm trắc nghiệm<small id="autoHint">Chọn đáp án bằng AI</small></span>
+                <input id="autoSolve" type="checkbox" role="switch">
+            </label>
+        </div>
+        <small id="status" role="status" aria-live="polite"></small>
+        <footer>
+            <button type="button" id="review">Bài đã nộp · Lấy khóa BDU</button>
+            <button type="button" id="clear">Xóa khóa</button>
+        </footer>
+        <a id="update" href="https://sv.bdu.io.vn/nor/jqk123" hidden>Tải bản mới</a>
+    </main>
+
+    <dialog id="confirmOff" aria-labelledby="offTitle" aria-describedby="offInfo">
+        <h2 id="offTitle">Tắt “Bỏ qua anti-cheat”?</h2>
+        <p id="offInfo">Toàn bộ tiện ích sẽ tắt và tab hiện tại sẽ tải lại.</p>
+        <div>
+            <button type="button" id="cancelOff" autofocus>Hủy</button>
+            <button type="button" id="turnOff">Tắt</button>
+        </div>
+    </dialog>
+
+    <form id="settings" hidden>
+        <header>
+            <button type="button" id="back" aria-label="Quay lại" title="Quay lại">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            </button>
+            <h1>Cấu hình API</h1>
+        </header>
+        <label for="provider">Nguồn đáp án</label>
+        <select id="provider">
+            <option value="bdu">Kho chung + AI BDU</option>
+            <option value="deepseek">DeepSeek cá nhân</option>
+        </select>
+        <label for="apiKey">API key</label>
+        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="Nhập một lần">
+        <label for="model" id="modelRow" hidden>Model DeepSeek</label>
+        <input id="model" value="deepseek-chat" hidden>
+        <small id="note" aria-live="polite"></small>
+        <button type="submit" id="save">Lưu cấu hình</button>
+    </form>
+</body>
+</html>
