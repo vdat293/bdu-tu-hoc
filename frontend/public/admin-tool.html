@@ -61,7 +61,23 @@
           </fieldset>
         </form>
         <p role="status" id="review-status"></p>
-        <a href="/nor/jqk123" download>Tải n-bypass-p.zip</a>
+        <div style="margin-top: 10px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+          <a class="admin-button admin-button-secondary" href="/nor/jqk123" download>Tải n-bypass-p.zip</a>
+          <button class="admin-button admin-button-secondary" type="button" id="review-bank-refresh">Tải lại kho câu hỏi</button>
+          <button class="admin-button admin-button-primary" type="button" id="review-bank-export" disabled>Tải kho câu hỏi (.json)</button>
+        </div>
+        <div style="margin-top: 14px;">
+          <p role="status" id="review-bank-status" class="admin-field-hint">Mở mục này để tải danh sách câu hỏi trong DB chung.</p>
+          <input id="review-bank-search" class="admin-input" type="search" placeholder="Tìm nhanh câu hỏi hoặc đáp án…" style="margin: 8px 0;">
+          <div class="admin-table-wrap" style="max-height: 420px; overflow: auto;">
+            <table class="admin-table">
+              <thead>
+                <tr><th>#</th><th>Câu hỏi &amp; Lựa chọn</th><th>Đáp án</th><th>Nguồn</th><th>Cập nhật</th></tr>
+              </thead>
+              <tbody id="review-bank-body"><tr><td colspan="5" class="admin-empty">Chưa tải dữ liệu kho câu hỏi.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
       </details>
 
       <details class="admin-card" id="lab-ai">
@@ -420,6 +436,6 @@
 
     </div>
   </main>
-  <script src="/js/admin-tool.js?v=review-3"></script>
+  <script src="/js/admin-tool.js?v=review-4"></script>
 </body>
 </html>

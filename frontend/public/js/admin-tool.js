@@ -118,8 +118,111 @@
       box.disabled = !body;
     }
   }
+  let reviewBankItems = [];
+  const reviewBankStatus = $('#review-bank-status');
+  const reviewBankBody = $('#review-bank-body');
+  const reviewBankSearch = $('#review-bank-search');
+  const reviewBankExportBtn = $('#review-bank-export');
+
+  function renderReviewBank() {
+    if (!reviewBankBody) return;
+    const keyword = String(reviewBankSearch?.value || '').trim().toLowerCase();
+    const filtered = keyword
+      ? reviewBankItems.filter(item =>
+          String(item.question || '').toLowerCase().includes(keyword) ||
+          String(item.answer || '').toLowerCase().includes(keyword) ||
+          (Array.isArray(item.options) && item.options.some(opt => String(opt || '').toLowerCase().includes(keyword)))
+        )
+      : reviewBankItems;
+    const answeredCount = reviewBankItems.filter(item => item.answer).length;
+    if (reviewBankStatus) {
+      reviewBankStatus.textContent = keyword
+        ? `Hiển thị ${filtered.length}/${reviewBankItems.length} câu hỏi (${answeredCount} câu đã có đáp án).`
+        : `Kho DB chung hiện có ${reviewBankItems.length} câu hỏi (${answeredCount} câu đã có đáp án).`;
+    }
+    if (reviewBankExportBtn) reviewBankExportBtn.disabled = reviewBankItems.length === 0;
+    reviewBankBody.replaceChildren();
+    if (!filtered.length) {
+      const tr = reviewBankBody.insertRow();
+      const td = tr.insertCell();
+      td.colSpan = 5;
+      td.className = 'admin-empty';
+      td.textContent = reviewBankItems.length ? 'Không có câu hỏi khớp từ khóa.' : 'Kho câu hỏi DB chung đang trống.';
+      return;
+    }
+    filtered.slice(0, 300).forEach((item, index) => {
+      const tr = reviewBankBody.insertRow();
+      tr.insertCell().textContent = String(index + 1);
+      const qCell = tr.insertCell();
+      const qTitle = document.createElement('div');
+      qTitle.style.fontWeight = '600';
+      qTitle.textContent = item.question || '';
+      qCell.appendChild(qTitle);
+      if (item.image) {
+        const imgNote = document.createElement('small');
+        imgNote.style.display = 'block';
+        imgNote.textContent = `Ảnh: ${item.image}`;
+        qCell.appendChild(imgNote);
+      }
+      if (Array.isArray(item.options) && item.options.length) {
+        const ul = document.createElement('ul');
+        ul.style.margin = '4px 0 0 16px';
+        ul.style.padding = '0';
+        ul.style.fontSize = '0.85em';
+        item.options.forEach(opt => {
+          const li = document.createElement('li');
+          li.textContent = String(opt);
+          ul.appendChild(li);
+        });
+        qCell.appendChild(ul);
+      }
+      tr.insertCell().textContent = item.answer || '—';
+      tr.insertCell().textContent = item.source === 'exam' ? 'Bài thi' : 'Extension';
+      const ts = item.updated_at || item.created_at;
+      tr.insertCell().textContent = ts ? new Date(ts).toLocaleString('vi-VN') : '—';
+    });
+  }
+
+  async function loadReviewBank() {
+    const token = sessionToken;
+    if (!token || !reviewBankBody) return;
+    if (reviewBankStatus) reviewBankStatus.textContent = 'Đang tải kho câu hỏi từ DB chung…';
+    if (reviewBankExportBtn) reviewBankExportBtn.disabled = true;
+    try {
+      const { data } = await BduApi.request('/api/admin/review-extension/bank', { method: 'GET', token });
+      if (token !== sessionToken) return;
+      reviewBankItems = Array.isArray(data?.items) ? data.items : [];
+      renderReviewBank();
+    } catch (error) {
+      if (token !== sessionToken) return;
+      if (reviewBankStatus) reviewBankStatus.textContent = error.message || 'Không tải được kho câu hỏi.';
+    }
+  }
+
+  $('#review-bank-refresh')?.addEventListener('click', loadReviewBank);
+  reviewBankSearch?.addEventListener('input', renderReviewBank);
+  reviewBankExportBtn?.addEventListener('click', () => {
+    if (!reviewBankItems.length) return;
+    const rows = reviewBankItems.map(({ question, options, image, answer }) => ({
+      question,
+      options: Array.isArray(options) ? options : [],
+      image: image || '',
+      answer: answer || null
+    }));
+    const blob = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kho-cau-hoi-${new Date().toISOString().slice(0, 10)}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
   $('#review-settings')?.addEventListener('toggle', e => {
-    if (e.target.open) syncReview();
+    if (e.target.open) {
+      syncReview();
+      loadReviewBank();
+    }
   });
   reviewForm?.addEventListener('submit', e => {
     e.preventDefault();

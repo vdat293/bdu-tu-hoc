@@ -3,7 +3,7 @@
     "name": "Quiz Anti-Cheat Bypass",
     "version": "1.0.0",
     "description": "Vo hieu hoa cac bua client-side cua trang thi trac nghiem (chuyen tab, DevTools, chan phim, watermark...). Diem van do server cham.",
-    "permissions": ["scripting", "storage", "tabs", "downloads"],
+    "permissions": ["scripting", "storage", "tabs"],
     "host_permissions": ["<all_urls>"],
     "background": {
         "service_worker": "background.js"

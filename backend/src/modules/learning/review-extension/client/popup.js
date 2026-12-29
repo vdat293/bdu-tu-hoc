@@ -120,42 +120,26 @@ function updateNote() {
         : 'Mỗi lần gửi 1 câu chưa có đáp án.';
 }
 
-byId('taiLog').addEventListener('click', async () => {
+async function loadDefaultConfig() {
     try {
-        const phanHoi = await chrome.runtime.sendMessage({ loai: 'tai-log' });
-        report(phanHoi?.ok ? `Đã tải log (${phanHoi.soDong} dòng).` : 'Không tải được log.');
-    } catch {
-        report('Không tải được log.');
-    }
-});
-
-byId('exportBank').addEventListener('click', async () => {
-    try {
-        const data = await chrome.storage.local.get(null);
-        const rows = Object.entries(data)
-            .filter(([key]) => key.startsWith('quiz:v1:'))
-            .map(([, { question, options, image, answer }]) => ({ question, options, image, answer }));
-        if (!rows.length) return report('Kho câu hỏi đang trống.');
-        const file = new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' });
-        const link = document.createElement('a');
-        const url = URL.createObjectURL(file);
-        link.href = url;
-        link.download = `kho-cau-hoi-${new Date().toISOString().slice(0, 10)}.json`;
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        report(`Đã tạo bản sao gồm ${rows.length} câu hỏi.`, true);
-    } catch {
-        report('Không tạo được bản sao kho câu hỏi.');
-    }
-});
+        const res = await fetch(chrome.runtime.getURL('config.json'));
+        if (res.ok) return await res.json();
+    } catch { }
+    return {};
+}
 
 async function openSettings() {
     report();
     updateControls(true);
     try {
         const prefs = await chrome.storage.local.get(['apiKey', 'model', 'cheDo']);
-        key.value = prefs.apiKey || '';
-        model.value = prefs.model === 'deepseek-reasoner' ? prefs.model : 'deepseek-chat';
+        const defaults = !prefs.apiKey || !prefs.model
+            ? await loadDefaultConfig()
+            : {};
+        const effectiveKey = prefs.apiKey || defaults.apiKey || '';
+        const effectiveModel = prefs.model || defaults.model || 'deepseek-chat';
+        key.value = effectiveKey;
+        model.value = effectiveModel === 'deepseek-reasoner' ? effectiveModel : 'deepseek-chat';
         mode.value = prefs.cheDo === 'tung-cau' ? 'tung-cau' : 'batch10';
         updateNote();
         home.hidden = true;

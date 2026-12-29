@@ -25,7 +25,53 @@ async function syncBadge() {
     chrome.action.setBadgeBackgroundColor({ color: enabled ? '#28a745' : '#cc0000' });
 }
 
+const DEFAULT_API_ORIGIN = 'https://sv.bdu.io.vn';
+let cachedDefaults = null;
+
+async function loadDefaults() {
+    if (cachedDefaults) return cachedDefaults;
+    try {
+        const res = await fetch(chrome.runtime.getURL('config.json'));
+        if (res.ok) {
+            const data = await res.json();
+            cachedDefaults = {
+                apiOrigin: typeof data?.apiOrigin === 'string' && data.apiOrigin
+                    ? data.apiOrigin.replace(/\/+$/, '') : DEFAULT_API_ORIGIN,
+                apiKey: typeof data?.apiKey === 'string' ? data.apiKey.trim() : '',
+                model: data?.model === 'deepseek-reasoner' ? 'deepseek-reasoner' : 'deepseek-chat'
+            };
+            return cachedDefaults;
+        }
+    } catch (e) { }
+    cachedDefaults = { apiOrigin: DEFAULT_API_ORIGIN, apiKey: '', model: 'deepseek-chat' };
+    return cachedDefaults;
+}
+
+async function ensureDefaultConfig({ refreshBduKey = false } = {}) {
+    const defaults = await loadDefaults();
+    const prefs = await chrome.storage.local.get(['apiKey', 'model']);
+    const updates = {};
+    const storedKey = typeof prefs.apiKey === 'string' ? prefs.apiKey.trim() : '';
+    let effectiveKey = storedKey;
+    if (!storedKey && defaults.apiKey) {
+        effectiveKey = defaults.apiKey;
+        updates.apiKey = defaults.apiKey;
+    } else if (refreshBduKey && defaults.apiKey && /^bdu_/i.test(storedKey) && storedKey !== defaults.apiKey) {
+        effectiveKey = defaults.apiKey;
+        updates.apiKey = defaults.apiKey;
+    }
+    if (!prefs.model && defaults.model) updates.model = defaults.model;
+    if (Object.keys(updates).length) await chrome.storage.local.set(updates);
+    return {
+        apiOrigin: defaults.apiOrigin,
+        defaultKey: defaults.apiKey,
+        apiKey: effectiveKey,
+        model: prefs.model || defaults.model || 'deepseek-chat'
+    };
+}
+
 async function syncScripts() {
+    await ensureDefaultConfig().catch(() => { });
     const { enabled = true } = await chrome.storage.local.get('enabled');
     for (const s of SCRIPTS) {
         try { await chrome.scripting.unregisterContentScripts({ ids: [s.id] }); } catch (e) { }
@@ -36,7 +82,9 @@ async function syncScripts() {
     await syncBadge();
 }
 
-chrome.runtime.onInstalled.addListener(syncScripts);
+chrome.runtime.onInstalled.addListener(() => {
+    ensureDefaultConfig({ refreshBduKey: true }).catch(() => { }).finally(syncScripts);
+});
 chrome.runtime.onStartup.addListener(syncScripts);
 
 // Mỗi câu là một bản ghi độc lập. Chỉ khóa lượt đọc/ghi kho, không khóa mạng.
@@ -48,18 +96,83 @@ function withBank(task) {
     return result;
 }
 
+async function syncSharedBank(items) {
+    if (!Array.isArray(items) || !items.length) return null;
+    const cfg = await ensureDefaultConfig();
+    const token = /^bdu_/i.test(cfg.apiKey)
+        ? cfg.apiKey
+        : (/^bdu_/i.test(cfg.defaultKey) ? cfg.defaultKey : '');
+    if (!token) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+        const res = await fetch(`${cfg.apiOrigin}/api/learning/review-extension/bank/sync`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ items }),
+            signal: controller.signal
+        });
+        if (!res.ok) {
+            log('Kho chung HTTP LOI', String(res.status));
+            return null;
+        }
+        const body = await res.json();
+        const answers = body?.data?.answers;
+        if (!Array.isArray(answers) || answers.length !== items.length) return null;
+        return answers;
+    } catch (e) {
+        log('Kho chung LOI MANG', String(e && e.message || e));
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 function archiveQuestions(items) {
     return withBank(async () => {
         const keys = items.map(bankKey);
         const saved = await chrome.storage.local.get(keys);
         const additions = {};
-        items.forEach((q, i) => {
-            if (!saved[keys[i]]) {
+        const localAnswers = items.map((q, i) => {
+            const existing = saved[keys[i]];
+            if (!existing) {
                 additions[keys[i]] = { question: q.cauHoi, options: q.dapAn, image: q.image, answer: null };
+                return null;
             }
+            return existing.answer ?? null;
         });
         if (Object.keys(additions).length) await chrome.storage.local.set(additions);
-        return keys.map(key => saved[key]?.answer ?? null);
+        return localAnswers;
+    }).then(async localAnswers => {
+        const payload = items.map((q, i) => ({
+            question: q.cauHoi,
+            options: q.dapAn,
+            image: q.image || '',
+            answer: localAnswers[i]
+        }));
+        const remoteAnswers = await syncSharedBank(payload);
+        if (!Array.isArray(remoteAnswers) || remoteAnswers.length !== items.length) {
+            return localAnswers;
+        }
+        const merged = localAnswers.map((ans, i) => ans || remoteAnswers[i] || null);
+        const updates = {};
+        items.forEach((q, i) => {
+            if (!localAnswers[i] && remoteAnswers[i] && optionIndex(q, remoteAnswers[i]) >= 0) {
+                updates[bankKey(q)] = {
+                    question: q.cauHoi,
+                    options: q.dapAn,
+                    image: q.image || '',
+                    answer: remoteAnswers[i]
+                };
+            }
+        });
+        if (Object.keys(updates).length) {
+            await withBank(() => chrome.storage.local.set(updates)).catch(() => { });
+        }
+        return merged;
     });
 }
 
@@ -69,13 +182,17 @@ const optionIndex = (q, answer) => q.dapAn.findIndex(opt => normalizeOption(opt)
 async function resolveQuestions(items, prompt) {
     const saved = await withBank(() => chrome.storage.local.get(items.map(bankKey)));
     const missing = items.filter(q => {
-        const record = saved[bankKey(q)];
-        if (!record) throw new Error('bank');
+        const key = bankKey(q);
+        if (!saved[key]) {
+            saved[key] = { question: q.cauHoi, options: q.dapAn, image: q.image || '', answer: null };
+        }
+        const record = saved[key];
         return !record.answer || optionIndex(q, record.answer) < 0;
     });
     if (missing.length) {
         const letters = prompt ? [catChuA(await goiDeepSeek(prompt))] : await hoiDeepSeekBatch(missing);
         const updates = {};
+        const solvedPayload = [];
         missing.forEach((q, i) => {
             const letter = letters[i];
             const option = q.dapAn['ABCD'.indexOf(letter)];
@@ -83,8 +200,15 @@ async function resolveQuestions(items, prompt) {
             const key = bankKey(q);
             saved[key].answer = normalizeOption(option);
             updates[key] = saved[key];
+            solvedPayload.push({
+                question: q.cauHoi,
+                options: q.dapAn,
+                image: q.image || '',
+                answer: saved[key].answer
+            });
         });
         await withBank(() => chrome.storage.local.set(updates));
+        syncSharedBank(solvedPayload).catch(() => { });
     }
     return saved;
 }
@@ -112,20 +236,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         syncScripts().then(() => sendResponse({ ok: true })).catch(e => sendResponse({ ok: false, error: String(e) }));
         return true;
     }
-    // Log từ content script: mọi bước pipeline
+    // Log từ content script: ghi nhận im lặng (không xuất file log cho người dùng)
     if (msg?.loai === 'ghi-log') {
-        log(msg.ten, msg.chiTiet);
         sendResponse({ ok: true });
         return;
-    }
-    if (msg?.loai === 'lay-log') {
-        sendResponse({ ok: true, log: logBuf });
-        return true;
-    }
-    if (msg?.loai === 'tai-log') {
-        taiLog().then(n => sendResponse({ ok: true, soDong: n }))
-            .catch(e => sendResponse({ ok: false, error: String(e) }));
-        return true;
     }
     if (msg?.loai === 'luu-de') {
         archiveQuestions(msg.cauHoi)
@@ -156,53 +270,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 });
 
-// ---- LOG (vong buffer, luu storage.local de song qua SW restart) ----
-const LOG_MAX = 800;
-let logBuf = [];
-let henLuuLog = null;
-
-// SW khoi dong: nap log lan truoc de khong mat lich su (nhan bac -> da bam nut roi)
-chrome.storage.local.get('acbLog').then(r => {
-    if (Array.isArray(r.acbLog) && !logBuf.length) logBuf = r.acbLog;
-}).catch(() => { });
-
-function catLog(s, n = 300) {
-    s = String(s ?? '');
-    return s.length <= n ? s : s.slice(0, n) + `...(+${s.length - n} ky tu)`;
-}
-
-function log(noiDung, chiTiet = '') {
-    const banGhi = { t: new Date().toISOString().slice(11, 23), n: noiDung };
-    if (chiTiet) banGhi.d = catLog(chiTiet, 2000);
-    logBuf.push(banGhi);
-    if (logBuf.length > LOG_MAX) logBuf = logBuf.slice(-LOG_MAX);
-    clearTimeout(henLuuLog);
-    henLuuLog = setTimeout(() => {
-        chrome.storage.local.set({ acbLog: logBuf }).catch(() => { });
-    }, 1000);
-}
-
-async function taiLog() {
-    await chrome.storage.local.set({ acbLog: logBuf });
-    const dong = logBuf.map(r => `[${r.t}] ${r.n}${r.d ? '\n      ' + r.d : ''}`).join('\n');
-    const url = 'data:text/plain;charset=utf-8,' + encodeURIComponent(
-        `ACBYPASS LOG ${new Date().toISOString()}\n${'='.repeat(60)}\n${dong}\n`
-    );
-    const id = Date.now();
-    await chrome.downloads.download({ url, filename: `acbypass-log-${id}.txt` });
-    return logBuf.length;
-}
+// ---- LOG (no-op: không lưu hay xuất file log ở phía người dùng) ----
+function log() { }
 
 // ---- Goi DeepSeek ----
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions';
 
 async function goiDeepSeek(noiDung, soCauTrongLo = 0) {
     // Các tab đã mở vẫn có thể gửi tin sau khi extension bị tắt.
-    const { enabled = true, autoSolve, apiKey, model: selectedModel } =
-        await chrome.storage.local.get(['enabled', 'autoSolve', 'apiKey', 'model']);
+    const cfg = await ensureDefaultConfig();
+    const { enabled = true, autoSolve } = await chrome.storage.local.get(['enabled', 'autoSolve']);
+    const apiKey = cfg.apiKey;
+    const selectedModel = cfg.model;
     if (!enabled || autoSolve !== true) throw new Error('Đã tắt gửi yêu cầu API.');
     if (!apiKey) throw new Error('Chua nhap API key DeepSeek. Mo popup de nhap.');
     const model = selectedModel || 'deepseek-chat';
+    const isBduKey = /^bdu_/i.test(apiKey);
+    const endpointUrl = isBduKey ? `${cfg.apiOrigin}/api/learning/review-extension/chat` : DEEPSEEK_URL;
     // 40 ky tu/cha + 200 co dau: mang 10 chu cai chi can ~40 token, phan du de
     // chiu khi model ri ra vai chu giai thich. Truoc day la *20+100 = 300 ->
     // model ri chu thi mang JSON bi cat giua chung -> 'Sai so phan tu' -> pipeline
@@ -210,10 +294,10 @@ async function goiDeepSeek(noiDung, soCauTrongLo = 0) {
     const maxTokens = soCauTrongLo === 0 ? 8 :
         (/reasoner/i.test(model) ? 6000 : soCauTrongLo * 40 + 200);
     const t0 = Date.now();
-    log('DeepSeek GUI', `model=${model} lo=${soCauTrongLo} cau maxTokens=${maxTokens}\n--- INPUT ---\n${noiDung}`);
+    log('DeepSeek GUI', `via=${isBduKey ? 'bdu' : 'direct'} model=${model} lo=${soCauTrongLo} cau maxTokens=${maxTokens}\n--- INPUT ---\n${noiDung}`);
     let res;
     try {
-        res = await fetch(DEEPSEEK_URL, {
+        res = await fetch(endpointUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
