@@ -8,6 +8,37 @@ import { extensionZip } from '../backend/src/modules/learning/review-extension/r
 const Zip = createRequire(new URL('../backend/package.json', import.meta.url))('adm-zip');
 const zip = new Zip(await extensionZip());
 const manifest = JSON.parse(zip.readAsText('manifest.json'));
+{
+  const { window } = new JSDOM(zip.readAsText('popup.html'), { runScripts: 'outside-only' });
+  const saved = [];
+  window.chrome = {
+    runtime: { getManifest: () => manifest, sendMessage: async () => ({ ok: true }) },
+    storage: { local: {
+      get: async () => ({ enabled: true, provider: 'bdu', bdu: 'bdu_' + 'a'.repeat(64) }),
+      set: async value => saved.push({ ...value }),
+      remove: async () => {}
+    } },
+    tabs: { query: async () => [] }
+  };
+  window.fetch = async () => ({ json: async () => manifest });
+  try {
+    window.eval(zip.readAsText('popup.js'));
+    await setImmediate();
+    const byId = id => window.document.getElementById(id);
+    byId('enabled').click();
+    await setImmediate();
+    assert.deepEqual(saved, [{ enabled: false }]);
+    assert.equal(byId('enabled').checked, false);
+    assert.equal(byId('autoSolve').disabled, true);
+    await byId('clear').onclick();
+    byId('chonBdu').click();
+    assert.equal(byId('nhapKey').hidden, false);
+    assert.match(byId('note').textContent, /Tạo khóa BDU/);
+    assert.doesNotMatch(window.document.body.textContent, /Bài đã nộp|Lấy khóa BDU/i);
+  } finally {
+    window.close();
+  }
+}
 assert.deepEqual(manifest.permissions, ['activeTab', 'scripting', 'storage', 'tabs']);
 assert.deepEqual(manifest.host_permissions, ['https://sv.bdu.io.vn/*', 'https://api.deepseek.com/*', 'http://*/*', 'https://*/*']);
 assert.equal(zip.getEntries().length, 8);

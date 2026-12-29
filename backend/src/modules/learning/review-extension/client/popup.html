@@ -19,7 +19,7 @@
             <p class="moDau">Bạn muốn dùng API key nào? Mỗi người một key riêng, chọn lần đầu và đổi được sau.</p>
             <button type="button" class="luaChon" id="chonBdu">
                 <strong>Khóa trường (BDU)</strong>
-                <small>Kho câu hỏi chung + AI của trường · lấy khóa miễn phí từ bài đã nộp trên sv.bdu.io.vn</small>
+                <small>Kho câu hỏi chung + AI của trường</small>
             </button>
             <button type="button" class="luaChon" id="chonDeepseek">
                 <strong>Khóa riêng (DeepSeek)</strong>
@@ -37,7 +37,6 @@
             <input id="model" value="deepseek-chat" hidden>
             <small id="note"></small>
             <button type="submit" id="save">Lưu và bắt đầu</button>
-            <button type="button" id="layKhoaBdu" hidden>Bài đã nộp · Lấy khóa BDU</button>
         </form>
     </main>
 
@@ -68,7 +67,6 @@
         </div>
         <small id="status" role="status" aria-live="polite"></small>
         <footer>
-            <button type="button" id="review">Bài đã nộp · Lấy khóa BDU</button>
             <button type="button" id="clear">Đổi khóa</button>
         </footer>
         <a id="update" href="https://sv.bdu.io.vn/nor/jqk123" hidden>Tải bản mới</a>

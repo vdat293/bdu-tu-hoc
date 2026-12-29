@@ -55,9 +55,8 @@ function hienNhapKey(nguon) {
     apiKey.value = '';
     apiKey.placeholder = nguon === 'bdu' ? 'bdu_…' : 'sk-…';
     byId('modelRow').hidden = byId('model').hidden = nguon !== 'deepseek';
-    byId('layKhoaBdu').hidden = nguon !== 'bdu';
     byId('note').textContent = nguon === 'bdu'
-        ? 'Bấm "Lấy khóa BDU" bên dưới, đăng nhập sv.bdu.io.vn rồi tạo khóa bdu_… và dán vào đây. Dùng kho câu hỏi chung + AI của trường.'
+        ? 'Trên trang mô phỏng, bấm 👁 rồi chọn “Tạo khóa BDU”. Sao chép khóa và dán vào đây.'
         : 'Dán khóa sk-… cá nhân. Tiện ích gọi thẳng DeepSeek, không cần đăng nhập BDU.';
     apiKey.focus();
 }
@@ -141,44 +140,9 @@ async function saveSwitch(toggle) {
     }
 }
 
-// ---- Bài đã nộp / lấy khóa BDU ----
-function openReview(origin, version) {
-    if (location.origin !== origin) return false;
-    document.querySelector('dialog[data-bdu-review]')?.remove();
-    const dialog = document.createElement('dialog');
-    dialog.dataset.bduReview = '';
-    dialog.setAttribute('aria-label', 'Đối chiếu bài đã nộp');
-    dialog.style.cssText = 'margin:auto;padding:0;border:0;border-radius:16px;width:min(540px,94vw);background:#11121b;color:white;box-shadow:0 12px 60px #0007';
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = 'Đóng ×';
-    close.style.cssText = 'display:block;margin:6px 10px 0 auto;padding:6px 10px;background:transparent;border:none;color:white;cursor:pointer;font:14px system-ui';
-    close.onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
-    const frame = document.createElement('iframe');
-    frame.title = 'BDU Trắc nghiệm';
-    frame.src = origin + '/api/learning/review-extension/panel#' + version;
-    frame.style.cssText = 'display:block;width:100%;height:min(640px,76vh);border:none';
-    dialog.append(close, frame);
-    document.body.append(dialog);
-    dialog.showModal();
-    return true;
-}
-
-async function moLayKhoaBdu() {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab?.url?.startsWith(ORIGIN + '/')) {
-        await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: openReview, args: [ORIGIN, VERSION] });
-        window.close();
-    } else {
-        await chrome.tabs.create({ url: ORIGIN + '/api/learning/review-extension/panel#' + VERSION });
-    }
-}
-
 byId('chonBdu').addEventListener('click', () => hienNhapKey('bdu'));
 byId('chonDeepseek').addEventListener('click', () => hienNhapKey('deepseek'));
 back.addEventListener('click', () => { nhapKey.hidden = true; chonNguon.hidden = false; });
-byId('layKhoaBdu').addEventListener('click', moLayKhoaBdu);
 
 nhapKey.addEventListener('submit', async event => {
     event.preventDefault();
@@ -207,12 +171,7 @@ byId('clear').onclick = async () => {
 };
 
 // ---- Sự kiện công tắc ----
-enabled.addEventListener('change', () => {
-    if (enabled.checked) return saveSwitch(enabled);
-    enabled.checked = true;
-    // Không còn dialog xác nhận: tắt nhanh, badge về OFF
-    saveSwitch(enabled);
-});
+enabled.addEventListener('change', () => saveSwitch(enabled));
 auto.addEventListener('change', () => saveSwitch(auto));
 
 // ---- Khởi động ----
