@@ -12,10 +12,24 @@ function reject(status, message) {
   throw Object.assign(new Error(message), { status, publicMessage: message });
 }
 
-export async function extensionZip() {
+const publicSolver = Symbol('public-review-solver');
+const publicScope = 'review-extension:public-solve:v1';
+
+export async function extensionZip({ publicEdition = false } = {}) {
   const zip = new AdmZip();
   for (const file of ['manifest.json', 'popup.html', 'popup.css', 'popup.js', 'worker.js', 'solve.js', 'reader.js', 'acb-main.js']) {
-    zip.addFile(file, await readFile(new URL('./client/' + file, import.meta.url)));
+    let content = await readFile(new URL('./client/' + file, import.meta.url));
+    if (publicEdition && file === 'manifest.json') {
+      const manifest = JSON.parse(content);
+      manifest.version_name = manifest.version + ' Public';
+      content = Buffer.from(JSON.stringify(manifest, null, 2));
+    }
+    if (publicEdition && file === 'worker.js') {
+      // A fresh, solve-only credential per ZIP. Never package the provider secret.
+      const key = 'bdu_public_' + seal(publicScope);
+      content = Buffer.from('const publicSolverKey = ' + JSON.stringify(key) + ';\n' + content);
+    }
+    zip.addFile(file, content);
   }
   return zip.toBuffer();
 }
@@ -94,11 +108,10 @@ function sendZip(res, data) {
   return res.attachment('bypass-pro.zip').type('application/zip').send(data);
 }
 
-// Only the four packaged client files are public. No account or DB access.
 export async function downloadPublicExtension(req, res) {
   res.set('Cache-Control', 'no-store');
   try {
-    return sendZip(res, await extensionZip());
+    return sendZip(res, await extensionZip({ publicEdition: true }));
   } catch {
     return res.status(500).json({ result: false, message: 'Không thể tạo gói tiện ích.' });
   }
@@ -113,6 +126,13 @@ async function issueKey(req, account) {
 }
 
 async function keyOwner(header = '') {
+  const packaged = /^Bearer bdu_public_([A-Za-z0-9+/]{40,128}={0,2})$/.exec(header);
+  if (packaged) {
+    try {
+      if (unseal(packaged[1]) === publicScope) return publicSolver;
+    } catch { /* Invalid or obsolete package. */ }
+    reject(401, 'Khóa tiện ích không hợp lệ. Hãy tải lại bản công khai.');
+  }
   if (!/^Bearer bdu_[a-f0-9]{64}$/.test(header)) reject(401, 'Khóa BDU không hợp lệ.');
   const { rows } = await query('SELECT account_mssv FROM review_extension_keys WHERE digest=$1', [digest(header.slice(7))]);
   if (!rows.length) reject(401, 'Khóa BDU đã bị thu hồi hoặc không hợp lệ.');
@@ -147,7 +167,7 @@ async function solve(req, account) {
   }
   const { rows: [config] } = await query('SELECT model,secret FROM review_extension_ai WHERE id=1 AND enabled AND review_enabled');
   if (!config?.secret) reject(503, 'AI BDU đang tắt.');
-  checkQuota(account);
+  if (account !== publicSolver) checkQuota(account);
   const pending = missing.map(i => items[i]);
   let predicted;
   try {
@@ -176,7 +196,7 @@ function endpoint(fn, admin = false, identify = header => BduIdentityService.res
       if (!canIssueKeyOverConnection(req)) reject(400, 'Cần kết nối HTTPS.');
       const account = admin ? null : await identify(req.get('authorization'));
       if (!admin && !account) reject(401, 'Đăng nhập lại để tiếp tục.');
-      if (!admin && !allowRequest('review-ext:' + account, { limit: 30, windowMs: 60000 })) reject(429, 'Thử lại sau một phút.');
+      if (!admin && account !== publicSolver && !allowRequest('review-ext:' + account, { limit: 30, windowMs: 60000 })) reject(429, 'Thử lại sau một phút.');
       const data = await fn(req, account);
       if (Buffer.isBuffer(data)) return sendZip(res, data);
       res.json({ result: true, data });
@@ -218,7 +238,7 @@ export function registerReviewExtension(router, admin) {
     const { version } = JSON.parse(await readFile(new URL('./client/manifest.json', import.meta.url), 'utf8'));
     return { version, ai };
   }));
-  router.get(root + '/download', endpoint(extensionZip));
+  router.get(root + '/download', endpoint(() => extensionZip()));
   router.post(root + '/compare', endpoint(compare));
   router.post(root + '/explain', endpoint(explain));
   const path = '/admin/review-extension/ai';

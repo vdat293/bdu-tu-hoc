@@ -34,13 +34,13 @@ chrome.runtime.onStartup.addListener(syncScripts);
 
 async function solve({ question, choices, provider, items }) {
   const settings = await chrome.storage.local.get(['bdu', 'deepseek', 'model']);
-  const key = settings[provider];
+  const key = provider === 'public' && typeof publicSolverKey === 'string' ? publicSolverKey : settings[provider];
   if (!key) throw Error('Chưa lưu API key.');
   if (provider === 'deepseek') {
     return items ? { indices: await predictBatch(key, settings.model, items) }
       : { index: await predict(key, settings.model, question, choices) };
   }
-  if (provider !== 'bdu') throw Error('Nguồn không hợp lệ.');
+  if (provider !== 'bdu' && provider !== 'public') throw Error('Nguồn không hợp lệ.');
   const response = await fetch('https://sv.bdu.io.vn/api/learning/review-extension/solve', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(50000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },

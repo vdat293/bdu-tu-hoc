@@ -16,7 +16,8 @@ const back = byId('quayLai');
 const statusEl = byId('status');
 const ORIGIN = 'https://sv.bdu.io.vn';
 const VERSION = chrome.runtime.getManifest().version;
-const NGUON = { bdu: 'Khóa trường (BDU)', deepseek: 'Khóa riêng (DeepSeek)' };
+const publicEdition = chrome.runtime.getManifest().version_name === VERSION + ' Public';
+const NGUON = { public: 'AI BDU · Không giới hạn lượt', bdu: 'Khóa trường (BDU)', deepseek: 'Khóa riêng (DeepSeek)' };
 let nguonDangChon = 'bdu';
 let settings = {};
 let trangThaiTab = null;
@@ -35,7 +36,8 @@ function report(message = '', state = 'idle') {
 
 // ---- Màn hình ----
 function hienThi() {
-    const coKey = KEY_HOP_LE(settings.provider, settings[settings.provider] || '');
+    const coKey = publicEdition || KEY_HOP_LE(settings.provider, settings[settings.provider] || '');
+    byId('clear').hidden = publicEdition;
     setup.hidden = coKey;
     home.hidden = !coKey;
     if (!coKey) {
@@ -177,6 +179,7 @@ auto.addEventListener('click', toggleAuto);
 async function loadSwitches() {
     try {
         settings = await chrome.storage.local.get(['enabled', 'provider', 'bdu', 'deepseek', 'model']);
+        if (publicEdition) settings.provider = 'public';
         enabled.checked = settings.enabled !== false;
         if (enabled.checked && settings.provider) trangThaiTab = await readTab().catch(() => null);
         hienThi();

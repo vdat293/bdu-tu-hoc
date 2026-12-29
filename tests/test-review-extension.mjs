@@ -3,11 +3,54 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setImmediate } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
-import { extensionZip } from '../backend/src/modules/learning/review-extension/routes.js';
+import { downloadPublicExtension, extensionZip, registerReviewExtension } from '../backend/src/modules/learning/review-extension/routes.js';
 
 const Zip = createRequire(new URL('../backend/package.json', import.meta.url))('adm-zip');
 const zip = new Zip(await extensionZip());
 const manifest = JSON.parse(zip.readAsText('manifest.json'));
+{
+  const oldKey = process.env.INF1003_AI_ENCRYPTION_KEY;
+  process.env.INF1003_AI_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString('base64');
+  const res = {
+    set() { return this; }, attachment() { return this; }, type() { return this; },
+    send(data) { return new Zip(data); }, vary() { return this; },
+    status(code) { this.code = code; return this; }, json(body) { this.body = body; }
+  };
+  try {
+    const edition = await downloadPublicExtension({}, res);
+    const keyOf = archive => archive.readAsText('worker.js').match(/bdu_public_[A-Za-z0-9+/=]+/)?.[0];
+    const key = keyOf(edition);
+    assert.ok(key);
+    assert.notEqual(key, keyOf(await downloadPublicExtension({}, res)));
+    assert.equal(keyOf(zip), undefined);
+    let solve;
+    registerReviewExtension({
+      post(path, fn) { if (path.endsWith('/solve')) solve = fn; }, get() {}, delete() {}, put() {}
+    }, () => {});
+    // Invalid input reaches validation only for a genuine packaged key. No DB or AI calls.
+    for (let i = 0; i < 55; i++) {
+      await solve({ secure: true, get: () => 'Bearer ' + key, body: {} }, res);
+      assert.equal(res.code, 400);
+    }
+    await solve({ secure: true, get: () => 'Bearer ' + key.slice(0, -8) }, res);
+    assert.equal(res.code, 401);
+    const { window } = new JSDOM(edition.readAsText('popup.html'), { runScripts: 'outside-only' });
+    try {
+      window.chrome = {
+        runtime: { getManifest: () => JSON.parse(edition.readAsText('manifest.json')) },
+        storage: { local: { get: async () => ({}) } }, tabs: { query: async () => [] }
+      };
+      window.fetch = async () => ({ json: async () => manifest });
+      window.eval(edition.readAsText('popup.js'));
+      await setImmediate();
+      assert.equal(window.document.getElementById('home').hidden, false);
+      assert.equal(window.document.getElementById('autoSolve').disabled, false);
+    } finally { window.close(); }
+  } finally {
+    if (oldKey === undefined) delete process.env.INF1003_AI_ENCRYPTION_KEY;
+    else process.env.INF1003_AI_ENCRYPTION_KEY = oldKey;
+  }
+}
 {
   const { predictBatch } = await import('../backend/src/modules/learning/review-extension/client/solve.js');
   const original = globalThis.fetch;
